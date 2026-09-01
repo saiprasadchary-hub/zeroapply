@@ -7,6 +7,10 @@ interface ZeroApplyDesktopBridge {
   chromeAgentNavigate?: (url: string) => Promise<boolean>;
   chromeAgentEvaluate?: <T = unknown>(script: string) => Promise<T>;
   chromeAgentSelectActiveTarget?: () => Promise<boolean>;
+  launchCamoufox?: (url: string) => Promise<{ ok: boolean; url?: string; error?: string }>;
+  camoufoxNavigate?: (url: string) => Promise<boolean>;
+  camoufoxEvaluate?: <T = unknown>(script: string) => Promise<T>;
+  camoufoxClose?: () => Promise<boolean>;
   secureGet?: (key: string) => string | null;
   secureSet?: (key: string, value: string) => Promise<boolean>;
   secureRemove?: (key: string) => Promise<boolean>;

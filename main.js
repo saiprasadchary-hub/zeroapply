@@ -22,6 +22,9 @@ let handlingFatalError = false;
 let chromeAgentProcess = null;
 let chromeAgentPort = null;
 let chromeAgentConnection = null;
+// Camoufox anti-detect Firefox agent state
+let camoufoxBrowser = null;
+let camoufoxPage = null;
 const isSmokeTest = process.argv.includes('--smoke-test');
 
 const PRELOAD_POPUP_PATH = path.join(__dirname, 'preload-popup.cjs');
@@ -39,6 +42,10 @@ const RELEASES_URL_PREFIX = 'https://github.com/saiprasadchary-hub/zeroapply/rel
 const CHROME_AGENT_PROFILE_PATH = path.join(app.getPath('appData'), 'ZeroApply_Chrome_Agent_Profile');
 
 app.name = 'ZeroApply';
+app.commandLine.appendSwitch('js-flags', '--max-old-space-size=8192');
+app.commandLine.appendSwitch('enable-unsafe-webgpu');
+app.commandLine.appendSwitch('enable-features', 'WebGPU');
+app.commandLine.appendSwitch('disable-quic');
 
 function describeError(value) {
   if (value instanceof Error) return value.stack || value.message;
@@ -225,6 +232,62 @@ async function launchChromeAgent(startUrl) {
     }
   }
   throw lastError || new Error('Google Chrome did not become ready for automation.');
+}
+
+// ---------------------------------------------------------------------------
+// Camoufox anti-detect Firefox agent
+// ---------------------------------------------------------------------------
+
+async function launchCamoufox(startUrl) {
+  if (!isSafeChromeAgentUrl(startUrl)) throw new Error('Camoufox received an unsafe address.');
+
+  // If already running, just navigate
+  if (camoufoxBrowser && camoufoxPage) {
+    try {
+      await camoufoxPage.goto(startUrl, { waitUntil: 'domcontentloaded', timeout: 30_000 });
+      return { ok: true, url: camoufoxPage.url() };
+    } catch (error) {
+      // Browser died — fall through to relaunch
+      camoufoxBrowser = null;
+      camoufoxPage = null;
+    }
+  }
+
+  // Dynamically import camoufox-js so it's optional (user must run: npx camoufox-js fetch)
+  let Camoufox;
+  try {
+    const mod = await import('camoufox-js');
+    Camoufox = mod.Camoufox || mod.default?.Camoufox || mod.default;
+    if (typeof Camoufox !== 'function') throw new Error('camoufox-js did not export a launcher function.');
+  } catch (error) {
+    throw new Error(
+      'Camoufox is not installed. Run: npm install camoufox-js playwright-core && npx camoufox-js fetch'
+    );
+  }
+
+  camoufoxBrowser = await Camoufox({ headless: false, geoip: true });
+  const ctx = await camoufoxBrowser.newContext({
+    locale: 'en-US',
+    timezoneId: 'America/New_York',
+  });
+  camoufoxPage = await ctx.newPage();
+  camoufoxBrowser.on('disconnected', () => {
+    camoufoxBrowser = null;
+    camoufoxPage = null;
+  });
+
+  await camoufoxPage.goto(startUrl, { waitUntil: 'domcontentloaded', timeout: 30_000 });
+  return { ok: true, url: camoufoxPage.url() };
+}
+
+async function closeCamoufox() {
+  try {
+    if (camoufoxBrowser && !camoufoxBrowser._connection?.isClosed()) {
+      await camoufoxBrowser.close();
+    }
+  } catch {}
+  camoufoxBrowser = null;
+  camoufoxPage = null;
 }
 
 process.on('unhandledRejection', (reason) => {
@@ -612,6 +675,11 @@ function isAllowedWebviewUrl(value) {
 
 function sendOpenTab(value, sourceContents) {
   if (!mainWindow || mainWindow.isDestroyed() || !isAllowedWebviewUrl(value) || isLinkedInTrackerUrl(value)) return false;
+  if (isLinkedInSafetyUrl(value)) {
+    const resolved = resolvePopupDestination(value);
+    if (!resolved) return false;
+    value = resolved.toString();
+  }
   const parsed = new URL(value);
   if (isBackgroundPopup(parsed.hostname.toLowerCase())) return false;
   const sourceUrl = sourceContents && !sourceContents.isDestroyed?.()
@@ -1219,38 +1287,49 @@ async function ensureOllamaRunning() {
       return;
     }
 
-    const localAppData = process.env.LOCALAPPDATA || '';
-    const ollamaAppPath = path.join(localAppData, 'Programs', 'Ollama', 'ollama app.exe');
+    if (process.platform === "win32") {
+      const localAppData = process.env.LOCALAPPDATA || "";
+      const ollamaAppPath = path.join(localAppData, "Programs", "Ollama", "ollama app.exe");
 
-    if (fs.existsSync(ollamaAppPath)) {
-      // Launch standard Ollama tray application silently without any console window
-      ollamaDaemonProcess = spawn(ollamaAppPath, [], {
+      if (fs.existsSync(ollamaAppPath)) {
+        ollamaDaemonProcess = spawn(ollamaAppPath, [], {
+          detached: true,
+          stdio: "ignore",
+          windowsHide: true,
+        });
+        ollamaDaemonProcess.on("error", (err) => console.warn("Ollama spawn error:", err));
+        if (ollamaDaemonProcess && typeof ollamaDaemonProcess.unref === "function") {
+          ollamaDaemonProcess.unref();
+        }
+        return;
+      }
+
+      ollamaDaemonProcess = spawn("powershell.exe", [
+        "-WindowStyle", "Hidden",
+        "-NoProfile",
+        "-Command",
+        "Start-Process -WindowStyle Hidden -FilePath \"ollama\" -ArgumentList \"serve\""
+      ], {
         detached: true,
-        stdio: 'ignore',
+        stdio: "ignore",
         windowsHide: true,
       });
-      if (ollamaDaemonProcess && typeof ollamaDaemonProcess.unref === 'function') {
+      ollamaDaemonProcess.on("error", (err) => console.warn("Ollama spawn error:", err));
+      if (ollamaDaemonProcess && typeof ollamaDaemonProcess.unref === "function") {
         ollamaDaemonProcess.unref();
       }
-      return;
-    }
-
-    // Launch headless hidden process with PowerShell Start-Process WindowStyle Hidden
-    ollamaDaemonProcess = spawn('powershell.exe', [
-      '-WindowStyle', 'Hidden',
-      '-NoProfile',
-      '-Command',
-      'Start-Process -WindowStyle Hidden -FilePath "ollama" -ArgumentList "serve"'
-    ], {
-      detached: true,
-      stdio: 'ignore',
-      windowsHide: true,
-    });
-    if (ollamaDaemonProcess && typeof ollamaDaemonProcess.unref === 'function') {
-      ollamaDaemonProcess.unref();
+    } else {
+      ollamaDaemonProcess = spawn("ollama", ["serve"], {
+        detached: true,
+        stdio: "ignore",
+      });
+      ollamaDaemonProcess.on("error", (err) => console.warn("Ollama daemon notice:", err.message || err));
+      if (ollamaDaemonProcess && typeof ollamaDaemonProcess.unref === "function") {
+        ollamaDaemonProcess.unref();
+      }
     }
   } catch (err) {
-    console.warn('[ZeroApply Desktop] Notice: Could not auto-spawn Ollama daemon:', err);
+    console.warn("[ZeroApply Desktop] Notice: Could not auto-spawn Ollama daemon:", err);
   }
 }
 
@@ -1327,6 +1406,44 @@ ipcMain.handle('chrome-agent-evaluate', async (event, script) => {
 ipcMain.handle('chrome-agent-select-active-target', async (event) => {
   requireTrustedIpcSender(event);
   await connectChromeAgentTarget();
+  return true;
+});
+
+// ---------------------------------------------------------------------------
+// Camoufox IPC handlers
+// ---------------------------------------------------------------------------
+
+ipcMain.handle('camoufox-launch', async (event, startUrl) => {
+  requireTrustedIpcSender(event);
+  try {
+    return await launchCamoufox(startUrl);
+  } catch (error) {
+    console.error('Camoufox launch failed:', describeError(error));
+    return { ok: false, error: error instanceof Error ? error.message : 'Camoufox Firefox could not be started.' };
+  }
+});
+
+ipcMain.handle('camoufox-navigate', async (event, targetUrl) => {
+  requireTrustedIpcSender(event);
+  if (!isSafeChromeAgentUrl(targetUrl)) throw new Error('Blocked an unsafe Camoufox navigation address.');
+  if (!camoufoxPage) throw new Error('Camoufox is not running. Launch it first.');
+  await camoufoxPage.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: 30_000 });
+  return true;
+});
+
+ipcMain.handle('camoufox-evaluate', async (event, script) => {
+  requireTrustedIpcSender(event);
+  if (typeof script !== 'string' || !script.trim() || Buffer.byteLength(script, 'utf8') > 2 * 1024 * 1024) {
+    throw new Error('Camoufox automation script is invalid or too large.');
+  }
+  if (!camoufoxPage) throw new Error('Camoufox is not running.');
+  // eslint-disable-next-line no-new-func
+  return camoufoxPage.evaluate(new Function(`return (async () => { ${script} })()`));
+});
+
+ipcMain.handle('camoufox-close', async (event) => {
+  requireTrustedIpcSender(event);
+  await closeCamoufox();
   return true;
 });
 
@@ -1519,6 +1636,9 @@ app.on('before-quit', async () => {
 });
 
 app.on('will-quit', async () => {
+  try {
+    await closeCamoufox();
+  } catch {}
   try {
     await getAuthSession().cookies.flushStore();
   } catch {

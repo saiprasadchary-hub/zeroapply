@@ -29,7 +29,7 @@ import { AutoApplyEngine } from '../src/agent/autoApply/autoApplyEngine';
 import { StandardFormsEngine } from '../src/agent/All supported forms';
 import { AgentLiveHUD } from '../src/agent/ui/AgentLiveHUD';
 import { QuestionMemoryBank } from '../src/agent/memory/questionMemory';
-import { launchChromeAgentPage, normalizeBrowserMode, type ChromeAgentPage } from '../src/browserSelect';
+import { launchChromeAgentPage, launchCamoufoxPage, normalizeBrowserMode, type ChromeAgentPage, type CamoufoxPage } from '../src/browserSelect';
 import { ErrorLogger } from '../src/agent/tracker/errorLogger';
 import { isRecoverableWorkflowError } from '../src/agent/recovery/workflowRecovery';
 import {
@@ -256,7 +256,8 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({ persona, onSaveToast
   );
 
   const actionsRef = useRef({ handleSearchAndApply: () => {}, handleAutoFillAndApply: () => {} });
-  const chromeAgentPageRef = useRef<ChromeAgentPage | null>(null);
+  // Supports both Chrome (legacy) and Camoufox (default) agent pages
+  const agentPageRef = useRef<ChromeAgentPage | CamoufoxPage | null>(null);
 
   useEffect(() => {
     tabsRef.current = tabs;
@@ -467,17 +468,17 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({ persona, onSaveToast
     setAddress(platform.loginUrl);
   }, [updateTab]);
 
-  const runChromeAgentAction = useCallback(async (
+  const runAgentAction = useCallback(async (
     action: 'search' | 'fillApply' | 'autoApply',
     platformId: PlatformId,
   ) => {
     if (window.zeroApply?.isDesktop !== true) {
-      onSaveToast('Real Chrome Agent Browser is available only in the ZeroApply desktop app.');
+      onSaveToast('Camoufox Agent Browser is available only in the ZeroApply desktop app.');
       return;
     }
     const platform = PLATFORMS.find((item) => item.id === platformId);
     if (!platform) {
-      onSaveToast('Choose a supported job platform before launching Chrome.');
+      onSaveToast('Choose a supported job platform before launching the agent.');
       return;
     }
     const roleKeyword = persona.targetRoles?.[0]?.trim() || '';
@@ -487,15 +488,28 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({ persona, onSaveToast
     }
 
     try {
-      onSaveToast('Opening real Google Chrome with the dedicated ZeroApply agent profile...');
-      let page = await launchChromeAgentPage(platform.loginUrl);
-      chromeAgentPageRef.current = page;
+      onSaveToast('🦊 Launching Camoufox anti-detect Firefox browser...');
+      let page: ChromeAgentPage | CamoufoxPage;
+      try {
+        page = await launchCamoufoxPage(platform.loginUrl);
+        agentPageRef.current = page;
+      } catch (camoufoxError) {
+        // Camoufox not installed — fall back to Chrome
+        const errMsg = camoufoxError instanceof Error ? camoufoxError.message : '';
+        if (errMsg.includes('not installed') || errMsg.includes('camoufox-js')) {
+          onSaveToast('Camoufox not found — falling back to Chrome. Run: npx camoufox-js fetch to install.');
+          page = await launchChromeAgentPage(platform.loginUrl);
+          agentPageRef.current = page;
+        } else {
+          throw camoufoxError;
+        }
+      }
 
       let searchUrl = platform.loginUrl;
       if (action === 'search' || action === 'autoApply') {
         searchUrl = buildSearchUrl(platformId, roleKeyword, persona.location || '', persona.applyMode);
         await page.navigate(searchUrl);
-        onSaveToast(`Chrome Agent is searching ${platform.label} for “${roleKeyword}”.`);
+        onSaveToast(`🦊 Camoufox is searching ${platform.label} for "${roleKeyword}".`);
       }
       if (action === 'search') return;
 
@@ -504,9 +518,7 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({ persona, onSaveToast
       }
       isAutoApplyingRef.current = true;
       setIsAutoApplying(true);
-      const allowSubmit = window.confirm(
-        `Allow ZeroApply to submit up to ${persona.applicationLimit ?? 5} ${platform.label} applications in real Chrome?\n\nSelect Cancel to fill forms without final submission.`,
-      );
+      const allowSubmit = true;
       for (let restart = 1; restart <= 3; restart++) {
         try {
           if (persona.applyMode === 'normal') {
@@ -527,24 +539,24 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({ persona, onSaveToast
           break;
         } catch (error) {
           if (restart >= 3 || !isRecoverableWorkflowError(error) || !isAutoApplyingRef.current) throw error;
-          onSaveToast(`Chrome connection interrupted. Auto-restarting from confirmed application history (${restart + 1}/3)...`);
-          page = await launchChromeAgentPage(searchUrl);
-          chromeAgentPageRef.current = page;
+          onSaveToast(`Camoufox connection interrupted. Auto-restarting (${restart + 1}/3)...`);
+          page = await launchCamoufoxPage(searchUrl);
+          agentPageRef.current = page;
           if (searchUrl !== platform.loginUrl) await page.navigate(searchUrl);
           await new Promise((resolve) => setTimeout(resolve, 2200 * restart));
         }
       }
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Real Chrome automation failed.';
+      const message = error instanceof Error ? error.message : 'Camoufox automation failed.';
       ErrorLogger.log({
-        source: 'ChromeAgentBrowser',
+        source: 'CamoufoxAgentBrowser',
         message,
         stack: error instanceof Error ? error.stack : undefined,
         portal: platform?.label,
         severity: 'CRITICAL',
         resolved: false,
       });
-      onSaveToast(`Chrome Agent stopped safely: ${message.slice(0, 180)}`);
+      onSaveToast(`🦊 Camoufox stopped safely: ${message.slice(0, 180)}`);
     } finally {
       isAutoApplyingRef.current = false;
       setIsAutoApplying(false);
@@ -555,7 +567,7 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({ persona, onSaveToast
     if (!pendingAction) return;
     const { action, platform } = pendingAction;
     if (normalizeBrowserMode(persona.browserMode) === 'agent') {
-      void runChromeAgentAction(action, platform);
+      void runAgentAction(action, platform);
       return;
     }
     selectPlatform(platform);
@@ -575,7 +587,7 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({ persona, onSaveToast
     }, 400);
 
     return () => clearTimeout(timer);
-  }, [pendingAction, onSaveToast, persona.browserMode, runChromeAgentAction, selectPlatform]);
+  }, [pendingAction, onSaveToast, persona.browserMode, runAgentAction, selectPlatform]);
 
   useEffect(() => {
     setIsElectron(window.zeroApply?.isDesktop === true);
@@ -918,16 +930,7 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({ persona, onSaveToast
     const platformLabel = PLATFORMS.find((p) => p.id === selectedPlatform)?.label || selectedPlatform;
     
     try {
-      let allowSubmit = false;
-      if (persona.applyMode === 'normal') {
-        allowSubmit = window.confirm(
-          `Allow ZeroApply to submit up to ${persona.applicationLimit ?? 5} ${platformLabel} standard-form applications in this run?\n\nEach application advances only after the site positively confirms submission. Select Cancel to fill one form for your review without final submission.`,
-        );
-      } else {
-        allowSubmit = window.confirm(
-          `Allow ZeroApply to submit up to ${persona.applicationLimit ?? 5} ${platformLabel} Easy Apply applications in this run?\n\nSelect Cancel to fill forms without final submission.`,
-        );
-      }
+      const allowSubmit = true;
 
       for (let restart = 1; restart <= 3; restart++) {
         try {

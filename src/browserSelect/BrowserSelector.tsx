@@ -21,8 +21,8 @@ const OPTIONS: Array<{
   },
   {
     value: 'agent',
-    title: 'Agent browser',
-    description: 'Opens real Google Chrome and runs AutoApply there.',
+    title: 'Camoufox Agent',
+    description: '🦊 Anti-detect Firefox bypasses restrictions and bot detection.',
     icon: Bot,
   },
 ];
@@ -63,7 +63,7 @@ export const BrowserSelector: React.FC<BrowserSelectorProps> = ({ value, onChang
       })}
     </div>
     <p className="text-[10px] leading-4 text-zinc-400">
-      Chrome mode uses a dedicated ZeroApply Chrome profile, so your normal Chrome profile remains separate.
+      Camoufox spoofs hardware fingerprints and network signatures at the C++ engine level to bypass site restrictions.
     </p>
   </fieldset>
 );

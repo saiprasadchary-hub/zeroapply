@@ -7,10 +7,16 @@ try {
     autoInstallLLM: process.argv.includes('--auto-install-llm'),
     installOllama: () => ipcRenderer.invoke('install-ollama-engine'),
     startOllama: () => ipcRenderer.invoke('start-ollama-daemon'),
+    // Chrome agent (legacy)
     launchChromeAgent: (url) => ipcRenderer.invoke('chrome-agent-launch', url),
     chromeAgentNavigate: (url) => ipcRenderer.invoke('chrome-agent-navigate', url),
     chromeAgentEvaluate: (script) => ipcRenderer.invoke('chrome-agent-evaluate', script),
     chromeAgentSelectActiveTarget: () => ipcRenderer.invoke('chrome-agent-select-active-target'),
+    // Camoufox anti-detect Firefox agent
+    launchCamoufox: (url) => ipcRenderer.invoke('camoufox-launch', url),
+    camoufoxNavigate: (url) => ipcRenderer.invoke('camoufox-navigate', url),
+    camoufoxEvaluate: (script) => ipcRenderer.invoke('camoufox-evaluate', script),
+    camoufoxClose: () => ipcRenderer.invoke('camoufox-close'),
     secureGet: (key) => ipcRenderer.sendSync('secure-storage-get', key),
     secureSet: (key, value) => ipcRenderer.invoke('secure-storage-set', key, value),
     secureRemove: (key) => ipcRenderer.invoke('secure-storage-remove', key),
@@ -33,6 +39,7 @@ try {
       return () => ipcRenderer.removeListener('zeroapply-browser-command', listener);
     },
   });
+
 } catch (error) {
   console.error('ZeroApply preload bridge failed:', error);
 }
