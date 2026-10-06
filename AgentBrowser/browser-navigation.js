@@ -1,5 +1,33 @@
 const LINKEDIN_SAFETY_PATH = /^\/safety\/go\/?$/i;
 
+const IDENTITY_HOSTS = [
+  'accounts.google.com', 'accounts.googleusercontent.com', 'appleid.apple.com',
+  'login.microsoftonline.com', 'login.live.com', 'github.com',
+  'zero-apply.firebaseapp.com', 'zero-apply.web.app',
+];
+
+export function isAuthenticationUrl(value, baseUrl) {
+  try {
+    const url = new URL(value, baseUrl);
+    if (url.protocol !== 'https:' || url.username || url.password) return false;
+    const host = url.hostname.toLowerCase();
+    return IDENTITY_HOSTS.some((domain) => host === domain || host.endsWith(`.${domain}`))
+      || /\/(?:oauth2?|authorize|authorization|saml2?|sso|signin|sign-in|login|auth)(?:\/|$)/i.test(url.pathname);
+  } catch {
+    return false;
+  }
+}
+
+export function shouldKeepAuthenticationPopup(value, authenticatedPopup) {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && !url.username && !url.password
+      && (authenticatedPopup || isAuthenticationUrl(value));
+  } catch {
+    return false;
+  }
+}
+
 export function isLinkedInSafetyUrl(value, baseUrl) {
   try {
     const parsed = new URL(value, baseUrl || 'https://www.linkedin.com');
@@ -39,7 +67,16 @@ export function isDeferredPopupUrl(value) {
 export function resolvePopupDestination(value, baseUrl) {
   try {
     if (typeof value !== 'string' || !value.trim()) return null;
-    const parsed = new URL(value, baseUrl || 'https://www.linkedin.com');
+    let parsed;
+    if (baseUrl) {
+      parsed = new URL(value, baseUrl);
+    } else {
+      try {
+        parsed = new URL(value);
+      } catch {
+        return null;
+      }
+    }
     const isLinkedInSafetyRedirect = isLinkedInSafetyUrl(parsed.toString(), baseUrl);
     if (!isLinkedInSafetyRedirect) return parsed;
 
@@ -87,3 +124,16 @@ export function resolveGestureDestination(gesture) {
   }
   return null;
 }
+
+export function matchesStartupDestination(currentUrl, requestedUrl) {
+  try {
+    const current = new URL(currentUrl);
+    const requested = new URL(requestedUrl);
+    if (current.origin !== requested.origin || current.pathname.replace(/\/$/, '') !== requested.pathname.replace(/\/$/, '')) return false;
+    // Extra site-generated parameters (such as currentJobId) do not change the requested search.
+    return [...requested.searchParams].every(([key, value]) => current.searchParams.getAll(key).includes(value));
+  } catch {
+    return false;
+  }
+}
+

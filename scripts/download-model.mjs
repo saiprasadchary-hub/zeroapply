@@ -1,47 +1,47 @@
-import fs from 'fs';
-import path from 'path';
-import { Readable } from 'stream';
-import { finished } from 'stream/promises';
-import { fileURLToPath } from 'url';
+import fs from 'node:fs';
+import path from 'node:path';
+import { createHash } from 'node:crypto';
+import { Readable, Transform } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import { fileURLToPath } from 'node:url';
+import { MODEL_FILENAME, MODEL_URL, MODEL_BYTES, MODEL_SHA256 } from '../desktop/model-config.mjs';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const targetDir = path.join(__dirname, '..', 'public', 'models', 'qwen2.5-1.5b');
-
-if (!fs.existsSync(targetDir)) {
-  fs.mkdirSync(targetDir, { recursive: true });
+const directory = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../public/models/zeroapply');
+const destination = path.join(directory, MODEL_FILENAME);
+fs.mkdirSync(directory, { recursive: true });
+async function verify(file) {
+  if (!fs.existsSync(file) || fs.statSync(file).size !== MODEL_BYTES) return false;
+  const hash = createHash('sha256');
+  for await (const chunk of fs.createReadStream(file)) hash.update(chunk);
+  return hash.digest('hex') === MODEL_SHA256;
 }
-
-const BASE_URL = 'https://huggingface.co/mlc-ai/Qwen2.5-1.5B-Instruct-q4f32_1-MLC/resolve/main/';
-
-const files = [
-  'mlc-chat-config.json',
-  'ndarray-cache.json',
-  'params_shard_0.bin',
-  'tokenizer.json',
-  'tokenizer_config.json',
-];
-
-async function downloadFile(filename) {
-  const dest = path.join(targetDir, filename);
-  if (fs.existsSync(dest) && fs.statSync(dest).size > 0) {
-    console.log(`✓ ${filename} already exists (${(fs.statSync(dest).size / (1024 * 1024)).toFixed(1)} MB), skipping.`);
-    return;
+if (await verify(destination)) {
+  console.log('Bundled model already verified.');
+  process.exit(0);
+}
+const partial = `${destination}.partial`;
+let received = 0;
+let lastPercent = -1;
+try {
+  const disk = fs.statfsSync(directory);
+  if (disk.bavail * disk.bsize < MODEL_BYTES + 256 * 1024 * 1024) {
+    throw new Error('Free at least 1.4 GB of disk space before downloading the bundled model.');
   }
-
-  console.log(`Downloading ${filename}...`);
-  const response = await fetch(BASE_URL + filename, { redirect: 'follow' });
-  if (!response.ok) {
-    throw new Error(`Failed to download ${filename}: HTTP ${response.status}`);
-  }
-
-  const fileStream = fs.createWriteStream(dest);
-  await finished(Readable.fromWeb(response.body).pipe(fileStream));
-  const sizeMB = (fs.statSync(dest).size / (1024 * 1024)).toFixed(1);
-  console.log(`✓ ${filename} saved successfully (${sizeMB} MB).`);
+  const response = await fetch(MODEL_URL, { signal: AbortSignal.timeout(30 * 60_000) });
+  if (!response.ok || !response.body) throw new Error(`Model download failed: HTTP ${response.status}`);
+  if (!response.url.startsWith('https://')) throw new Error('Rejected insecure model download.');
+  const counter = new Transform({ transform(chunk, _encoding, callback) {
+    received += chunk.length;
+    if (received > MODEL_BYTES) return callback(new Error('Model download exceeded expected size.'));
+    const percent = Math.floor(received / MODEL_BYTES * 100);
+    if (percent >= lastPercent + 5) { lastPercent = percent; console.log(`Downloading bundled model: ${percent}%`); }
+    callback(null, chunk);
+  } });
+  await pipeline(Readable.fromWeb(response.body), counter, fs.createWriteStream(partial));
+  if (!await verify(partial)) throw new Error('Model checksum mismatch; download was not installed.');
+  fs.renameSync(partial, destination);
+  console.log('Bundled model downloaded and SHA-256 verified.');
+} catch (error) {
+  fs.rmSync(partial, { force: true });
+  throw error;
 }
-
-console.log('--- Downloading Qwen 2.5 1.5B into zeroapply/public/models/qwen2.5-1.5b ---');
-for (const file of files) {
-  await downloadFile(file);
-}
-console.log('\n🎉 Model weights successfully downloaded to zeroapply/public/models/qwen2.5-1.5b!');

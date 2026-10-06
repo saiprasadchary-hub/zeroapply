@@ -1,3 +1,4 @@
+import { initWebLlmEngine } from '../agent/llm/webLlmEngine';
 import React, { useState, useRef } from 'react';
 import type { PersonaData, PersonaTone, WorkLocation } from '../types';
 import {
@@ -16,8 +17,13 @@ import {
   Database,
   ShieldCheck,
   ChevronDown,
+  Zap,
+  HelpCircle,
+  Briefcase,
+  GraduationCap,
 } from 'lucide-react';
 import { autoFillPersonaFromResume } from '../resume-autofill';
+import { chunkResumeText } from '../agent/rag/resumeChunker';
 import { saveResumeFileToStorage, clearSavedResumeFileFromStorage, getSavedResumeFileFromStorage } from '../agent/autofill/resumeInjector';
 import { PersonaManager } from '../persona';
 import { MemoryBankManager } from '../agent/memory/MemoryBankManager';
@@ -141,13 +147,19 @@ export const PersonaForm: React.FC<PersonaFormProps> = ({
   };
 
   const handleAutoApplyClick = () => {
+    void initWebLlmEngine('review-start')
+      .catch((error: unknown) => onSaveToast(error instanceof Error ? error.message : 'Built-in AI could not start.'));
     const missing = getMissingAutoApplySections();
     if (missing.length > 0) {
-      setMissingSections([...missing]);
-      setShowMissingModal(true);
-      return;
+      onSaveToast(`🚀 AutoApply starting! AI will infer ${missing.length} memory details using your local LLM.`);
     }
     onLaunchBrowser?.('autoApply', selectedPlatform || 'linkedin');
+  };
+
+  const handleOpenReadinessModal = () => {
+    const missing = getMissingAutoApplySections();
+    setMissingSections([...missing]);
+    setShowMissingModal(true);
   };
 
   React.useEffect(() => {
@@ -185,23 +197,32 @@ export const PersonaForm: React.FC<PersonaFormProps> = ({
     }
   }, [persona.fullName, persona.resumeText, persona.resumeChunks, uploadedFile]);
 
-  // Auto-clean misplaced programming languages in spoken languages chunk
+  // Backfill previously uploaded resumes while preserving reviewed topic entries.
   React.useEffect(() => {
-    const rawLanguages = persona.resumeChunks?.languages;
-    const techRegex = /\b(?:python|javascript|typescript|c\+\+|java\b|c#|sql|mongodb|firebase|html5?|css3?|react|node|flask|opencv|dsa|system design|pandas|numpy|matplotlib|scikit-learn|databases|frameworks|oop|beautifulsoup|scrapy)\b/i;
-    if (rawLanguages && techRegex.test(rawLanguages)) {
-      const updatedChunks = { ...(persona.resumeChunks || {}) };
-      if (!updatedChunks.skills || !updatedChunks.skills.includes('Python')) {
-        updatedChunks.skills = updatedChunks.skills ? `${updatedChunks.skills}\n\n${rawLanguages}` : rawLanguages;
-      }
-      updatedChunks.languages = 'English (Professional), Hindi, Telugu';
-      setPersona((prev) => {
-        const updated = { ...prev, resumeChunks: updatedChunks };
-        PersonaManager.updateActiveProfileData(updated);
-        return updated;
-      });
+    if (!persona.resumeText?.trim()) return;
+    const extracted = chunkResumeText(persona.resumeText);
+    const updatedChunks = { ...(persona.resumeChunks ?? {}) };
+    let changed = false;
+    for (const [key, value] of Object.entries(extracted)) {
+      if (key === 'general' || updatedChunks[key]?.trim() || !value.trim()) continue;
+      updatedChunks[key] = value;
+      changed = true;
     }
-  }, [persona.resumeChunks, setPersona]);
+    const languages = updatedChunks.languages;
+    if (languages && /(?:\b(?:python|javascript|typescript|java|sql|html|css)\b|c\+\+|c#)/i.test(languages)
+      && !/\b(?:english|hindi|telugu|tamil|french|spanish|german|mandarin|arabic|native|fluent|conversational)\b/i.test(languages)) {
+      updatedChunks.skills = [updatedChunks.skills, languages].filter(Boolean).join('\n');
+      updatedChunks.languages = extracted.languages ?? '';
+      changed = true;
+    }
+    if (!changed) return;
+    setPersona((previous) => {
+      if (previous.resumeText !== persona.resumeText) return previous;
+      const updated = { ...previous, resumeChunks: updatedChunks, verified: false };
+      PersonaManager.updateActiveProfileData(updated);
+      return updated;
+    });
+  }, [persona.resumeText, persona.resumeChunks, setPersona]);
 
   const handleInputChange = <Key extends keyof PersonaData>(field: Key, value: PersonaData[Key]) => {
     setPersona((prev) => {
@@ -296,7 +317,7 @@ export const PersonaForm: React.FC<PersonaFormProps> = ({
       setPersona(updatedPersona);
       HierarchicalMemory.onPersonaOrResumeUpdated(updatedPersona);
       PersonaManager.updateActiveProfileData(updatedPersona, savedResume);
-      onSaveToast(fieldsCount > 0 ? `Auto-filled ${fieldsCount} attributes from "${file.name}".` : `Read "${file.name}", but no supported profile attributes were found.`);
+      onSaveToast(fieldsCount > 0 ? `Auto-filled ${fieldsCount} attributes from "${file.name}". Review extracted details before verifying.` : `Read "${file.name}", but no supported profile attributes were found.`);
     } catch (err: unknown) {
       if (fileUrl) URL.revokeObjectURL(fileUrl);
       console.error('Failed to parse resume:', err);
@@ -309,7 +330,7 @@ export const PersonaForm: React.FC<PersonaFormProps> = ({
 
 
   return (
-    <div className="p-3 sm:p-5 md:p-6 space-y-5 sm:space-y-6 max-w-3xl mx-auto w-full text-on-surface">
+    <div className="p-3 sm:p-5 md:p-6 space-y-5 sm:space-y-6 max-w-3xl mx-auto w-full text-on-surface pb-16 sm:pb-8">
       <section className="overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-xs">
         <nav aria-label="Profile setup sections" className="grid grid-cols-2 gap-1 bg-zinc-50 p-1.5">
           <button
@@ -915,59 +936,263 @@ export const PersonaForm: React.FC<PersonaFormProps> = ({
             </form>
           </div>
 
-          {/* Section 7: Autonomous Apply Setup & Launch Hub */}
-          <div className="space-y-4 bg-gradient-to-b from-white to-zinc-50/80 border border-zinc-200/90 rounded-2xl p-4 sm:p-5 shadow-xs">
-            {/* Hub Header */}
-            <div className="flex items-center gap-2.5">
-              <span className="w-6 h-6 rounded-lg bg-cyan-50 border border-cyan-200/90 text-cyan-800 font-mono text-[11px] font-black flex items-center justify-center shadow-2xs">
-                07
-              </span>
-              <div>
-                <h3 className="text-xs font-black uppercase tracking-wider text-zinc-900">
-                  Application preferences
-                </h3>
-                <p className="text-[11px] text-zinc-500">
-                  Choose how ZeroApply should search and pace applications
-                </p>
+          {/* Section 7: Employment Status & Current CTC */}
+          <div className="space-y-4 bg-white border border-zinc-200/90 rounded-2xl p-4 sm:p-5 shadow-2xs">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <span className="w-6 h-6 rounded-lg bg-emerald-50 border border-emerald-200/90 text-emerald-800 font-mono text-[11px] font-black flex items-center justify-center shadow-2xs">
+                  07
+                </span>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h3 className="text-xs font-black uppercase tracking-wider text-zinc-900">
+                      Employment Status & Current CTC
+                    </h3>
+                    <div className="group relative inline-flex items-center">
+                      <button
+                        type="button"
+                        className="text-zinc-400 hover:text-zinc-600 transition-colors cursor-help p-0.5 rounded-full hover:bg-zinc-100"
+                        title="Help on Employment Status & Current CTC"
+                        aria-label="Help on Employment Status & Current CTC"
+                      >
+                        <HelpCircle size={13} />
+                      </button>
+                      <div className="absolute left-1/2 -translate-x-1/2 bottom-full mb-2 hidden group-hover:flex group-focus-within:flex flex-col z-30 w-72 p-2.5 bg-zinc-900 text-white text-[11px] rounded-xl shadow-xl pointer-events-none leading-relaxed border border-zinc-700">
+                        <span className="font-bold text-cyan-300 mb-0.5">Why this matters:</span>
+                        <span>
+                          Portals like LinkedIn Easy Apply frequently ask:
+                        </span>
+                        <ul className="list-disc pl-3.5 mt-1 space-y-0.5 text-zinc-300">
+                          <li><em>"What is your current CTC (in LPA)?"</em></li>
+                          <li><em>"Current CTC in INR"</em></li>
+                          <li><em>"How long is your notice period (in days)?"</em></li>
+                        </ul>
+                        <span className="mt-1 text-emerald-300 font-medium">
+                          If you are a Fresher, ZeroApply fills 0 LPA and 0 days notice automatically!
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                  <p className="text-[11px] text-zinc-500">
+                    Are you a fresher or currently working in a company?
+                  </p>
+                </div>
               </div>
             </div>
 
-            {/* Apply Mode Selection */}
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between">
-                <label className="text-[11px] font-bold text-zinc-600 uppercase tracking-wide block">
-                  Apply Mode
-                </label>
-                <span className="text-[10px] font-mono text-zinc-400">
-                  {persona.applyMode === 'easy' ? 'Quick submission filter' : 'All standard job postings'}
+            {/* Selection: Fresher vs Currently Working */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  handleInputChange('employmentStatus', 'fresher');
+                  handleInputChange('currentCtcLpa', 0);
+                  handleInputChange('noticePeriodDays', 0);
+                }}
+                className={`p-3 rounded-xl border text-left flex items-start gap-3 transition-all cursor-pointer ${
+                  (persona.employmentStatus === 'fresher' || (persona.currentCtcLpa === 0 && persona.employmentStatus !== 'currently_working'))
+                    ? 'border-emerald-500 bg-emerald-50/60 ring-2 ring-emerald-500/20 shadow-xs'
+                    : 'border-zinc-200 hover:border-zinc-300 bg-zinc-50/50 hover:bg-zinc-50'
+                }`}
+              >
+                <div className={`p-2 rounded-lg shrink-0 ${
+                  (persona.employmentStatus === 'fresher' || (persona.currentCtcLpa === 0 && persona.employmentStatus !== 'currently_working'))
+                    ? 'bg-emerald-600 text-white'
+                    : 'bg-zinc-200 text-zinc-600'
+                }`}>
+                  <GraduationCap size={16} />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-xs font-bold text-zinc-900">Fresher / Student</span>
+                    {(persona.employmentStatus === 'fresher' || (persona.currentCtcLpa === 0 && persona.employmentStatus !== 'currently_working')) && (
+                      <span className="text-[10px] font-bold px-1.5 py-0.2 bg-emerald-100 text-emerald-800 rounded">Active</span>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-zinc-500 mt-0.5 leading-snug">
+                    Current CTC: 0 LPA • Immediate joiner (0 days)
+                  </p>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  handleInputChange('employmentStatus', 'currently_working');
+                  if (!persona.currentCtcLpa || persona.currentCtcLpa === 0) {
+                    handleInputChange('currentCtcLpa', 8);
+                  }
+                }}
+                className={`p-3 rounded-xl border text-left flex items-start gap-3 transition-all cursor-pointer ${
+                  (persona.employmentStatus === 'currently_working' || (persona.currentCtcLpa && persona.currentCtcLpa > 0))
+                    ? 'border-cyan-500 bg-cyan-50/60 ring-2 ring-cyan-500/20 shadow-xs'
+                    : 'border-zinc-200 hover:border-zinc-300 bg-zinc-50/50 hover:bg-zinc-50'
+                }`}
+              >
+                <div className={`p-2 rounded-lg shrink-0 ${
+                  (persona.employmentStatus === 'currently_working' || (persona.currentCtcLpa && persona.currentCtcLpa > 0))
+                    ? 'bg-cyan-600 text-white'
+                    : 'bg-zinc-200 text-zinc-600'
+                }`}>
+                  <Briefcase size={16} />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-xs font-bold text-zinc-900">Currently Working</span>
+                    {(persona.employmentStatus === 'currently_working' || (persona.currentCtcLpa && persona.currentCtcLpa > 0)) && (
+                      <span className="text-[10px] font-bold px-1.5 py-0.2 bg-cyan-100 text-cyan-800 rounded">Active</span>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-zinc-500 mt-0.5 leading-snug">
+                    Working at company with current LPA compensation
+                  </p>
+                </div>
+              </button>
+            </div>
+
+            {/* Dynamic Details based on Selection */}
+            {(persona.employmentStatus === 'fresher' || (persona.currentCtcLpa === 0 && persona.employmentStatus !== 'currently_working')) ? (
+              <div className="p-3 bg-emerald-50/80 border border-emerald-200/80 rounded-xl flex items-center gap-2.5 text-xs text-emerald-900">
+                <CheckCircle2 size={16} className="text-emerald-600 shrink-0" />
+                <span>
+                  <strong>Fresher auto-fill configured:</strong> Questions asking for <em>"Current CTC"</em> will be filled with <strong>0 LPA</strong> (or ₹0 INR), and <em>"Notice Period"</em> with <strong>0 days</strong>.
                 </span>
               </div>
+            ) : (
+              <div className="space-y-3 pt-1 border-t border-zinc-100">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  {/* Current CTC in LPA */}
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between">
+                      <label className="text-[11px] font-bold text-zinc-700">
+                        Current CTC (in LPA)
+                      </label>
+                      <span className="text-[10px] font-mono font-bold text-cyan-700 bg-cyan-50 px-1.5 py-0.5 rounded">
+                        ₹{persona.currentCtcLpa ?? 8} LPA
+                      </span>
+                    </div>
+                    <div className="relative">
+                      <input
+                        type="number"
+                        min="0"
+                        max="200"
+                        step="0.5"
+                        value={persona.currentCtcLpa ?? 8}
+                        onChange={(e) => handleInputChange('currentCtcLpa', Math.max(0, Number(e.target.value)))}
+                        placeholder="8"
+                        className="w-full px-3 py-2 text-xs border border-zinc-200 rounded-xl bg-zinc-50/50 outline-none focus:bg-white focus:border-cyan-500 focus:ring-2 focus:ring-cyan-100 font-semibold text-zinc-900"
+                      />
+                      <span className="absolute right-3 top-2 text-xs font-bold text-zinc-400 pointer-events-none">
+                        LPA
+                      </span>
+                    </div>
+                    <p className="text-[10px] text-zinc-400">
+                      ₹{((persona.currentCtcLpa ?? 8) * 100000).toLocaleString('en-IN')} INR / year
+                    </p>
+                  </div>
 
-              <div className="grid grid-cols-2 gap-2 bg-zinc-100/90 p-1 rounded-xl border border-zinc-200/80">
+                  {/* Current Company Name */}
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-bold text-zinc-700">
+                      Current Company
+                    </label>
+                    <input
+                      type="text"
+                      value={persona.currentCompany || ''}
+                      onChange={(e) => handleInputChange('currentCompany', e.target.value)}
+                      placeholder="e.g. Google, TechKareer"
+                      className="w-full px-3 py-2 text-xs border border-zinc-200 rounded-xl bg-zinc-50/50 outline-none focus:bg-white focus:border-cyan-500 focus:ring-2 focus:ring-cyan-100 font-medium text-zinc-900"
+                    />
+                    <p className="text-[10px] text-zinc-400">
+                      Fills "Current employer" fields
+                    </p>
+                  </div>
+
+                  {/* Notice Period in Days */}
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between">
+                      <label className="text-[11px] font-bold text-zinc-700">
+                        Notice Period (in Days)
+                      </label>
+                      <span className="text-[10px] font-mono font-bold text-zinc-600 bg-zinc-100 px-1.5 py-0.5 rounded">
+                        {(persona.noticePeriodDays ?? 0) === 0 ? 'Immediate' : `${persona.noticePeriodDays} days`}
+                      </span>
+                    </div>
+                    <input
+                      type="number"
+                      min="0"
+                      max="180"
+                      step="5"
+                      value={persona.noticePeriodDays ?? 0}
+                      onChange={(e) => handleInputChange('noticePeriodDays', Math.max(0, Number(e.target.value)))}
+                      placeholder="0"
+                      className="w-full px-3 py-2 text-xs border border-zinc-200 rounded-xl bg-zinc-50/50 outline-none focus:bg-white focus:border-cyan-500 focus:ring-2 focus:ring-cyan-100 font-semibold text-zinc-900"
+                    />
+                    <p className="text-[10px] text-zinc-400">
+                      0 = Immediate joiner
+                    </p>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Section 8: Autonomous Apply Setup & Launch Hub */}
+          <div className="space-y-4 bg-gradient-to-b from-white to-zinc-50/80 border border-zinc-200/90 rounded-2xl p-4 sm:p-5 shadow-xs">
+            {/* Hub Header */}
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <span className="w-6 h-6 rounded-lg bg-cyan-50 border border-cyan-200/90 text-cyan-800 font-mono text-[11px] font-black flex items-center justify-center shadow-2xs">
+                  08
+                </span>
+                <div>
+                  <h3 className="text-xs font-black uppercase tracking-wider text-zinc-900">
+                    AutoApply Launch Hub
+                  </h3>
+                  <p className="text-[11px] text-zinc-500">
+                    {persona.applyMode === 'normal'
+                      ? 'Searches & applies to standard company job postings'
+                      : 'Searches & applies to in-platform Easy Apply postings'}
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* Application Mode Selection: Easy Apply vs Normal Apply */}
+            <div className="pt-2 border-t border-zinc-100">
+              <div className="grid grid-cols-2 gap-2.5">
                 <button
                   type="button"
-                  onClick={() => handleInputChange('applyMode', 'easy')}
-                  aria-pressed={persona.applyMode === 'easy'}
-                  className={`py-2.5 px-3 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-2 ${persona.applyMode === 'easy'
-                      ? 'bg-white text-zinc-900 shadow-2xs font-extrabold border border-zinc-200/60'
-                      : 'text-zinc-500 hover:text-zinc-800'
-                    }`}
+                  id="select-easy-apply"
+                  onClick={() => {
+                    handleInputChange('applyMode', 'easy');
+                    onSaveToast('Switched to Easy Apply mode');
+                  }}
+                  className={`p-3 rounded-xl border text-center transition-all cursor-pointer flex items-center justify-center gap-2 ${
+                    (persona.applyMode || 'easy') === 'easy'
+                      ? 'bg-cyan-50/70 border-cyan-500 ring-2 ring-cyan-500/20 shadow-xs text-cyan-950 font-bold'
+                      : 'bg-white border-zinc-200 hover:border-zinc-300 hover:bg-zinc-50/50 text-zinc-700 font-semibold'
+                  }`}
                 >
-                  <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                  <span>Quick Apply forms</span>
+                  <Zap size={15} className={(persona.applyMode || 'easy') === 'easy' ? 'text-cyan-700' : 'text-zinc-400'} />
+                  <span className="text-xs">Easy Apply</span>
                 </button>
 
                 <button
                   type="button"
-                  onClick={() => handleInputChange('applyMode', 'normal')}
-                  aria-pressed={persona.applyMode === 'normal'}
-                  className={`py-2.5 px-3 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-2 ${persona.applyMode === 'normal'
-                      ? 'bg-white text-zinc-900 shadow-2xs font-extrabold border border-zinc-200/60'
-                      : 'text-zinc-500 hover:text-zinc-800'
-                    }`}
+                  id="select-normal-apply"
+                  onClick={() => {
+                    handleInputChange('applyMode', 'normal');
+                    onSaveToast('Switched to Normal Apply mode');
+                  }}
+                  className={`p-3 rounded-xl border text-center transition-all cursor-pointer flex items-center justify-center gap-2 ${
+                    persona.applyMode === 'normal'
+                      ? 'bg-cyan-50/70 border-cyan-500 ring-2 ring-cyan-500/20 shadow-xs text-cyan-950 font-bold'
+                      : 'bg-white border-zinc-200 hover:border-zinc-300 hover:bg-zinc-50/50 text-zinc-700 font-semibold'
+                  }`}
                 >
-                  <span className="w-2 h-2 rounded-full bg-cyan-500" />
-                  <span>All supported forms</span>
+                  <ExternalLink size={15} className={persona.applyMode === 'normal' ? 'text-cyan-700' : 'text-zinc-400'} />
+                  <span className="text-xs">Normal Apply</span>
                 </button>
               </div>
             </div>
@@ -987,7 +1212,7 @@ export const PersonaForm: React.FC<PersonaFormProps> = ({
                 <button
                   type="button"
                   onClick={() => handleInputChange('applicationLimit', Math.max(1, (persona.applicationLimit ?? 5) - 1))}
-                  className="w-7 h-7 flex items-center justify-center rounded-lg bg-white border border-zinc-200 text-zinc-700 hover:bg-zinc-100 active:scale-95 transition font-bold text-xs shrink-0 shadow-2xs cursor-pointer"
+                  className="w-9 h-9 sm:w-8 sm:h-8 flex items-center justify-center rounded-lg bg-white border border-zinc-200 text-zinc-700 hover:bg-zinc-100 active:scale-95 transition font-black text-sm shrink-0 shadow-2xs cursor-pointer"
                   title="Decrease limit"
                 >
                   -
@@ -1014,7 +1239,7 @@ export const PersonaForm: React.FC<PersonaFormProps> = ({
                 <button
                   type="button"
                   onClick={() => handleInputChange('applicationLimit', Math.min(50, (persona.applicationLimit ?? 5) + 1))}
-                  className="w-7 h-7 flex items-center justify-center rounded-lg bg-white border border-zinc-200 text-zinc-700 hover:bg-zinc-100 active:scale-95 transition font-bold text-xs shrink-0 shadow-2xs cursor-pointer"
+                  className="w-9 h-9 sm:w-8 sm:h-8 flex items-center justify-center rounded-lg bg-white border border-zinc-200 text-zinc-700 hover:bg-zinc-100 active:scale-95 transition font-black text-sm shrink-0 shadow-2xs cursor-pointer"
                   title="Increase limit"
                 >
                   +
@@ -1088,7 +1313,7 @@ export const PersonaForm: React.FC<PersonaFormProps> = ({
               <button
                 type="button"
                 onClick={handleAutoApplyClick}
-                className="w-full py-2.5 px-4 bg-white hover:bg-zinc-50 text-zinc-900 border border-zinc-300 hover:border-zinc-400 rounded-xl text-xs sm:text-sm font-black flex items-center justify-center gap-2 transition-all shadow-2xs hover:shadow-xs active:scale-[0.99] cursor-pointer"
+                className="w-full py-3 px-4 bg-white hover:bg-zinc-50 active:bg-zinc-100 text-zinc-900 border border-zinc-300 hover:border-zinc-400 rounded-xl text-xs sm:text-sm font-black flex items-center justify-center gap-2 transition-all shadow-2xs hover:shadow-xs active:scale-[0.98] cursor-pointer"
               >
                 <img
                   src="/zeroapply-logo.png"
@@ -1113,10 +1338,15 @@ export const PersonaForm: React.FC<PersonaFormProps> = ({
                     Keep concise facts ZeroApply can reuse when forms ask about your background, preferences, and experience.
                   </p>
                 </div>
-                <div className="shrink-0 rounded-xl border border-violet-200 bg-white px-3 py-2 text-center shadow-2xs">
+                <button
+                  type="button"
+                  onClick={handleOpenReadinessModal}
+                  title="Click to view required memory readiness details"
+                  className="shrink-0 rounded-xl border border-violet-200 bg-white hover:bg-violet-50/50 px-3 py-2 text-center shadow-2xs cursor-pointer transition-all active:scale-95"
+                >
                   <div className="text-base font-black tabular-nums text-violet-800">{completedMemorySections}/{REQUIRED_AUTOAPPLY_CHUNKS.length}</div>
                   <div className="text-[9px] font-bold uppercase tracking-wide text-zinc-500">essentials</div>
-                </div>
+                </button>
               </div>
               <div
                 className="h-1.5 overflow-hidden rounded-full bg-violet-100"
@@ -1148,7 +1378,7 @@ export const PersonaForm: React.FC<PersonaFormProps> = ({
           <div className="space-y-2.5">
             <div className="flex items-center justify-between px-1">
               <h3 className="text-xs font-black uppercase tracking-wider text-zinc-700">Profile knowledge</h3>
-              <span className="text-[11px] text-zinc-500">Open a topic to review or edit</span>
+              <span className="text-[11px] text-zinc-500">Resume evidence fills topics; missing facts need your input</span>
             </div>
 
             {([
@@ -1218,7 +1448,7 @@ export const PersonaForm: React.FC<PersonaFormProps> = ({
                         handleInputChange('resumeChunks', updatedChunks);
                       }}
                       className="min-h-28 w-full resize-y rounded-xl border border-zinc-200 bg-zinc-50 px-3.5 py-3 text-sm leading-relaxed text-zinc-900 outline-none transition placeholder:text-zinc-400 focus:border-cyan-500 focus:bg-white focus:ring-2 focus:ring-cyan-100"
-                      placeholder={`Add ${title.toLowerCase()} details here…`}
+                      placeholder={`Not found in your resume. Add ${title.toLowerCase()} details if applicable…`}
                     />
                     <div className="mt-2 flex items-center justify-between gap-3 text-[10px] text-zinc-400">
                       <span>Keep it factual and concise. Changes save automatically.</span>
@@ -1329,6 +1559,17 @@ export const PersonaForm: React.FC<PersonaFormProps> = ({
                 className="w-full sm:w-auto px-4 py-2 bg-cyan-600 hover:bg-cyan-700 text-white rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
               >
                 <span>✍️ Fill in Memory Chunks</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setShowMissingModal(false);
+                  handleAutoApplyClick();
+                }}
+                className="w-full sm:w-auto px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
+              >
+                <span>🚀 Launch AutoApply Anyway</span>
               </button>
             </div>
           </div>

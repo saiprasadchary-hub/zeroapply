@@ -17,10 +17,30 @@ const observerCode = `(() => {
   if (typeof nativeOpen !== 'function') return;
   window.open = function(url, ...args) {
     try {
-      window.postMessage({ type: 'zeroapply-window-open', nonce: ${JSON.stringify(windowOpenNonce)}, url: String(url || '') }, '*');
+      const uStr = String(url || '');
+      const isInternal = uStr && (
+        uStr.includes('/jobs/search') ||
+        uStr.includes('currentJobId=') ||
+        uStr.includes('/jobs/collections')
+      );
+      if (!isInternal) {
+        window.postMessage({ type: 'zeroapply-window-open', nonce: ${JSON.stringify(windowOpenNonce)}, url: uStr }, '*');
+      } else {
+        return window;
+      }
     } catch {}
     return Reflect.apply(nativeOpen, this, [url, ...args]);
   };
+  const origFetch = window.fetch;
+  if (typeof origFetch === 'function') {
+    window.fetch = function(input, init) {
+      const u = typeof input === 'string' ? input : (input?.url || '');
+      if (typeof u === 'string' && u.startsWith('chrome-extension://')) {
+        return Promise.reject(new TypeError('Failed to fetch'));
+      }
+      return Reflect.apply(origFetch, this, [input, init]);
+    };
+  }
 })();`;
 void webFrame.executeJavaScriptInIsolatedWorld(0, [{ code: observerCode }], true).catch(() => {});
 
@@ -87,6 +107,22 @@ const markPopupGesture = (event) => {
       label,
     });
 
+    if (['pointerdown', 'mousedown'].includes(event?.type) && clickable) {
+      const href = clickable.href || clickable.getAttribute?.('href') || clickable.getAttribute?.('data-href') || '';
+      if (href && (href.includes('/jobs/') || href.includes('currentJobId=') || href.includes('/search'))) {
+        clickable.removeAttribute('target');
+        clickable.setAttribute('target', '_self');
+      }
+      const card = clickable.closest('li, .job-card, [data-job-id], div.job_seen_beacon');
+      if (card) {
+        const blanks = card.querySelectorAll('a[target="_blank"]');
+        for (let i = 0; i < blanks.length; i++) {
+          blanks[i].removeAttribute('target');
+          blanks[i].setAttribute('target', '_self');
+        }
+      }
+    }
+
     const host = location.hostname.toLowerCase();
     if ((host === 'linkedin.com' || host.endsWith('.linkedin.com')) && /\bapply\b/i.test(label) && !/\beasy apply\b/i.test(label)) {
       const jobId = location.href.match(/\/jobs\/view\/(\d+)/)?.[1]
@@ -99,17 +135,52 @@ const markPopupGesture = (event) => {
     if (event?.type === 'click' && clickable instanceof HTMLAnchorElement && clickable.href) {
       const targetAttr = clickable.getAttribute('target');
       const resolvedUrl = extractCleanUrl(clickable.href);
+
+      const isWhatsAppTarget = (targetUrl) => {
+        if (typeof targetUrl !== 'string' || !targetUrl.trim()) return false;
+        return /(?:chat\.whatsapp\.com|wa\.me|api\.whatsapp\.com|web\.whatsapp\.com|whatsapp:\/\/)/i.test(targetUrl);
+      };
+
+      if (resolvedUrl && isWhatsAppTarget(resolvedUrl)) {
+        ipcRenderer.sendToHost('zeroapply-whatsapp-detected', { url: resolvedUrl });
+        return;
+      }
+
       const isExternal = resolvedUrl && (() => {
         try {
-          return new URL(resolvedUrl).hostname.toLowerCase() !== location.hostname.toLowerCase();
+          const targetHost = new URL(resolvedUrl).hostname.toLowerCase();
+          const currentHost = location.hostname.toLowerCase();
+          return targetHost !== currentHost && !targetHost.endsWith('.' + currentHost) && !currentHost.endsWith('.' + targetHost);
         } catch {
           return false;
         }
       })();
 
-      if (resolvedUrl && (targetAttr === '_blank' || isExternal)) {
-        event.preventDefault();
-        event.stopPropagation();
+      // Never open a new tab for internal job search cards, job listings, or same-domain navigation
+      const isInternalJobCard = resolvedUrl && (() => {
+        try {
+          const u = new URL(resolvedUrl);
+          const currentHost = location.hostname.toLowerCase();
+          const targetHost = u.hostname.toLowerCase();
+          const isSameDomain = targetHost === currentHost || targetHost.endsWith('.' + currentHost) || currentHost.endsWith('.' + targetHost);
+          if (isSameDomain) {
+            if (u.pathname.includes('/jobs/') || u.searchParams.has('currentJobId') || u.pathname.includes('/search/')) {
+              return true;
+            }
+          }
+          return false;
+        } catch {
+          return false;
+        }
+      })();
+
+      if (isInternalJobCard) {
+        // Disarm target="_blank" so LinkedIn's SPA displays job details in-place
+        clickable.removeAttribute('target');
+        return;
+      }
+
+      if (resolvedUrl && isExternal) {
         ipcRenderer.sendToHost('zeroapply-open-tab', { url: resolvedUrl });
       }
     }

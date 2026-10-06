@@ -4,9 +4,29 @@ const { contextBridge, ipcRenderer } = require('electron');
 try {
   contextBridge.exposeInMainWorld('zeroApply', {
     isDesktop: true,
-    autoInstallLLM: process.argv.includes('--auto-install-llm'),
-    installOllama: () => ipcRenderer.invoke('install-ollama-engine'),
-    startOllama: () => ipcRenderer.invoke('start-ollama-daemon'),
+    loginWithGoogleInChrome: () => ipcRenderer.invoke('desktop-google-login'),
+    cancelGoogleLogin: () => ipcRenderer.invoke('desktop-google-login-cancel'),
+    getDesktopUpdateStatus: () => ipcRenderer.invoke('desktop-update-status'),
+    checkDesktopUpdates: () => ipcRenderer.invoke('desktop-update-check'),
+    downloadDesktopUpdate: () => ipcRenderer.invoke('desktop-update-download'),
+    installDesktopUpdate: () => ipcRenderer.invoke('desktop-update-install'),
+    setAutoApplyActive: (active) => ipcRenderer.invoke('desktop-autoapply-active', active),
+    onDesktopUpdateState: (callback) => {
+      if (typeof callback !== 'function') return () => {};
+      const listener = (_event, state) => callback(state);
+      ipcRenderer.on('desktop-update-state', listener);
+      return () => ipcRenderer.removeListener('desktop-update-state', listener);
+    },
+    startEmbeddedLlm: () => ipcRenderer.invoke('embedded-llm-start'),
+    getEmbeddedLlmStatus: () => ipcRenderer.invoke('embedded-llm-status'),
+    generateEmbeddedLlm: (payload) => ipcRenderer.invoke('embedded-llm-generate', payload),
+    stopEmbeddedLlm: () => ipcRenderer.invoke('embedded-llm-stop'),
+    onEmbeddedLlmState: (callback) => {
+      if (typeof callback !== 'function') return () => {};
+      const listener = (_event, state) => callback(state);
+      ipcRenderer.on('embedded-llm-state', listener);
+      return () => ipcRenderer.removeListener('embedded-llm-state', listener);
+    },
     // Chrome agent (legacy)
     launchChromeAgent: (url) => ipcRenderer.invoke('chrome-agent-launch', url),
     chromeAgentNavigate: (url) => ipcRenderer.invoke('chrome-agent-navigate', url),
