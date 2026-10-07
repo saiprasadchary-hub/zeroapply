@@ -16,6 +16,7 @@ export interface NormalApplyTarget {
   companyName: string;
   platform: string;
   externalUrl?: string;
+  jobUrl?: string;
   cardIndex?: number;
 }
 

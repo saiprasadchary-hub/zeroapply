@@ -14,6 +14,7 @@ export interface ProfessionalReference {
 
 export interface PersonaData {
   fullName: string;
+  gender?: string;
   location: string;
   city?: string;
   state?: string;

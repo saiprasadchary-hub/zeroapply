@@ -5,6 +5,7 @@
  */
 
 import type { PersonaData } from '../../types';
+import { isGenderQuestion, resolveGenderAnswer } from '../autofill/genderAnswer';
 import { resolveGeographicDetailsSync } from '../location/geoIntelligence';
 import { analyzeErrorConstraint } from '../localLlm/errorConstraintAnalyzer';
 import { matchBestOption } from '../localLlm/answerParser';
@@ -880,13 +881,13 @@ export function classifySingleField(field: ScannedField, persona?: PersonaData):
   }
 
   // 17. Voluntary Self-Identification & Equal Opportunity (EEO)
-  if (/\bgender\b|\bsex\b/i.test(text)) {
+  if (isGenderQuestion(text)) {
     return {
       ...field,
       fieldType: 'gender',
       confidence: 0.92,
       standardKey: 'gender',
-      mappedValue: 'Decline to self-identify',
+      mappedValue: resolveGenderAnswer(persona, field.options),
     };
   }
   if (/race|ethnicity|hispanic|latino/i.test(text)) {

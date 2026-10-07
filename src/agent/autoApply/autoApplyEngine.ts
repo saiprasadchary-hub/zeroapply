@@ -19,7 +19,7 @@ import { isAutoScrollJobsEnabled } from '../../settings/settingsManager';
 
 import type { WebviewTarget } from '../domScanner/injectedScanner';
 
-interface JobCardMetadata { index: number; title: string; company: string; isApplied: boolean }
+interface JobCardMetadata { index: number; title: string; company: string; isApplied: boolean; url?: string }
 interface ApplyTriggerResult { status: string; url?: string }
 
 export const MAX_APPLICATIONS_PER_RUN = 50;
@@ -173,7 +173,8 @@ export class AutoApplyEngine {
             const title = c.querySelector('.job-card__title, .job-card-list__title, .base-search-card__title, h2, h3, a')?.textContent?.trim() || ('Job ' + (i + 1));
             const company = c.querySelector('.job-card__company, .company-name, [class*="company"], .job-card-container__company-name, .job-card-container__primary-description')?.textContent?.trim() || '';
             const isApplied = /applied/i.test(c.textContent || '');
-            return { index: i, title, company, isApplied };
+            const url = c.querySelector('a[href*="/jobs/view/"], a[href]')?.href || '';
+            return { index: i, title, company, isApplied, url };
           });
         })()
       `;
@@ -215,7 +216,7 @@ export class AutoApplyEngine {
           }
 
           const cardMeta = detectedCards[cardIndex];
-          if (cardMeta && cardMeta.isApplied) {
+          if (cardMeta && (cardMeta.isApplied || ApplicationLogger.hasSubmitted({ jobUrl: cardMeta.url, jobTitle: cardMeta.title, companyName: cardMeta.company, portal: platformLabel }))) {
             this.notifyLog(`Job ${cardIndex + 1}/${totalCards} (${cardMeta.title}) already applied. Moving to next job...`, 'info');
             continue;
           }
@@ -412,6 +413,7 @@ export class AutoApplyEngine {
                   platform: platformLabel,
                   externalUrl,
                   cardIndex,
+                  jobUrl: cardMeta?.url,
                 },
                 persona,
                 {
@@ -428,6 +430,7 @@ export class AutoApplyEngine {
                 }
               );
 
+              if (extResult.outcome === 'skipped') continue;
               if (extResult.outcome === 'submitted') {
                 appliedCount++;
                 processTracker.recordMovingToNext(detectedCards[cardIndex + 1]?.title);
@@ -450,7 +453,7 @@ export class AutoApplyEngine {
                 await new Promise((r) => setTimeout(r, interDelay));
                 continue;
               } else {
-                this.notifyStatus(`External application in new tab is not yet completed/submitted. Keeping tab open.`);
+                this.notifyStatus(extResult.error || 'External application needs completion. Keeping tab open.');
                 this.notifyLog(`New tab kept open: application for "${cardMeta?.title || 'Job'}" requires completion before returning to main search list.`, 'warning');
                 break;
               }
@@ -575,6 +578,7 @@ export class AutoApplyEngine {
               jobTitle: cardMeta?.title || persona.targetRoles[0] || 'Software Engineer',
               companyName: cardMeta?.company || 'Target Company',
               status: 'SUCCESS',
+              jobUrl: cardMeta?.url,
               fieldsFilled: appResult.fieldsFilled || 5,
               totalFields: appResult.fieldsFilled || 5,
             });
@@ -633,6 +637,11 @@ export class AutoApplyEngine {
         const singleJobTitle = pageMeta?.title || detectedCards[0]?.title || persona.targetRoles[0] || 'Software Engineer';
         const singleCompany = pageMeta?.company || detectedCards[0]?.company || 'Target Company';
 
+        const singleJobUrl = await view.executeJavaScript<string>('window.location.href').catch(() => '');
+        if (ApplicationLogger.hasSubmitted({ jobUrl: singleJobUrl, jobTitle: singleJobTitle, companyName: singleCompany, portal: platformLabel })) {
+          this.notifyStatus('Already submitted this application. Skipping.');
+          return;
+        }
         processTracker.startNewJob(singleJobTitle, singleCompany, platformLabel);
 
         this.notifyStatus('Waiting for job detail view to settle...');
@@ -708,7 +717,7 @@ export class AutoApplyEngine {
           if (extResult.outcome === 'submitted') {
             this.notifyStatus(`Normal application complete! Returned to 1st tab.`);
           } else {
-            this.notifyStatus(`Normal application tab kept open until completely filled and submitted.`);
+            this.notifyStatus(extResult.error || 'Normal application tab kept open until completely filled and submitted.');
           }
           return;
         }
@@ -821,6 +830,7 @@ export class AutoApplyEngine {
             jobTitle: singleJobTitle,
             companyName: singleCompany,
             status: 'SUCCESS',
+            jobUrl: singleJobUrl,
             fieldsFilled: appRes.fieldsFilled,
             totalFields: Math.max(appRes.fieldsFilled, 5),
           });

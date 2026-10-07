@@ -1,3 +1,4 @@
+import { executeSyntheticInteraction } from '../domScanner/syntheticInteraction';
 import { matchSelectOption, createOptionMatchers } from './optionMatching';
 /**
  * ZeroApply Form Filler - Advanced Multi-Component Form Filler
@@ -96,6 +97,11 @@ export async function fillField(
     await new Promise((r) => setTimeout(r, 120));
 
     // 1. Radio Button Groups (Native Radios or Custom Radio Cards)
+    if (inputType === 'radio' && field.isCustomComponent) {
+      const result = await executeSyntheticInteraction(webview, 'radiogroup', selector, value);
+      return { success: result.success, selector, value, error: result.error };
+    }
+
     if (inputType === 'radio') {
       const radioClickScript = `
         (() => {
@@ -201,7 +207,7 @@ export async function fillField(
             if (!labelEl && el.parentElement) {
               labelEl = el.parentElement.querySelector('label') || el.parentElement;
             }
-            const text = (labelEl?.textContent || el.getAttribute('aria-label') || el.getAttribute('data-value') || el.value || '').trim();
+            const text = (el.getAttribute('aria-label')?.trim() || el.getAttribute('data-value')?.trim() || labelEl?.textContent?.trim() || el.value || '').trim();
             const textLower = text.toLowerCase();
             return { element: el, labelEl, text, textLower };
           });
@@ -216,7 +222,7 @@ export async function fillField(
           if (!best) return false;
 
           const targetEl = best.element;
-          const clickTarget = best.labelEl || targetEl;
+          const clickTarget = targetEl.getAttribute('role') === 'radio' ? targetEl : best.labelEl || targetEl;
 
           // Step 4: Visual cursor glide & click animation
           if (window.__zeroapplyCursor && typeof window.__zeroapplyCursor.clickElement === 'function') {
@@ -254,11 +260,6 @@ export async function fillField(
                 tracker.setValue(previousChecked);
               }
             } catch(e) {}
-          }
-
-          if (targetEl.hasAttribute && targetEl.hasAttribute('aria-checked')) {
-            targetEl.setAttribute('aria-checked', 'true');
-            targetEl.setAttribute('data-state', 'checked');
           }
 
           // Dispatch trusted pointer & mouse events on click target
@@ -508,13 +509,8 @@ export async function fillField(
       if (field.fieldType === 'resume' || field.fieldType === 'resume_upload' || /resume|\.pdf|\.doc/i.test(field.label || '') || /resume|\.pdf|\.doc/i.test(field.name || '')) {
         return { success: true, selector, value };
       }
-      const isNegative = /^(no|false|0|off|skip|uncheck|unchecked)$/i.test(String(value || '').trim());
-      if (!isNegative) {
-        await cursorMoveAndClick(webview, selector, { label: `ZeroApply AI: Check ${cleanLabel}` }).catch(() => false);
-      }
-      await webview.executeJavaScript(buildSyntheticEventScript(allSelectors, value, inputType, hints)).catch(() => false);
-      await new Promise((r) => setTimeout(r, 200 + Math.random() * 150));
-      return { success: true, selector, value };
+      const result = await executeSyntheticInteraction(webview, inputType, selector, value);
+      return { success: result.success, selector, value, error: result.error };
     }
 
     // 5. File / Resume Upload Dropzone

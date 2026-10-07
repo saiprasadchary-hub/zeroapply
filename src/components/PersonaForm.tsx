@@ -575,6 +575,24 @@ export const PersonaForm: React.FC<PersonaFormProps> = ({
               </div>
 
               <div className="space-y-1.5">
+                <label htmlFor="persona-gender" className="text-[11px] font-bold text-zinc-600 uppercase tracking-wide block">Gender (optional)</label>
+                <select
+                  id="persona-gender"
+                  value={persona.gender || ''}
+                  onChange={(event) => handleInputChange('gender', event.target.value)}
+                  className="w-full px-3.5 py-2.5 bg-zinc-50/50 border border-zinc-200 rounded-xl text-xs font-semibold text-zinc-900 focus:border-cyan-500 focus:ring-2 focus:ring-cyan-100 outline-none"
+                  aria-describedby="persona-gender-help"
+                >
+                  <option value="">Not provided</option>
+                  <option value="Male">Male</option>
+                  <option value="Female">Female</option>
+                  <option value="Non-binary">Non-binary</option>
+                  <option value="Prefer not to say">Prefer not to say</option>
+                </select>
+                <p id="persona-gender-help" className="text-[11px] text-zinc-500">Used for gender questions. Required forms without a matching answer need your input.</p>
+              </div>
+
+              <div className="space-y-1.5">
                 <label htmlFor="persona-location" className="text-[11px] font-bold text-zinc-600 uppercase tracking-wide block">
                   Location
                 </label>

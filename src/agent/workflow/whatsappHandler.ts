@@ -233,7 +233,8 @@ const INJECTED_WHATSAPP_SCANNER_SCRIPT = `
         if (!promptTextSample && text) promptTextSample = text.slice(0, 150);
 
         // Arm protective interceptor: prevent clicks from opening WhatsApp in new window/tab
-        if (!el.__zeroapplyWhatsAppGuard) {
+        const isAnswerControl = el.matches('[role="checkbox"], [role="radio"], [role="switch"]') || !!el.querySelector('input[type="checkbox"], input[type="radio"]');
+        if (!isAnswerControl && !el.__zeroapplyWhatsAppGuard) {
           el.__zeroapplyWhatsAppGuard = true;
           const disarmHandler = (e) => {
             e.preventDefault();

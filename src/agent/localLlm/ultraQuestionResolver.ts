@@ -10,6 +10,7 @@
  */
 
 import type { PersonaData } from '../../types';
+import { isGenderQuestion, resolveGenderAnswer } from '../autofill/genderAnswer';
 import { questionMemory } from '../memory/questionMemoryBank';
 import { generateOllamaAnswer, checkOllamaStatus } from './ollamaClient';
 import { resolveGeographicDetailsSync } from '../location/geoIntelligence';
@@ -575,6 +576,10 @@ export async function resolveQuestionCognitively(
   // TIER 0: Disqualification Armor
   // ----------------------------------------------------
   const enrichedText = `${target.contextHint ? target.contextHint + ' ' : ''}${label}${target.helperText ? ' ' + target.helperText : ''}`;
+  if (isGenderQuestion(enrichedText)) {
+    const answer = resolveGenderAnswer(persona, target.options);
+    return { answer, confidence: answer ? 1 : 0, source: answer ? 'persona' : 'fallback', thoughtProcess: answer ? 'Saved gender or available non-disclosure response.' : 'Gender requires a self-reported answer.' };
+  }
   const armor = evaluateDisqualificationArmor(label, target.options).isKnockout
     ? evaluateDisqualificationArmor(label, target.options)
     : evaluateDisqualificationArmor(enrichedText || label, target.options);
@@ -922,6 +927,10 @@ export async function resolveFormStepBatch(
 
     // Check Armor
     const fullText = `${t.contextHint ? t.contextHint + ' ' : ''}${t.label}${t.helperText ? ' ' + t.helperText : ''}`;
+    if (isGenderQuestion(fullText)) {
+      resultMap.set(key, await resolveQuestionCognitively(t, persona));
+      continue;
+    }
     const armor = evaluateDisqualificationArmor(t.label, t.options).isKnockout
       ? evaluateDisqualificationArmor(t.label, t.options)
       : evaluateDisqualificationArmor(fullText || t.label, t.options);

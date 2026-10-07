@@ -1,3 +1,4 @@
+import { isGenderQuestion, resolveGenderAnswer } from '../autofill/genderAnswer';
 /**
  * ZeroApply Local LLM - Question Resolver
  * Master 3-tier question answering pipeline:
@@ -64,6 +65,10 @@ export async function resolveQuestion(
   const label = rawLabel;
   const enrichedText = `${context ? context + ' ' : ''}${rawLabel}${helper ? ' ' + helper : ''}`;
   const labelLower = enrichedText.toLowerCase();
+  if (isGenderQuestion(enrichedText)) {
+    const answer = resolveGenderAnswer(persona, field.options);
+    return { answer, confidence: answer ? 1 : 0, source: answer ? 'persona' : 'fallback' };
+  }
   const activeError = (field.validationError || field.errorMessage || '').trim();
   const errorAnalysis = activeError ? analyzeErrorConstraint(activeError) : null;
 

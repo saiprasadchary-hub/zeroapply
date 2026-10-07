@@ -67,6 +67,7 @@ import {
   saveBrowserSession,
   titleFromUrl,
   type BrowserTab,
+  browserNavigationKey,
 } from './browserSession';
 
 declare global {
@@ -608,19 +609,7 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({ persona, onSaveToast
       return;
     }
     const now = Date.now();
-    if (lastOpenedUrlRef.current.url === normalized && now - lastOpenedUrlRef.current.time < 3000) {
-      return;
-    }
-
-    // Duplicate tab check: if an open tab already matches the target URL, switch to it
-    const normalizeForDup = (u: string) => {
-      try {
-        const p = new URL(u);
-        return `${p.origin}${p.pathname.replace(/\/+$/, '')}${p.search}`;
-      } catch {
-        return u;
-      }
-    };
+    const normalizeForDup = browserNavigationKey;
     const normTarget = normalizeForDup(normalized);
     const existing = tabsRef.current.find((t) => {
       if (normalizeForDup(t.url) === normTarget) return true;
@@ -638,6 +627,8 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({ persona, onSaveToast
       setAddress(existing.url);
       return existing.id;
     }
+
+    if (lastOpenedUrlRef.current.url === normalized && now - lastOpenedUrlRef.current.time < 3000) return;
 
     lastOpenedUrlRef.current = { url: normalized, time: now };
 
@@ -719,6 +710,30 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({ persona, onSaveToast
 
     // Never open an automation tab for internal job searches or listings on the same platform
     if (isInternalJobUrl(normalized, activeUrl)) {
+      return null;
+    }
+
+    // Popup notifications and the workflow can request the same destination concurrently.
+    // Attach to the existing form without changing loadUrl or losing entered answers.
+    const matchingTab = tabsRef.current.find((tab) => {
+      const view = webviewRefs.current.get(tab.id);
+      let currentUrl = tab.url;
+      try { currentUrl = view?.getURL?.() || currentUrl; } catch {}
+      return browserNavigationKey(currentUrl) === browserNavigationKey(normalized)
+        || browserNavigationKey(tab.loadUrl) === browserNavigationKey(normalized);
+    });
+    if (matchingTab) {
+      automationTabIdRef.current = matchingTab.id;
+      pendingAutomationPopupTabIdRef.current = null;
+      activeTabIdRef.current = matchingTab.id;
+      setActiveTabId(matchingTab.id);
+      setAddress(matchingTab.url);
+      const deadline = Date.now() + 8000;
+      while (Date.now() < deadline) {
+        const view = webviewRefs.current.get(matchingTab.id);
+        if (view) return view;
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
       return null;
     }
 
@@ -1464,7 +1479,7 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({ persona, onSaveToast
       onSaveToast(`⚡ Scanning page and auto-filling fields on ${isRealChrome ? 'Real Chrome' : 'In-App Browser'} with local Qwen 2.5 LLM...`);
       const result = await agentEngineRef.current.autoFillCurrentPage(view, persona, platformLabel);
       if (result.success) {
-        onSaveToast(`✅ Successfully filled ${result.filledCount} of ${result.detectedCount} fields!`);
+        onSaveToast(result.error || `✅ Successfully filled ${result.filledCount} of ${result.detectedCount} fields!`);
       } else {
         onSaveToast(result.message || `Autofill completed: ${result.filledCount} fields filled.`);
       }
@@ -1487,7 +1502,7 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({ persona, onSaveToast
     }
     try {
       onSaveToast(`Advancing to next application step on ${isRealChrome ? 'Real Chrome' : 'In-App Browser'}...`);
-      const success = await agentEngineRef.current.advanceNextStep(view);
+      const success = await agentEngineRef.current.advanceNextStep(view, persona);
       if (success) {
         onSaveToast('✅ Step advanced successfully!');
       } else {

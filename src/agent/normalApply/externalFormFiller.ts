@@ -1,3 +1,4 @@
+import { isGenderQuestion, resolveGenderAnswer } from '../autofill/genderAnswer';
 import type { PersonaData } from '../../types';
 import { scanFormFields } from '../domScanner/injectedScanner';
 import { classifyFields } from '../domScanner/fieldClassifier';
@@ -191,6 +192,14 @@ export class ExternalFormFiller {
 
       // 4. Pre-flight question audit (ensure required fields aren't missing or invalid)
       let audit = await auditFormFields(view);
+      const missingGender = classified.find(field => field.required && !field.currentValue
+        && isGenderQuestion(`${field.contextHint || ''} ${field.label || field.name}`)
+        && !resolveGenderAnswer(persona, field.options));
+      if (missingGender) {
+        const error = 'Gender answer needed. Set Gender in your persona or select an answer on this form, then resume.';
+        liveTelemetry.emit({ type: 'status', title: error, status: 'failed' });
+        return { totalFieldsFilled, stepsCount, submitted: false, isConfirmed: false, error };
+      }
       let auditPasses = 0;
 
       while ((!audit.ready || (audit.unansweredQuestions && audit.unansweredQuestions.length > 0)) && auditPasses < auditMaxPasses) {
@@ -241,6 +250,12 @@ export class ExternalFormFiller {
 
         await new Promise((r) => setTimeout(r, 300));
         audit = await auditFormFields(view);
+      }
+
+      if (!audit.ready) {
+        const error = `Application needs your input: ${audit.missingRequired.join(', ') || audit.errors.join(', ') || 'required questions remain unanswered'}.`;
+        liveTelemetry.emit({ type: 'status', title: error, status: 'failed' });
+        return { totalFieldsFilled, stepsCount, submitted: false, isConfirmed: false, error };
       }
 
       // 5. Detect forward action button (Next / Continue / Review / Submit)

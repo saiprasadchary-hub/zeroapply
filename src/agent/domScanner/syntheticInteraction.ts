@@ -102,41 +102,35 @@ window.__zeroapplySynthetic = {
 
   // 3. Radio Group Selection
   async selectRadio(groupSelector, desiredValue) {
-    const radios = Array.from(document.querySelectorAll(groupSelector));
-    if (radios.length === 0) return { success: false, error: 'No radios found for ' + groupSelector };
-
     try {
+      const roots = Array.from(document.querySelectorAll(groupSelector));
+      const radios = [...new Set(roots.flatMap(root =>
+        root.matches('input[type="radio"], [role="radio"]')
+          ? [root]
+          : Array.from(root.querySelectorAll('input[type="radio"], [role="radio"]'))
+      ))];
+      if (radios.length === 0) return { success: false, error: 'No radios found for ' + groupSelector };
       const target = desiredValue.toLowerCase().trim();
-      for (const r of radios) {
-        const label = (
-          r.closest('label')?.innerText ||
-          document.querySelector('label[for="' + CSS.escape(r.id) + '"]')?.innerText ||
-          r.value ||
-          ''
-        ).toLowerCase().trim();
-
-        const isMatch =
-          label === target ||
-          (target === 'yes' && /yes|agree|affirmative|authorized/i.test(label)) ||
-          (target === 'no' && /no|decline|negative|none/i.test(label)) ||
-          label.includes(target) ||
-          target.includes(label);
-
-        if (isMatch) {
-          if (typeof r.scrollIntoView === 'function') {
-            r.scrollIntoView({ behavior: 'smooth', block: 'center' });
-          }
-          r.checked = true;
-          r.click();
-          r.dispatchEvent(new Event('input', { bubbles: true }));
-          r.dispatchEvent(new Event('change', { bubbles: true }));
-          return { success: true, actionTaken: 'Checked radio: ' + label };
-        }
-      }
-
-      // Fallback: Click first radio
-      radios[0].click();
-      return { success: true, actionTaken: 'Fallback clicked first radio' };
+      if (!target) return { success: false, error: 'No radio answer provided' };
+      const getLabels = r => [
+        r.getAttribute('aria-label'),
+        r.getAttribute('data-value'),
+        r.closest('label')?.innerText,
+        r.id ? document.querySelector('label[for="' + CSS.escape(r.id) + '"]')?.innerText : '',
+        r.value,
+        r.textContent,
+      ].filter(value => typeof value === 'string' && value.trim()).map(value => value.toLowerCase().trim());
+      // Exact comparison prevents "Male" from matching "Female".
+      const radio = radios.find(r => getLabels(r).includes(target));
+      if (!radio) return { success: false, error: 'Could not match radio option for: ' + desiredValue };
+      if (typeof radio.scrollIntoView === 'function') radio.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      radio.click();
+      await new Promise(resolve => setTimeout(resolve, 150));
+      const selected = radio.matches('input[type="radio"]')
+        ? radio.checked
+        : radio.getAttribute('aria-checked') === 'true' || radio.getAttribute('data-state') === 'checked';
+      if (!selected) return { success: false, error: 'Radio selection was not confirmed: ' + desiredValue };
+      return { success: true, actionTaken: 'Checked radio: ' + desiredValue };
     } catch (err) {
       return { success: false, error: String(err) };
     }
@@ -221,6 +215,7 @@ window.__zeroapplySynthetic = {
     if (!el) return { success: false, error: 'Checkbox not found: ' + selector };
 
     try {
+      if (el.disabled || el.getAttribute('aria-disabled') === 'true') return { success: false, error: 'Checkbox is disabled: ' + selector };
       const isInput = el.tagName === 'INPUT' && el.type === 'checkbox';
       const currentChecked = isInput ? el.checked : (el.getAttribute('aria-checked') === 'true' || el.getAttribute('data-state') === 'checked');
 
@@ -230,6 +225,10 @@ window.__zeroapplySynthetic = {
           el.dispatchEvent(new Event('change', { bubbles: true }));
         }
       }
+      await new Promise(resolve => setTimeout(resolve, 150));
+      const active = document.querySelector(selector);
+      const checked = active && (isInput ? active.checked : active.getAttribute('aria-checked') === 'true' || active.getAttribute('data-state') === 'checked');
+      if (!active || checked !== shouldCheck) return { success: false, error: 'Checkbox selection did not persist: ' + selector };
       return { success: true, actionTaken: 'Set checkbox checked to: ' + shouldCheck };
     } catch (err) {
       return { success: false, error: String(err) };
@@ -313,7 +312,7 @@ export async function executeSyntheticInteraction(
 ): Promise<InteractionResult> {
   try {
     // Inject synthetic helper into webview context
-    await webview.executeJavaScript(SYNTHETIC_INJECTION_SCRIPT);
+    await webview.executeJavaScript(SYNTHETIC_INJECTION_SCRIPT + '\nvoid 0;');
 
     let script = '';
     const safeSelector = selector.replace(/\\/g, '\\\\').replace(/'/g, "\\'");

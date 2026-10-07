@@ -36,6 +36,10 @@ export class NormalApplyEngine {
     callbacks: TabBridgeCallbacks,
     config: NormalApplyConfig = {}
   ): Promise<NormalApplyExecutionResult> {
+    if (ApplicationLogger.hasSubmitted({ ...target, portal: target.platform, jobUrl: target.jobUrl || target.externalUrl })) {
+      callbacks.notifyStatus?.('Already submitted this application. Skipping to the next job.');
+      return { outcome: 'skipped', fieldsFilled: 0, stepsExecuted: 0 };
+    }
     const tabManager = new TabLifecycleManager(callbacks);
     const allowSubmit = config.allowSubmit ?? true;
     let finalUrl = target.externalUrl || '';
@@ -64,6 +68,12 @@ export class NormalApplyEngine {
       try {
         finalUrl = typeof extView.getURL === 'function' ? String(extView.getURL() || '') : finalUrl;
       } catch {}
+
+      if (ApplicationLogger.hasSubmitted({ jobUrl: finalUrl })) {
+        callbacks.notifyStatus?.('This application was already submitted. Skipping to the next job.');
+        await tabManager.closeAndReturnToMainTab();
+        return { outcome: 'skipped', fieldsFilled: 0, stepsExecuted: 0, finalUrl };
+      }
 
       processTracker.recordTabOpened('new_tab', finalUrl);
       callbacks.notifyStatus?.(`Working on application for "${target.jobTitle}" in new tab...`);
@@ -110,7 +120,10 @@ export class NormalApplyEngine {
         portal: atsProfile.displayName,
         jobTitle: target.jobTitle,
         companyName: target.companyName,
-        status: isConfirmed ? 'SUCCESS' : 'FAILED',
+        status: isConfirmed ? 'SUCCESS' : fillProgress.totalFieldsFilled > 0 ? 'PARTIAL' : 'FAILED',
+        jobUrl: target.jobUrl || finalUrl,
+        url: finalUrl,
+        details: fillProgress.error,
         fieldsFilled: fillProgress.totalFieldsFilled,
         totalFields: Math.max(fillProgress.totalFieldsFilled, 5),
       });
@@ -131,7 +144,7 @@ export class NormalApplyEngine {
           `Application for "${target.jobTitle}" in new tab is not yet confirmed/completed (${fillProgress.totalFieldsFilled} fields filled). Keeping new tab open for user review.`,
           'warning'
         );
-        callbacks.notifyStatus?.(`Application kept open in new tab until completely filled and submitted.`);
+        callbacks.notifyStatus?.(fillProgress.error || 'Application kept open in new tab until completely filled and submitted.');
       }
 
       liveTelemetry.emit({
@@ -143,11 +156,12 @@ export class NormalApplyEngine {
       });
 
       return {
-        outcome: isConfirmed ? 'submitted' : 'failed',
+        outcome: isConfirmed ? 'submitted' : fillProgress.error ? 'manual_intervention_required' : 'failed',
         fieldsFilled: fillProgress.totalFieldsFilled,
         stepsExecuted: fillProgress.stepsCount,
         atsDetected: atsProfile.displayName,
         finalUrl,
+        error: fillProgress.error,
       };
     } catch (err: unknown) {
       const errMsg = err instanceof Error ? err.message : String(err);

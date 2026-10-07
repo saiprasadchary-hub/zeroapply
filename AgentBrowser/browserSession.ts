@@ -123,3 +123,17 @@ export function saveBrowserSession(tabs: BrowserTab[], activeTabId: string): voi
   };
   setSecureItem(SESSION_KEY, JSON.stringify(payload));
 }
+
+/** Compare navigation destinations without Google Forms presentation parameters. */
+export function browserNavigationKey(candidate: string): string {
+  try {
+    const url = new URL(candidate);
+    if (url.hostname === 'docs.google.com' && /^\/forms\/d\/(?:e\/)?[^/]+\/viewform\/?$/.test(url.pathname)) {
+      for (const key of ['pli', 'usp']) url.searchParams.delete(key);
+      url.searchParams.sort();
+    }
+    return `${url.origin}${url.pathname.replace(/\/+$/, '')}${url.search}${url.hash}`;
+  } catch {
+    return candidate;
+  }
+}

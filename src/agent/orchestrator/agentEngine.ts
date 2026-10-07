@@ -1,3 +1,4 @@
+import { isGenderQuestion } from '../autofill/genderAnswer';
 import { AppStateMachine } from '../stateMachine/appStateMachine';
 import type { PersonaData } from '../../types';
 import { QuestionMemoryBank } from '../memory/questionMemory';
@@ -54,6 +55,7 @@ export class AgentEngine {
       const classified = classifyFields(scannedFields, persona);
 
       let filledCount = 0;
+      const fillFailures: string[] = [];
 
       if (classified.length > 0) {
         this.stateMachine.transition('FILLING', {
@@ -72,7 +74,7 @@ export class AgentEngine {
             sourceVal = res.source;
           }
 
-          if (!answerVal && (field.inputType === 'radio' || (field.options && field.options.length > 0))) {
+          if (!answerVal && !isGenderQuestion(`${field.contextHint || ''} ${field.label || field.name}`) && (field.inputType === 'radio' || (field.options && field.options.length > 0))) {
             if (field.options && field.options.length > 0) {
               const affirmative = field.options.find(o => /^(yes|agree|confirm|true)$/i.test(o.trim()))
                 || field.options.find(o => /yes|agree|confirm|true/i.test(o.trim()))
@@ -95,6 +97,7 @@ export class AgentEngine {
                 field.inputType
               );
             }
+            if (!fillRes.success) fillFailures.push(`${field.label || field.name || 'Field'}: ${fillRes.error || 'selection failed'}`);
             // Natural human reading/transition pause between fields
             await new Promise((r) => setTimeout(r, 380 + Math.random() * 320));
           }
@@ -241,7 +244,8 @@ export class AgentEngine {
         filledCount,
         totalFields: total,
         detectedCount: total,
-        message: `Successfully filled ${filledCount} of ${total} fields using 3D Visual Cursor & Local Qwen 2.5!`,
+        message: fillFailures.length ? fillFailures.join('; ') : `Successfully filled ${filledCount} of ${total} fields using 3D Visual Cursor & Local Qwen 2.5!`,
+        error: fillFailures.length ? fillFailures.join('; ') : undefined,
       };
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -263,6 +267,12 @@ export class AgentEngine {
       const audit = await auditFormFields(view);
       if (!audit.ready && persona && (audit.missingRequired.length > 0 || (audit.unansweredQuestions && audit.unansweredQuestions.length > 0))) {
         await this.autoFillCurrentPage(view, persona);
+      }
+
+      const finalAudit = await auditFormFields(view);
+      if (!finalAudit.ready) {
+        this.stateMachine.transition('IDLE', { thought: `Required answers need your input: ${finalAudit.missingRequired.join(', ') || finalAudit.errors.join(', ') || 'unanswered form questions'}` });
+        return false;
       }
 
       const advResult = await stepNavigator.advance(view);
