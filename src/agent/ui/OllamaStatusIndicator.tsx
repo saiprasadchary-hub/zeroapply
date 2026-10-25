@@ -7,9 +7,9 @@ export const OllamaStatusIndicator: React.FC = () => {
   useEffect(() => subscribeWebLlmState(setState), []);
   return (
     <div className="flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-mono border border-zinc-700 text-zinc-400"
-      title={state.error || (state.isReady ? 'Built-in AI is running locally.' : 'Built-in AI loads only after Review & start AutoApply.')}>
+      title={state.error || (state.isReady ? `${state.modelName || 'AI'} is running locally.` : 'Local AI is not active yet.')}>
       <Cpu size={10} />
-      <span>{state.isLoading ? `LOADING AI ${state.progressPercent ?? 0}%` : state.isReady ? 'BUILT-IN AI READY' : 'AI STANDBY'}</span>
+      <span>{state.isLoading ? `LOADING AI ${state.progressPercent ?? 0}%` : state.isReady ? 'LOCAL AI READY' : 'AI STANDBY'}</span>
     </div>
   );
 };

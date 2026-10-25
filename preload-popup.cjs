@@ -31,6 +31,8 @@ try {
     launchChromeAgent: (url) => ipcRenderer.invoke('chrome-agent-launch', url),
     chromeAgentNavigate: (url) => ipcRenderer.invoke('chrome-agent-navigate', url),
     chromeAgentEvaluate: (script) => ipcRenderer.invoke('chrome-agent-evaluate', script),
+    applicationBrowserScreenshot: (guestId) => ipcRenderer.invoke('application-browser-screenshot', guestId),
+    chromeAgentScreenshot: () => ipcRenderer.invoke('chrome-agent-screenshot'),
     chromeAgentSelectActiveTarget: () => ipcRenderer.invoke('chrome-agent-select-active-target'),
     // Camoufox anti-detect Firefox agent
     launchCamoufox: (url) => ipcRenderer.invoke('camoufox-launch', url),

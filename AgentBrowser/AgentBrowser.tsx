@@ -1,5 +1,5 @@
 import { SITE_ACCESS_CHECK_SCRIPT } from '../src/agent/security/siteAccess';
-import { ensureEmbeddedModelReady, stopEmbeddedModel, subscribeWebLlmState } from '../src/agent/llm/webLlmEngine';
+import { initWebLlmEngine, stopEmbeddedModel, subscribeWebLlmState } from '../src/agent/llm/webLlmEngine';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { 
   ArrowLeft, 
@@ -365,6 +365,8 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({ persona, onSaveToast
   const automationTabIdRef = useRef<string | null>(null);
   const pendingAutomationPopupTabIdRef = useRef<string | null>(null);
   const isAutoApplyingRef = useRef(false);
+  const manualStepInFlightRef = useRef(false);
+  const [isAdvancing, setIsAdvancing] = useState(false);
   const lastHandledActionTimeRef = useRef<number>(0);
   const lastStartupRequestRef = useRef<typeof pendingAction>(null);
   useEffect(() => () => {
@@ -1010,7 +1012,7 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({ persona, onSaveToast
     const roleKeyword = persona.targetRoles?.[0]?.trim() || (persona.techStack?.[0] ? `${persona.techStack[0]} Developer` : 'Software Engineer');
 
     try {
-      if (action !== 'search') await ensureEmbeddedModelReady();
+      if (action !== 'search') await initWebLlmEngine('browser-start');
       if (action !== 'search' && !isAutoApplyingRef.current) return;
       const searchUrl = (action === 'search' || action === 'autoApply')
         ? buildSearchUrl(platformId, roleKeyword, persona.location || '', persona.workPreference, persona.applyMode)
@@ -1122,6 +1124,13 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({ persona, onSaveToast
       let currentUrl = '';
       try { currentUrl = currentView?.getURL?.() || ''; } catch {}
       const reusePage = matchesStartupDestination(currentUrl, searchUrl);
+      // The src attribute can still contain the search URL after an in-page job navigation.
+      // Repeating that search must navigate again even when the React loadUrl prop is unchanged.
+      if (!reusePage && currentView?.getAttribute?.('src') === searchUrl) {
+        void currentView.loadURL(searchUrl).catch((error: unknown) => {
+          if (!String(error).includes('ERR_ABORTED')) onSaveToast('Could not reopen job search. Check the browser connection.');
+        });
+      }
       updateTab(startupTabId, {
         platform,
         url: searchUrl,
@@ -1464,8 +1473,9 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({ persona, onSaveToast
   };
 
   const handleRunAutofill = async () => {
+    if (manualStepInFlightRef.current || isAutoApplyingRef.current || agentActionInFlightRef.current) return;
     const isRealChrome = browserMode === 'agent';
-    const view = (isRealChrome && agentPageRef.current) ? agentPageRef.current : webviewRefs.current.get(activeTabId);
+    const view = isRealChrome ? agentPageRef.current : webviewRefs.current.get(activeTabId);
     if (!view) {
       if (isRealChrome) {
         onSaveToast('Real Chrome is not running. Click "Search Jobs" or "Fill & Apply" to launch it first.');
@@ -1489,9 +1499,10 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({ persona, onSaveToast
     }
   };
 
-  const handleRunStep = async () => {
+  const handleRunStep = async (): Promise<void> => {
+    if (manualStepInFlightRef.current || isAutoApplyingRef.current || agentActionInFlightRef.current) return;
     const isRealChrome = browserMode === 'agent';
-    const view = (isRealChrome && agentPageRef.current) ? agentPageRef.current : webviewRefs.current.get(activeTabId);
+    const view = isRealChrome ? agentPageRef.current : webviewRefs.current.get(activeTabId);
     if (!view) {
       if (isRealChrome) {
         onSaveToast('Real Chrome is not running. Click "Search Jobs" or "Fill & Apply" to launch it first.');
@@ -1500,21 +1511,23 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({ persona, onSaveToast
       }
       return;
     }
+    manualStepInFlightRef.current = true;
+    setIsAdvancing(true);
     try {
       onSaveToast(`Advancing to next application step on ${isRealChrome ? 'Real Chrome' : 'In-App Browser'}...`);
-      const success = await agentEngineRef.current.advanceNextStep(view, persona);
-      if (success) {
-        onSaveToast('✅ Step advanced successfully!');
-      } else {
-        onSaveToast('Could not detect a safe "Next" or "Review" button to advance.');
-      }
+      await agentEngineRef.current.advanceNextStep(view, persona);
+      onSaveToast(agentEngineRef.current.getStateMachine().getContext().thought);
     } catch (error) {
       const msg = error instanceof Error ? error.message : 'Step error';
       onSaveToast(`Advance step failed: ${msg}`);
+    } finally {
+      manualStepInFlightRef.current = false;
+      setIsAdvancing(false);
     }
   };
 
   const handleSearchAndApply = async () => {
+    if (manualStepInFlightRef.current) return;
     const roleKeyword = persona.targetRoles?.[0] || '';
     const location = persona.location || '';
 
@@ -1553,6 +1566,7 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({ persona, onSaveToast
   };
 
   const handleAutoFillAndApply = async (forceStart = false, startupTarget?: EmbeddedStartTarget): Promise<void> => {
+    if (manualStepInFlightRef.current) return;
     if (isAutoApplying && !forceStart) {
       autoApplyEngineRef.current.stop();
       standardFormsEngineRef.current.stop();
@@ -1590,7 +1604,7 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({ persona, onSaveToast
     const platformLabel = PLATFORMS.find((p) => p.id === requestedPlatform)?.label || requestedPlatform;
     
     try {
-      await ensureEmbeddedModelReady();
+      await initWebLlmEngine('browser-start');
       if (!isAutoApplyingRef.current) return;
       const allowSubmit = true;
 
@@ -1656,7 +1670,12 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({ persona, onSaveToast
     }
   };
 
-  useEffect(() => () => { void stopEmbeddedModel().catch(() => {}); }, []);
+  useEffect(() => (): void => {
+    // React's initial cleanup must not cancel the desktop's local AI startup.
+    if (isAutoApplyingRef.current || agentActionInFlightRef.current) {
+      void stopEmbeddedModel().catch(() => {});
+    }
+  }, []);
 
   useEffect(() => subscribeWebLlmState((state) => {
     if (!state.error || state.isLoading || !isAutoApplyingRef.current) return;
@@ -1912,8 +1931,9 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({ persona, onSaveToast
             onRunAutofill={handleRunAutofill}
             onRunStep={handleRunStep}
             onSearchAndApply={handleSearchAndApply}
-            onAutoFillAndApply={handleAutoFillAndApply}
+            onAutoFillAndApply={() => { void handleAutoFillAndApply(); }}
             isAutoApplying={isAutoApplying}
+            isAdvancing={isAdvancing}
             batchLimit={persona?.applicationLimit ?? 5}
           />
         )}

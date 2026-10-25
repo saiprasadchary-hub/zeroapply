@@ -23,7 +23,8 @@ export class TabLifecycleManager {
       return null;
     }
 
-    notifyStatus?.(`Opening external portal in new tab${targetUrl ? ` (${new URL(targetUrl).hostname})` : ''}...`);
+    const portalHostname = (() => { try { return new URL(targetUrl || '').hostname; } catch { return 'portal'; } })();
+    notifyStatus?.(`Opening external portal in new tab${portalHostname ? ` (${portalHostname})` : ''}...`);
     notifyLog?.(`Initiating new tab for external apply: ${targetUrl || 'pending popup target'}`, 'info');
 
     let view: any = null;

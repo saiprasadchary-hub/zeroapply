@@ -166,6 +166,8 @@ export class NormalApplyEngine {
     } catch (err: unknown) {
       const errMsg = err instanceof Error ? err.message : String(err);
       callbacks.notifyLog?.(`Error in Normal Apply workflow: ${errMsg}`, 'error');
+      // Always close the tab on error so it doesn't leak as a dangling browser tab
+      try { await tabManager.closeAndReturnToMainTab(); } catch {}
       return {
         outcome: 'failed',
         fieldsFilled: 0,

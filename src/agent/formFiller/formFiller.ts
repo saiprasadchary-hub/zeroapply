@@ -1,5 +1,6 @@
 import { executeSyntheticInteraction } from '../domScanner/syntheticInteraction';
-import { matchSelectOption, createOptionMatchers } from './optionMatching';
+import { matchSelectOption } from './optionMatching';
+import { OPTION_MATCHERS_SCRIPT } from './optionMatchingScript';
 /**
  * ZeroApply Form Filler - Advanced Multi-Component Form Filler
  * Orchestrates synthetic event typing, selection, radio toggling, and dropzones
@@ -104,9 +105,9 @@ export async function fillField(
 
     if (inputType === 'radio') {
       const radioClickScript = `
-        (() => {
+        (async () => {
           const __name = (fn) => fn;
-          const { optionMatchScore } = (${createOptionMatchers.toString()})();
+          const { optionMatchScore } = ${OPTION_MATCHERS_SCRIPT};
           const rawVal = ${JSON.stringify(value || '')}.toLowerCase().trim();
           const targetOptions = ${JSON.stringify(field.options || [])};
           const fieldName = ${JSON.stringify(field.name || '')};
@@ -225,9 +226,9 @@ export async function fillField(
           const clickTarget = targetEl.getAttribute('role') === 'radio' ? targetEl : best.labelEl || targetEl;
 
           // Step 4: Visual cursor glide & click animation
-          if (window.__zeroapplyCursor && typeof window.__zeroapplyCursor.clickElement === 'function') {
+          if (window.__zeroapplyCursor && typeof window.__zeroapplyCursor.moveToElement === 'function') {
             try {
-              window.__zeroapplyCursor.clickElement(clickTarget || targetEl, 'Select: ' + best.text.slice(0, 32));
+              if (!await window.__zeroapplyCursor.moveToElement(clickTarget || targetEl, 'Select: ' + best.text.slice(0, 32))) return false;
             } catch(e) {}
           }
 
@@ -302,12 +303,12 @@ export async function fillField(
     }
 
     // 2. Custom Combobox & Dropdowns (Google Forms, Radix, Select2, React-Select, AntD, LinkedIn Typeahead)
-    if (inputType === 'combobox' || (field.isCustomComponent && inputType !== 'checkbox' && inputType !== 'switch' && inputType !== 'radio' && inputType !== 'file')) {
+    if (inputType === 'combobox' || (field.isCustomComponent && inputType !== 'select' && inputType !== 'checkbox' && inputType !== 'switch' && inputType !== 'radio' && inputType !== 'file')) {
       await cursorMoveAndClick(webview, selector, { label: `ZeroApply AI: Select ${cleanLabel}` });
       const selectResult = await webview.executeJavaScript<boolean>(`
         (async () => {
           const __name = (fn) => fn;
-          const { isPlaceholderOption, optionMatchScore } = (${createOptionMatchers.toString()})();
+          const { isPlaceholderOption, optionMatchScore } = ${OPTION_MATCHERS_SCRIPT};
           const rawTarget = ${JSON.stringify(value || '')}.toLowerCase().trim();
           const cleanSelector = ${JSON.stringify(selector)};
           const allCandidateSelectors = ${JSON.stringify(allSelectors)};
@@ -494,7 +495,7 @@ export async function fillField(
       await new Promise<void>((resolve) => setTimeout(resolve, 250));
       const verified = selected && await webview.executeJavaScript<boolean>(`(() => {
         const __name = (fn) => fn; // tsx adds function-name annotations in development.
-        const { isPlaceholderOption, optionMatchScore } = (${createOptionMatchers.toString()})();
+        const { isPlaceholderOption, optionMatchScore } = ${OPTION_MATCHERS_SCRIPT};
         const el = ${JSON.stringify(allSelectors)}.map((s) => { try { return document.querySelector(s); } catch { return null; } }).find(Boolean);
         if (!el || el.tagName !== 'SELECT') return false;
         const option = el.options[el.selectedIndex];

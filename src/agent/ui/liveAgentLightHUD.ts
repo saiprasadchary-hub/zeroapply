@@ -392,13 +392,13 @@ export function getLiveAgentLightHudScript(): string {
   const answerText = h('div', { class: 'za-hud-answer-text', id: 'za-hud-answer-text', text: '-' });
   const answerBox = h('div', { class: 'za-hud-answer-box', id: 'za-hud-answer-box', style: 'display:none;' });
   answerBox.append(
-    h('div', { class: 'za-hud-answer-header' }, [h('span', { text: '💡 SYNTHESIZED ANSWER (LOCAL QWEN 2.5)' }), answerSourceEl]),
+    h('div', { class: 'za-hud-answer-header' }, [h('span', { text: '💡 ANSWER' }), answerSourceEl]),
     answerText
   );
 
   const stepBadge = h('div', { class: 'za-hud-step-pill', id: 'za-hud-step-badge', text: 'Step 1 of 5' });
-  const jobTitleEl = h('div', { class: 'za-hud-job-title', id: 'za-hud-job-name', text: 'AI Automation Intern' });
-  const companyEl = h('div', { class: 'za-hud-company', id: 'za-hud-company-name', text: 'HextGen Ai · Hyderabad' });
+  const jobTitleEl = h('div', { class: 'za-hud-job-title', id: 'za-hud-job-name', text: 'Current application' });
+  const companyEl = h('div', { class: 'za-hud-company', id: 'za-hud-company-name', text: 'Reading job details' });
 
   const historyContainer = h('div', { class: 'za-hud-history-list', id: 'za-hud-history-container' }, [
     h('div', { class: 'za-hud-history-item' }, [
@@ -435,7 +435,7 @@ export function getLiveAgentLightHudScript(): string {
       h('div', { class: 'za-hud-header-left' }, [
         h('div', { class: 'za-hud-live-dot' }),
         h('span', { class: 'za-hud-title', text: 'Live Agent Activity' }),
-        h('span', { class: 'za-hud-model-pill', id: 'za-hud-model-tag', text: '✦ Qwen 2.5:3B' }),
+        h('span', { class: 'za-hud-model-pill', id: 'za-hud-model-tag', text: '✦ Local AI' }),
       ]),
       h('div', { style: 'display:flex; align-items:center; gap:6px;' }, [copyBtn, toggleBtn]),
     ]),
@@ -497,7 +497,7 @@ export function getLiveAgentLightHudScript(): string {
       if (ragBox) ragBox.style.display = 'none';
       if (answerBox) answerBox.style.display = 'none';
     },
-    setLLMGeneration: (question, resumeContext, answer, source = 'ollama', model = 'Qwen 2.5 3B') => {
+    setLLMGeneration: (question, resumeContext, answer, source = 'ollama', model = 'Local AI') => {
       if (questionEl && question) questionEl.textContent = question;
       if (ragBox && resumeContext) {
         ragBox.style.display = 'flex';
@@ -530,7 +530,7 @@ export function getLiveAgentLightHudScript(): string {
 
       const valSpan = document.createElement('span');
       valSpan.className = 'za-hud-history-val';
-      valSpan.textContent = String(val || '').slice(0, 65) + (source === 'ollama' ? ' (Qwen 2.5 RAG)' : '');
+      valSpan.textContent = String(val || '').slice(0, 65) + (source === 'ollama' ? ' (Local AI)' : '');
       content.appendChild(valSpan);
 
       item.appendChild(content);
@@ -544,7 +544,7 @@ export function getLiveAgentLightHudScript(): string {
       if (record.type === 'think' && record.target) {
         window.__zeroapplyHUD.setQuestion(record.target, record.source === 'ollama' ? 'LOCAL LLM' : 'INPUT');
         if (record.value) {
-          window.__zeroapplyHUD.setLLMGeneration(record.target, undefined, record.value, record.source, record.model || 'Qwen 2.5:3b');
+          window.__zeroapplyHUD.setLLMGeneration(record.target, undefined, record.value, record.source, record.model || 'Local AI');
         }
       } else if (record.type === 'type' && record.target && record.value) {
         window.__zeroapplyHUD.recordFilled(record.target, record.value, record.source);

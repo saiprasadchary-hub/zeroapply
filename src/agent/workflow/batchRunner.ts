@@ -1,7 +1,7 @@
 /**
  * ZeroApply Workflow - Batch Runner
- * Iterates through job search result cards, executes AutoApply on Easy Apply postings,
- * skips external ATS links when appropriate, and respects application limits.
+ * @deprecated Superseded by AutoApplyEngine (src/agent/autoApply/autoApplyEngine.ts) for production workflows.
+ * Retained for backward compatibility and lightweight testing.
  */
 
 import type { PersonaData } from '../../types';

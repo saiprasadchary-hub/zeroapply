@@ -1,4 +1,4 @@
-import { createOptionMatchers } from './optionMatching';
+import { OPTION_MATCHERS_SCRIPT } from './optionMatchingScript';
 /**
  * ZeroApply Form Filler - Advanced Synthetic Event Dispatcher
  * Injected script helpers ensuring full React/Vue/Angular synthetic event propagation:
@@ -16,9 +16,17 @@ export function buildSyntheticEventScript(
 (async () => {
   try {
     const __name = (fn) => fn; // tsx adds function-name annotations in development.
-    const { normalizeOption, isPlaceholderOption, optionPolarity, optionMatchScore } = (${createOptionMatchers.toString()})();
+    const { normalizeOption, isPlaceholderOption, optionPolarity, optionMatchScore } = ${OPTION_MATCHERS_SCRIPT};
     const targetSelectors = ${JSON.stringify(Array.isArray(selector) ? selector : [selector])};
     const hints = ${JSON.stringify(fallbackHints || {})};
+
+    async function activate(target) {
+      if (window.__zeroapplyCursor?.clickElement) {
+        return await window.__zeroapplyCursor.clickElement(target, 'Select option');
+      }
+      target.click();
+      return true;
+    }
 
     function findTarget() {
       for (const sel of targetSelectors) {
@@ -127,7 +135,7 @@ export function buildSyntheticEventScript(
         clickTarget.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
         clickTarget.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, cancelable: true }));
         clickTarget.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true }));
-        try { clickTarget.click(); } catch(e) {}
+        try { if (!await activate(clickTarget)) return false; } catch(e) {}
 
         targetRadio.dispatchEvent(new Event('input', { bubbles: true }));
         targetRadio.dispatchEvent(new Event('change', { bubbles: true }));
@@ -141,7 +149,7 @@ export function buildSyntheticEventScript(
       targetRadio.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
       targetRadio.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, cancelable: true }));
       targetRadio.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true }));
-      try { targetRadio.click(); } catch(e) {}
+      try { if (!await activate(targetRadio)) return false; } catch(e) {}
       targetRadio.dispatchEvent(new Event('change', { bubbles: true }));
       targetRadio.dispatchEvent(new Event('input', { bubbles: true }));
       return true;
@@ -195,9 +203,9 @@ export function buildSyntheticEventScript(
         box.dispatchEvent(new MouseEvent('mousedown', clickOpts));
         box.dispatchEvent(new PointerEvent('pointerup', clickOpts));
         box.dispatchEvent(new MouseEvent('mouseup', clickOpts));
-        if (typeof box.click === 'function') box.click();
+        if (typeof box.click === 'function') if (!await activate(box)) return false;
         if (box !== el && typeof el.click === 'function') {
-          el.click();
+          if (!await activate(el)) return false;
         }
         el.dispatchEvent(new Event('change', { bubbles: true }));
         el.dispatchEvent(new Event('input', { bubbles: true }));
@@ -222,7 +230,7 @@ export function buildSyntheticEventScript(
         innerInput.dispatchEvent(new Event('change', { bubbles: true }));
       }
       // Trigger click to expand dropdown options if applicable
-      el.click();
+      if (!await activate(el)) return false;
 
       // Wait for the listbox to appear (LinkedIn's React needs a frame to render)
       let listbox = document.querySelector('[role="listbox"], .select2-results, .react-select__menu, .basic-typeahead__selectable-list');
@@ -243,7 +251,7 @@ export function buildSyntheticEventScript(
         for (const opt of options) {
           const optText = (opt.textContent || '').trim().toLowerCase();
           if (!opt.disabled && opt.getAttribute?.('aria-disabled') !== 'true' && optionMatchScore(targetVal, optText) > 0) {
-            opt.click();
+            if (!await activate(opt)) return false;
             clicked = true;
             break;
           }
@@ -254,10 +262,10 @@ export function buildSyntheticEventScript(
           const isNegative = /^(no|false|disagree|decline)$/i.test(targetVal);
           if (isAffirmative) {
             const aff = options.find(o => /^(yes|ja|sí|si|oui|sim|agree|confirm)$/i.test((o.textContent || '').trim()));
-            if (aff) { aff.click(); clicked = true; }
+            if (aff) { if (!await activate(aff)) return false; clicked = true; }
           } else if (isNegative) {
             const neg = options.find(o => /^(no|nein|non|não)$/i.test((o.textContent || '').trim()));
-            if (neg) { neg.click(); clicked = true; }
+            if (neg) { if (!await activate(neg)) return false; clicked = true; }
           }
         }
         return clicked;

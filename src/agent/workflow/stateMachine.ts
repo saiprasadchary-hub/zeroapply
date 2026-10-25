@@ -4,6 +4,8 @@
  * idle -> analyzing -> scanning -> filling -> submitting -> confirming -> done.
  */
 
+import { ErrorLogger } from '../tracker/errorLogger';
+
 export type WorkflowState =
   | 'idle'
   | 'searching'
@@ -52,7 +54,11 @@ export class WorkflowStateMachine {
     if (this.state === nextState) {
       return true;
     }
-    console.warn(`[StateMachine] Invalid state transition: ${this.state} -> ${nextState}`);
+    ErrorLogger.log({
+      message: `Invalid state transition: ${this.state} -> ${nextState}`,
+      source: 'WorkflowStateMachine',
+      severity: 'LOW',
+    });
     return false;
   }
 

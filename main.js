@@ -1,7 +1,8 @@
-import { app, BrowserWindow, session, ipcMain, dialog, safeStorage, shell, Menu, clipboard, Notification, utilityProcess } from 'electron';
+import { app, BrowserWindow, webContents, session, ipcMain, dialog, safeStorage, shell, Menu, clipboard, Notification, utilityProcess } from 'electron';
 import { shouldOpenGoogleSignInInChrome } from './AgentBrowser/google-signin.js';
 import { BrowserAuthHandoff } from './desktop/browser-auth.mjs';
 import { EmbeddedModelService } from './desktop/model-service.mjs';
+import { OllamaModelService } from './desktop/ollama-model-service.mjs';
 import updaterPackage from 'electron-updater';
 import { DesktopUpdateService } from './desktop/update-service.mjs';
 import { MODEL_FILENAME } from './desktop/model-config.mjs';
@@ -19,10 +20,13 @@ import { browserCommandForInput, isExternalProtocol, parseWebDestination, saniti
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const embeddedModel = new EmbeddedModelService({
-  modelPath: app.isPackaged
-    ? path.join(process.resourcesPath, 'models', MODEL_FILENAME)
-    : path.join(__dirname, 'public', 'models', 'zeroapply', MODEL_FILENAME),
+const bundledModelPath = app.isPackaged
+  ? path.join(process.resourcesPath, 'models', MODEL_FILENAME)
+  : path.join(__dirname, 'public', 'models', 'zeroapply', MODEL_FILENAME);
+const useLocalOllama = !app.isPackaged && !fs.existsSync(bundledModelPath);
+const ModelService = useLocalOllama ? OllamaModelService : EmbeddedModelService;
+const embeddedModel = new ModelService({
+  modelPath: bundledModelPath,
   spawnProcess: () => utilityProcess.fork(path.join(__dirname, 'desktop', 'model-runtime.cjs'), [], { serviceName: 'ZeroApply built-in AI' }),
   notify: (state) => {
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('embedded-llm-state', state);
@@ -1227,9 +1231,18 @@ function createWindow(rendererUrl) {
   loadRenderer();
 
   mainWindow.webContents.on('did-finish-load', cancelRendererRecovery);
-  mainWindow.webContents.on('did-start-navigation', (_event, _url, _inPlace, isMainFrame) => {
-    if (isMainFrame) { autoApplyActive = false; embeddedModel.stop(); }
-    if (isMainFrame) cancelRendererRecovery();
+  mainWindow.webContents.on('dom-ready', () => {
+    if (useLocalOllama) {
+      void embeddedModel.start().catch(error => {
+        console.warn('Local AI connection failed:', error.message);
+      });
+    }
+  });
+  mainWindow.webContents.on('did-start-navigation', (_event, _url, inPlace, isMainFrame) => {
+    if (!isMainFrame || inPlace) return;
+    autoApplyActive = false;
+    embeddedModel.stop();
+    cancelRendererRecovery();
   });
   mainWindow.once('closed', cancelRendererRecovery);
   mainWindow.webContents.on('did-fail-load', (_event, errorCode, errorDescription, validatedUrl, isMainFrame) => {
@@ -1657,6 +1670,27 @@ ipcMain.handle('chrome-agent-evaluate', async (event, script) => {
     throw new Error(String(detail).slice(0, 1000));
   }
   return evaluation.result?.value;
+});
+
+ipcMain.handle('application-browser-screenshot', async (event, guestId) => {
+  requireTrustedIpcSender(event);
+  if (!Number.isSafeInteger(guestId)) throw new Error('Invalid application browser.');
+  const guest = webContents.fromId(guestId);
+  if (!guest || guest.isDestroyed() || guest.getType() !== 'webview' || guest.hostWebContents?.id !== event.sender.id) {
+    throw new Error('Application browser does not belong to this window.');
+  }
+  let image = await guest.capturePage();
+  if (image.isEmpty()) throw new Error('Application browser screenshot is empty.');
+  if (image.getSize().width > 1024) image = image.resize({ width: 1024 });
+  return image.toJPEG(75).toString('base64');
+});
+
+ipcMain.handle('chrome-agent-screenshot', async (event) => {
+  requireTrustedIpcSender(event);
+  if (!chromeAgentConnection) throw new Error('Chrome agent is not connected.');
+  const result = await chromeAgentConnection.call('Page.captureScreenshot', { format: 'jpeg', quality: 75, captureBeyondViewport: false });
+  if (typeof result.data !== 'string' || result.data.length > 8_000_000) throw new Error('Screenshot unavailable or too large.');
+  return result.data;
 });
 
 ipcMain.handle('chrome-agent-select-active-target', async (event) => {

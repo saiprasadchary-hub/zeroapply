@@ -430,9 +430,10 @@ export function getVisualCursorScript(
   return `
 (() => {
   const existingRoot = document.getElementById('zeroapply-codex-cursor-root');
-  if (window.__zeroapplyCursor && existingRoot && (document.body?.contains(existingRoot) || document.documentElement.contains(existingRoot))) {
+  if (window.__zeroapplyCursor && existingRoot?.dataset.layerVersion === '2' && (document.body?.contains(existingRoot) || document.documentElement.contains(existingRoot))) {
     return;
   }
+  window.__zeroapplyCursorLayerObserver?.disconnect();
   if (existingRoot) {
     try { existingRoot.remove(); } catch(e) {}
   }
@@ -515,7 +516,7 @@ export function getVisualCursorScript(
 
   const root = document.createElement('div');
   root.id = 'zeroapply-codex-cursor-root';
-  root.style.cssText = 'position:fixed;top:0;left:0;width:100%;height:100%;pointer-events:none !important;z-index:2147483647 !important;overflow:hidden;';
+  root.style.cssText = 'margin:0 !important;padding:0 !important;border:0 !important;background:transparent !important;position:fixed;top:0;left:0;width:100%;height:100%;pointer-events:none !important;z-index:2147483647 !important;overflow:hidden;';
 
   const style = document.createElement('style');
   style.textContent = \`
@@ -2525,6 +2526,28 @@ export function getVisualCursorScript(
   root.appendChild(container);
   
   safeMountCursor();
+  root.dataset.layerVersion = '2';
+  root.setAttribute('popover', 'manual');
+  root.style.margin = '0'; root.style.padding = '0'; root.style.border = '0'; root.style.background = 'transparent';
+  let lastModal = null;
+  function keepCursorAboveModal() {
+    if (!root.isConnected) return;
+    const dialogs = Array.from(document.querySelectorAll('dialog[open]'));
+    const modal = dialogs[dialogs.length - 1] || null;
+    if (typeof root.showPopover === 'function') {
+      try {
+        if (modal !== lastModal && root.matches(':popover-open')) root.hidePopover();
+        if (!root.matches(':popover-open')) root.showPopover();
+      } catch(e) {}
+    } else if (modal && root.parentElement !== modal) {
+      modal.appendChild(root);
+    }
+    lastModal = modal;
+  }
+  const layerObserver = new MutationObserver(keepCursorAboveModal);
+  layerObserver.observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ['open'] });
+  window.__zeroapplyCursorLayerObserver = layerObserver;
+  keepCursorAboveModal();
 
   let curX = 200;
   let curY = 200;
@@ -2693,7 +2716,8 @@ export function getVisualCursorScript(
     } else if (targetParent && r.parentElement !== targetParent) {
       targetParent.appendChild(r);
     }
-    root.style.cssText = 'position:fixed !important;top:0 !important;left:0 !important;width:100vw !important;height:100vh !important;pointer-events:none !important;z-index:2147483647 !important;overflow:hidden !important;display:block !important;visibility:visible !important;';
+    root.style.cssText = 'margin:0 !important;padding:0 !important;border:0 !important;background:transparent !important;position:fixed !important;top:0 !important;left:0 !important;width:100vw !important;height:100vh !important;pointer-events:none !important;z-index:2147483647 !important;overflow:hidden !important;display:block !important;visibility:visible !important;';
+    keepCursorAboveModal();
     container.style.display = 'block';
     container.style.opacity = '1';
     container.style.visibility = 'visible';
@@ -2782,6 +2806,12 @@ export function getVisualCursorScript(
       try {
         const found = root.querySelector(selector);
         if (found) return found;
+        for (const host of root.querySelectorAll('*')) {
+          if (host.shadowRoot) {
+            const nested = safeQuery(selector, host.shadowRoot);
+            if (nested) return nested;
+          }
+        }
       } catch(e) {}
       if (selector.startsWith('#')) {
         const rawId = selector.slice(1);
@@ -2930,6 +2960,8 @@ export function getVisualCursorScript(
     return null;
   }
 
+  let cursorClicks = Promise.resolve();
+
   window.__zeroapplyCursor = {
     setMode: (mode) => {
       setCursorMode(mode);
@@ -2955,63 +2987,65 @@ export function getVisualCursorScript(
         });
       });
     },
-    clickElement: (selector, badge) => {
+    moveToElement: async (selector, badge) => {
       ensureDomAttached();
       const el = findCursorTarget(selector);
-      if (el) {
-        try { if (typeof el.scrollIntoView === 'function') el.scrollIntoView({ behavior: 'auto', block: 'center', inline: 'nearest' }); } catch(e) {}
-      }
-      const curTheme = getActiveTheme();
-      const hsX = (curTheme && curTheme.hotspot && typeof curTheme.hotspot.x === 'number') ? curTheme.hotspot.x : 28;
-      const hsY = (curTheme && curTheme.hotspot && typeof curTheme.hotspot.y === 'number') ? curTheme.hotspot.y : 28;
-      const rect = el ? el.getBoundingClientRect() : null;
-      const targetX = rect && rect.width > 0
-        ? Math.min(Math.max(rect.left + rect.width / 2 - hsX, 20), (window.innerWidth || 1200) - 70)
-        : Math.min(Math.max(curX, 40), (window.innerWidth || 1200) - 70);
-      const targetY = rect && rect.height > 0
-        ? Math.min(Math.max(rect.top + rect.height / 2 - hsY, 20), (window.innerHeight || 800) - 70)
-        : Math.min(Math.max(curY, 40), (window.innerHeight || 800) - 70);
-      const dist = Math.hypot(targetX - curX, targetY - curY);
-      const naturalDuration = Math.min(Math.max(Math.round(380 + Math.sqrt(dist) * 10), 400), 720);
-
-      return new Promise((resolve) => {
-        curveGlide(targetX, targetY, badge || 'Click', naturalDuration, () => {
-          setCursorMode('hover');
-          setTimeout(() => {
-            setCursorMode('default');
-            ripple(targetX, targetY);
-            if (el) {
-              try { if (typeof el.focus === 'function') el.focus(); } catch(e) {}
-              el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, view: window }));
-              el.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true, view: window }));
-              try {
-                if (typeof el.click === 'function') {
-                  el.click();
-                } else {
-                  el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window }));
-                }
-              } catch(e) {}
-              if (el.tagName === 'LABEL') {
-                const forId = el.getAttribute('for');
-                if (forId) {
-                  const input = document.getElementById(forId);
-                  if (input && input !== el) {
-                    try { input.dispatchEvent(new Event('input', { bubbles: true })); } catch(e) {}
-                    try { input.dispatchEvent(new Event('change', { bubbles: true })); } catch(e) {}
-                  }
-                }
-              }
-            }
-            setTimeout(() => {
-              const b = document.getElementById('za-active-badge');
-              if (b && b.textContent && b.textContent.includes('Click')) {
-                b.style.display = 'none';
-              }
-              resolve(true);
-            }, 180);
-          }, 90);
+      if (!el || !el.isConnected) return false;
+      el.scrollIntoView({ behavior: 'instant', block: 'center', inline: 'nearest' });
+      const position = () => {
+        if (!el.isConnected) return null;
+        const rect = el.getBoundingClientRect();
+        const style = getComputedStyle(el);
+        if (!rect.width || !rect.height || style.visibility === 'hidden' || style.display === 'none') return null;
+        const left = Math.max(0, rect.left), right = Math.min(innerWidth, rect.right);
+        const top = Math.max(0, rect.top), bottom = Math.min(innerHeight, rect.bottom);
+        if (right <= left || bottom <= top) return null;
+        const hotspot = getActiveTheme().hotspot || { x: 28, y: 28 };
+        return { x: (left + right) / 2 - hotspot.x, y: (top + bottom) / 2 - hotspot.y };
+      };
+      const target = position();
+      if (!target) return false;
+      const duration = Math.min(720, Math.max(400, 380 + Math.sqrt(Math.hypot(target.x - curX, target.y - curY)) * 10));
+      const arrived = await new Promise(resolve => {
+        // Another cursor action or a suspended page must not leave clicks queued forever.
+        const timer = setTimeout(() => resolve(false), 2500);
+        curveGlide(target.x, target.y, badge || 'Click', duration, () => {
+          clearTimeout(timer);
+          resolve(true);
         });
       });
+      if (!arrived) return false;
+      // Layout may move during the glide. Align to the live target immediately before activation.
+      const current = position();
+      if (!current) return false;
+      curX = current.x;
+      curY = current.y;
+      container.style.left = curX + 'px';
+      container.style.top = curY + 'px';
+      return true;
+    },
+    clickElement: (selector, badge) => {
+      const task = cursorClicks.then(async () => {
+        const el = findCursorTarget(selector);
+        if (!el || el.matches(':disabled, [aria-disabled="true"]') || el.closest('[inert]')) return false;
+        if (!await window.__zeroapplyCursor.moveToElement(el, badge)) return false;
+        if (!el.isConnected || el.matches(':disabled, [aria-disabled="true"]') || el.closest('[inert]')) return false;
+        setCursorMode('default');
+        ripple(curX, curY);
+        try {
+          el.focus({ preventScroll: true });
+          const hotspot = getActiveTheme().hotspot || { x: 28, y: 28 };
+          const eventOptions = { bubbles: true, cancelable: true, composed: true, view: window,
+            clientX: curX + hotspot.x, clientY: curY + hotspot.y };
+          el.dispatchEvent(new MouseEvent('mousedown', eventOptions));
+          el.dispatchEvent(new MouseEvent('mouseup', eventOptions));
+          // A single click also preserves native label-to-input activation.
+          el.dispatchEvent(new MouseEvent('click', eventOptions));
+          return true;
+        } catch(e) { return false; }
+      });
+      cursorClicks = task.catch(() => false);
+      return task;
     },
     verifyElement: (selector, badge) => {
       ensureDomAttached();

@@ -21,12 +21,14 @@ interface ZeroApplyDesktopBridge {
   cancelGoogleLogin?: () => Promise<void>;
   startEmbeddedLlm?: () => Promise<WebLlmEngineState>;
   getEmbeddedLlmStatus?: () => Promise<WebLlmEngineState>;
-  generateEmbeddedLlm?: (payload: { prompt: string; systemPrompt: string; temperature: number; maxTokens: number }) => Promise<string>;
+  generateEmbeddedLlm?: (payload: { prompt: string; systemPrompt: string; temperature: number; maxTokens: number; images?: string[] }) => Promise<string>;
   stopEmbeddedLlm?: () => Promise<void>;
   onEmbeddedLlmState?: (callback: (state: WebLlmEngineState) => void) => () => void;
   launchChromeAgent?: (url: string) => Promise<{ ok: boolean; url?: string; error?: string }>;
   chromeAgentNavigate?: (url: string) => Promise<boolean>;
   chromeAgentEvaluate?: <T = unknown>(script: string) => Promise<T>;
+  applicationBrowserScreenshot?: (guestId: number) => Promise<string>;
+  chromeAgentScreenshot?: () => Promise<string>;
   chromeAgentSelectActiveTarget?: () => Promise<boolean>;
   launchCamoufox?: (url: string) => Promise<{ ok: boolean; url?: string; error?: string }>;
   camoufoxNavigate?: (url: string) => Promise<boolean>;

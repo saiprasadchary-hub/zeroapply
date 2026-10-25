@@ -8,7 +8,17 @@
 
 import type { ScannedField } from './fieldClassifier';
 
+export interface CapturedWebsiteImage {
+  toDataURL(): string;
+  getSize?: () => { width: number; height: number };
+  resize?: (options: { width: number }) => CapturedWebsiteImage;
+  toJPEG?: (quality: number) => { toString(encoding: 'base64'): string };
+}
+
 export interface WebviewTarget {
+  getWebContentsId?: () => number;
+  captureScreenshot?: () => Promise<string>;
+  capturePage?: () => Promise<CapturedWebsiteImage>;
   executeJavaScript: <T = unknown>(code: string, userGesture?: boolean) => Promise<T>;
 }
 
@@ -32,12 +42,20 @@ export const INJECTED_SCANNER_SCRIPT = `
       return el.classList.contains(name);
     }
 
+    const scopeDocuments = [document];
+    for (let index = 0; index < scopeDocuments.length; index++) {
+      for (const element of scopeDocuments[index].querySelectorAll('*')) {
+        if (element.shadowRoot) scopeDocuments.push(element.shadowRoot);
+      }
+    }
+    const queryScopes = selector => scopeDocuments.flatMap(root => Array.from(root.querySelectorAll(selector)));
+
     // Helper: Find active modal / form container to scope search
     function getActiveScope() {
       // 1. Direct priority check: Active LinkedIn Easy Apply modal / testbed overlay
-      const primaryEasyApply = document.querySelector(
+      const primaryEasyApply = queryScopes(
         '.jobs-easy-apply-modal, #easy-apply-modal-overlay.active, [data-easy-apply-modal], [data-qa="application-modal"]'
-      );
+      ).find(el => el.getClientRects().length > 0);
       if (primaryEasyApply && typeof primaryEasyApply.getBoundingClientRect === 'function') {
         const r = primaryEasyApply.getBoundingClientRect();
         if (r.width > 80 && r.height > 80) {
@@ -47,9 +65,9 @@ export const INJECTED_SCANNER_SCRIPT = `
       }
 
       // 2. Visible modal dialogs, strictly ignoring messaging overlays and chat docks
-      const modalCandidates = Array.from(document.querySelectorAll(
-        '#artdeco-modal-outlet .artdeco-modal, .artdeco-modal, [role="dialog"][aria-modal="true"], [role="dialog"], .modal-dialog'
-      )).filter(m => {
+      const modalCandidates = queryScopes(
+        '#artdeco-modal-outlet .artdeco-modal, .artdeco-modal, dialog[open], [role="dialog"][aria-modal="true"], dialog[open], [role="dialog"], .modal-dialog'
+      ).filter(m => {
         if (!m) return false;
         if (typeof m.closest === 'function' && m.closest('.msg-overlay-container, #msg-overlay, #messaging-widget, .msg-overlay-bubble-header')) return false;
         if (m.style && m.style.display === 'none') return false;
@@ -70,6 +88,8 @@ export const INJECTED_SCANNER_SCRIPT = `
       if (activeForm && !activeForm.closest('.global-nav, header, nav, .jobs-search-box, [role="search"]')) {
         return activeForm;
       }
+      // LinkedIn search controls are never application fields.
+      if (/(^|[.])linkedin[.]com$/i.test(location.hostname)) return null;
       return document.body || document.documentElement || document;
     }
 
@@ -147,7 +167,7 @@ export const INJECTED_SCANNER_SCRIPT = `
       }
 
       const isInsideModal = typeof el.closest === 'function' && Boolean(
-        el.closest('.jobs-easy-apply-modal, .artdeco-modal, [role="dialog"], #easy-apply-modal-overlay, .jobs-easy-apply-content')
+        el.closest('.jobs-easy-apply-modal, .artdeco-modal, dialog[open], [role="dialog"], #easy-apply-modal-overlay, .jobs-easy-apply-content')
       );
 
       if (typeof window !== 'undefined' && window.getComputedStyle) {
@@ -187,8 +207,10 @@ export const INJECTED_SCANNER_SCRIPT = `
       // Ensure unique deterministic attribute stamped onto the DOM element
       let uniqueFieldId = getAttr(el, 'data-za-field-id');
       if (!uniqueFieldId) {
-        zaFieldCounter++;
-        uniqueFieldId = 'za-field-' + zaFieldCounter;
+        do {
+          zaFieldCounter++;
+          uniqueFieldId = 'za-field-' + zaFieldCounter;
+        } while (queryScopes('[data-za-field-id="' + uniqueFieldId + '"]').length);
         try { el.setAttribute('data-za-field-id', uniqueFieldId); } catch(e) {}
       }
 
@@ -253,7 +275,7 @@ export const INJECTED_SCANNER_SCRIPT = `
 
       // 1. Check aria-describedby / aria-errormessage
       if (!errorMsg) {
-        const descBy = getAttr(el, 'aria-describedby') || getAttr(el, 'aria-errormessage');
+        const descBy = getAttr(el, 'aria-errormessage') || ((isInvalid || hasErrClass) ? getAttr(el, 'aria-describedby') : null);
         if (descBy) {
           const ids = descBy.split(/\\s+/);
           for (const id of ids) {
@@ -371,6 +393,15 @@ export const INJECTED_SCANNER_SCRIPT = `
 
     // Helper: 9-Tier Label Intelligence
     function getLabel(el) {
+      // Native associations take priority over broad layout containers.
+      const associatedLabels = el.labels ? Array.from(el.labels) : [];
+      const nativeLabel = associatedLabels.map(label => (label.textContent || '').trim()).filter(Boolean).join(' ');
+      if (nativeLabel) return nativeLabel;
+      const toggle = el.closest?.('[role="checkbox"], [role="switch"]');
+      if (toggle && toggle !== el) {
+        const toggleLabel = getAttr(toggle, 'aria-label') || toggle.textContent?.trim();
+        if (toggleLabel) return toggleLabel;
+      }
       // Tier 0: Google Forms / Modern Survey Item Title
       const gItem = typeof el.closest === 'function' ? el.closest('[role="listitem"], .Qr7Oae, .geS5n, [jsmodel]') : null;
       if (gItem) {
@@ -554,7 +585,7 @@ export const INJECTED_SCANNER_SCRIPT = `
       }
 
       const contextHint = getContextHint(el);
-      const isRequired = el.required || getAttr(el, 'aria-required') === 'true' || /\\*/.test(label) || /\\*/.test(contextHint);
+      const isRequired = el.required || getAttr(el, 'aria-required') === 'true' || /\\*/.test(label);
       const autocomplete = getAttr(el, 'autocomplete') || undefined;
 
       let options = undefined;
@@ -586,7 +617,7 @@ export const INJECTED_SCANNER_SCRIPT = `
         rect: rectData,
         contextHint: contextHint || undefined,
         helperText: getHelperText(el) || undefined,
-        isCustomComponent: isCombobox || tag === 'select',
+        isCustomComponent: isCombobox,
       });
     }
 
@@ -609,6 +640,7 @@ export const INJECTED_SCANNER_SCRIPT = `
     });
     for (const radio of radios) {
       if (!isElementVisible(radio)) continue;
+      if (radio.closest('[role="radio"]')?.closest('[role="radiogroup"]')) continue;
       const name = getAttr(radio, 'name') || radio.name || radio.id || '';
       if (!name || processedRadioGroups.has(name)) continue;
       processedRadioGroups.add(name);
@@ -640,10 +672,10 @@ export const INJECTED_SCANNER_SCRIPT = `
         return (labelText || r.value || '').replace(/^[\\s\\r\\n]+|[\\s\\r\\n]+$/g, '');
       }).filter(Boolean);
 
+      const fieldset = typeof radio.closest === 'function' ? radio.closest('fieldset, .fb-form-element, [data-test-form-element]') : null;
       const contextHint = getContextHint(radio);
       let questionTitle = contextHint;
       if (!questionTitle) {
-        const fieldset = typeof radio.closest === 'function' ? radio.closest('fieldset, .fb-form-element, [data-test-form-element]') : null;
         if (fieldset) {
           const titleEl = fieldset.querySelector('legend, .fb-form-element-label, [data-test-form-element-label], .question-title, span[class*="title"], span[class*="header"]');
           if (titleEl && titleEl.textContent?.trim()) {
@@ -717,7 +749,9 @@ export const INJECTED_SCANNER_SCRIPT = `
       const options = customRadios.map(cr => cr.textContent?.trim() || getAttr(cr, 'aria-label') || getAttr(cr, 'data-value') || '').filter(Boolean);
       const checked = customRadios.find(cr => getAttr(cr, 'aria-checked') === 'true' || getAttr(cr, 'data-state') === 'checked');
 
-      const label = getLabel(rg);
+      const component = rg.closest('[componentkey^="easyApplyFieldFocus"]');
+      const componentQuestion = component?.querySelector(':scope > p')?.textContent?.trim();
+      const label = componentQuestion || getAttr(rg, 'aria-label') || getAttr(customRadios[0], 'aria-label') || getLabel(rg);
       const contextHint = getContextHint(rg);
       const { selector, fallbackSelectors } = getSelectorBundle(rg);
       const { hasError, errorMessage } = checkErrorState(rg);

@@ -1,3 +1,5 @@
+import { ErrorLogger } from '../tracker/errorLogger';
+
 export type AgentState =
   | 'IDLE'
   | 'SEARCHING'
@@ -113,7 +115,11 @@ export class AppStateMachine {
       try {
         fn(snapshot);
       } catch (err) {
-        console.error('[AppStateMachine] Subscriber error:', err);
+        ErrorLogger.log({
+          message: `AppStateMachine subscriber error: ${err instanceof Error ? err.message : String(err)}`,
+          source: 'AppStateMachine',
+          severity: 'LOW',
+        });
       }
     });
   }

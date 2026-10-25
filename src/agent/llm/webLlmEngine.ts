@@ -32,9 +32,9 @@ export function subscribeWebLlmState(callback: (state: WebLlmEngineState) => voi
   return () => { subscribers.delete(callback); };
 }
 
-// Only the reviewed start button grants a session. Observation and generation cannot wake it.
-export function initWebLlmEngine(trigger: 'review-start'): Promise<void> {
-  if (trigger !== 'review-start') return Promise.reject(new Error('Click Review & start AutoApply to load built-in AI.'));
+// Only explicit application start controls grant a session. Observation and generation cannot wake it.
+export function initWebLlmEngine(trigger: 'review-start' | 'browser-start'): Promise<void> {
+  if (trigger !== 'review-start' && trigger !== 'browser-start') return Promise.reject(new Error('Click Review & start AutoApply to load built-in AI.'));
   if (startup) return startup;
   if (currentState.isReady) return Promise.resolve();
   const bridge = typeof window === 'undefined' ? undefined : window.zeroApply;
@@ -64,9 +64,9 @@ export async function stopEmbeddedModel(): Promise<void> {
   if (typeof window !== 'undefined') await window.zeroApply?.stopEmbeddedLlm?.();
 }
 
-export async function generateWebLlmResponse(prompt: string, systemPrompt = '', temperature = 0, maxTokens = 256): Promise<string> {
+export async function generateWebLlmResponse(prompt: string, systemPrompt = '', temperature = 0, maxTokens = 256, images?: string[]): Promise<string> {
   await ensureEmbeddedModelReady();
   const generate = typeof window === 'undefined' ? undefined : window.zeroApply?.generateEmbeddedLlm;
   if (!generate) throw new Error('Built-in AI requires the desktop app.');
-  return generate({ prompt, systemPrompt, temperature, maxTokens });
+  return generate({ prompt, systemPrompt, temperature, maxTokens, images });
 }

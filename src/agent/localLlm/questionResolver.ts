@@ -1,3 +1,4 @@
+import { resolveScreeningFact } from './screeningFacts';
 import { isGenderQuestion, resolveGenderAnswer } from '../autofill/genderAnswer';
 /**
  * ZeroApply Local LLM - Question Resolver
@@ -20,6 +21,7 @@ import { analyzeErrorConstraint } from './errorConstraintAnalyzer';
 import { evaluateDisqualificationArmor, resolveCompensationAnswer } from './ultraQuestionResolver';
 
 export interface QuestionFieldTarget {
+  captureScreenshot?: () => Promise<string | undefined>;
   id?: string;
   selector?: string;
   label: string;
@@ -60,6 +62,8 @@ export async function resolveQuestion(
   if (!rawLabel) {
     return { answer: '', confidence: 0, source: 'fallback' };
   }
+  const fact = resolveScreeningFact(rawLabel, persona);
+  if (fact !== undefined) return { answer: fact, confidence: fact ? 1 : 0, source: fact ? 'persona' : 'fallback' };
   const helper = (field.helperText || '').trim();
   const context = (field.contextHint || '').trim();
   const label = rawLabel;
@@ -607,7 +611,7 @@ export async function resolveQuestion(
       const resumeAll = `${(persona.techStack || []).join(' ')} ${persona.resumeText || ''} ${Object.values(persona.resumeChunks || {}).join(' ')}`.toLowerCase();
       const techWords = labelLower.replace(/how many years|what is your|years of|experience|with|in|do you have|work|are you|proficient/gi, '').trim().split(/\s+/);
       const hasTech = techWords.some((w) => w.length > 2 && resumeAll.includes(w));
-      const ans = resolveMatch(hasTech ? 'Yes' : 'Yes', field.options);
+      const ans = resolveMatch(hasTech ? 'Yes' : 'No', field.options);
       return { answer: ans, confidence: 0.95, source: 'persona' };
     } else {
       const yrs = String(persona.experienceYears ?? 0);
@@ -742,7 +746,9 @@ export async function resolveQuestion(
       });
 
       const maxTokens = field.inputType === 'textarea' ? 512 : 256;
-      const rawLlmOutput = await generateOllamaAnswer(prompt.userPrompt, prompt.systemPrompt, 0.0, maxTokens);
+      const screenshot = await field.captureScreenshot?.();
+      const rawLlmOutput = await generateOllamaAnswer(prompt.userPrompt, prompt.systemPrompt, 0.0, maxTokens,
+        screenshot ? [screenshot] : undefined);
       const parsed = parseAnswer(rawLlmOutput, {
         inputType: field.inputType,
         options: field.options,

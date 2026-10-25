@@ -30,6 +30,7 @@ interface AgentControlBarProps {
   onSearchAndApply: () => void;
   onAutoFillAndApply: () => void;
   isAutoApplying?: boolean;
+  isAdvancing?: boolean;
   batchLimit?: number;
 }
 
@@ -46,9 +47,10 @@ export const AgentControlBar: React.FC<AgentControlBarProps> = ({
   onSearchAndApply,
   onAutoFillAndApply,
   isAutoApplying,
+  isAdvancing = false,
   batchLimit,
 }) => {
-  const isBusy = agentState === 'SCANNING' || agentState === 'MATCHING' || agentState === 'FILLING' || isAutoApplying;
+  const isBusy = isAdvancing || Boolean(isAutoApplying) || ['SCANNING', 'MATCHING', 'FILLING', 'ADVANCING', 'AUDITING', 'RESOLVING', 'SUBMITTING', 'VERIFYING', 'SEARCHING'].includes(agentState);
 
   return (
     <div className="bg-gradient-to-r from-zinc-900 via-zinc-800 to-zinc-900 text-white px-2.5 sm:px-3 py-1.5 flex items-center justify-between gap-2.5 shadow-md shrink-0 text-xs border-b border-zinc-700/50 overflow-x-auto no-scrollbar">
@@ -71,6 +73,7 @@ export const AgentControlBar: React.FC<AgentControlBarProps> = ({
             onChange={(e) => onSelectPlatform(e.target.value as PlatformId)}
             className="bg-transparent text-cyan-300 font-bold outline-none cursor-pointer"
             aria-label="Target Platform"
+            disabled={isBusy}
           >
             {SUPPORTED_PLATFORMS.map((p) => (
               <option key={p.id} value={p.id} className="bg-zinc-900 text-white">
@@ -86,6 +89,7 @@ export const AgentControlBar: React.FC<AgentControlBarProps> = ({
             <button
               type="button"
               onClick={() => onSelectBrowserMode('own')}
+              disabled={isBusy}
               className={`px-2 py-0.5 rounded cursor-pointer font-semibold transition-all flex items-center gap-1 ${
                 browserMode !== 'agent'
                   ? 'bg-cyan-500 text-black shadow-xs font-bold'
@@ -98,6 +102,7 @@ export const AgentControlBar: React.FC<AgentControlBarProps> = ({
             <button
               type="button"
               onClick={() => onSelectBrowserMode('agent')}
+              disabled={isBusy}
               className={`px-2 py-0.5 rounded cursor-pointer font-semibold transition-all flex items-center gap-1 ${
                 browserMode === 'agent'
                   ? 'bg-emerald-500 text-black shadow-xs font-bold'
@@ -125,7 +130,7 @@ export const AgentControlBar: React.FC<AgentControlBarProps> = ({
           title="Detect and auto-fill fields on the current page using Persona and local Qwen 2.5 LLM"
         >
           {isBusy ? <RefreshCw size={12} className="animate-spin" /> : <Play size={12} />}
-          <span>{isBusy ? 'Auto-Filling...' : 'Auto-Fill'}</span>
+          <span>{isBusy && !isAdvancing ? 'Auto-Filling...' : 'Auto-Fill'}</span>
         </button>
 
         <button
@@ -133,10 +138,11 @@ export const AgentControlBar: React.FC<AgentControlBarProps> = ({
           onClick={onRunStep}
           disabled={isBusy}
           className="px-2.5 py-1 bg-zinc-700 hover:bg-zinc-600 text-zinc-200 font-semibold rounded-lg flex items-center gap-1 transition-all text-[11px] cursor-pointer disabled:opacity-50"
-          title="Auto-Advance to next step on the current application form"
+          aria-busy={isAdvancing}
+          title="Advance one form step per click, then wait. Final submission stays manual."
         >
           <CheckCircle size={12} />
-          <span>Next Step</span>
+          <span>{isAdvancing ? 'Advancing…' : 'Next Step'}</span>
         </button>
 
         <div className="h-4 w-px bg-zinc-600 mx-1 hidden sm:block" />
@@ -155,6 +161,7 @@ export const AgentControlBar: React.FC<AgentControlBarProps> = ({
         <button
           type="button"
           onClick={onAutoFillAndApply}
+          disabled={isBusy && !isAutoApplying}
           className={`px-3 py-1 text-white font-bold rounded-lg flex items-center gap-1.5 transition-all shadow text-[11px] cursor-pointer ${
             isAutoApplying
               ? 'bg-rose-600 hover:bg-rose-500 animate-pulse shadow-rose-500/30 shadow-md'

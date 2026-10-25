@@ -136,7 +136,7 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, setActiveTab }) => {
               {isLoading
                 ? `Loading AI (${webState.progressPercent ?? 0}%)`
                 : isReady
-                ? `Built-in AI active`
+                ? `Local AI active · ${webState.modelName || 'Ready'}`
                 : 'AI standby'}
             </span>
           </div>

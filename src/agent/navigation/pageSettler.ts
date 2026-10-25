@@ -93,7 +93,7 @@ export async function waitForJobDetailPaneSettled(
         (() => {
           // 1. Direct apply button fast-path: if Easy Apply or primary apply button is already visible and enabled
           const applyBtn = document.querySelector(
-            'button.jobs-apply-button, .jobs-s-apply button, [aria-label*="Easy Apply" i], button#main-easy-apply-btn, a.jobs-apply-button, button[data-za-apply-btn], .jobs-apply-button--top-card button, [data-view-name="job-apply-button"] button'
+            'button.jobs-apply-button, .jobs-s-apply button, button[aria-label^="Easy Apply to " i], button#main-easy-apply-btn, a.jobs-apply-button, button[data-za-apply-btn], .jobs-apply-button--top-card button, [data-view-name="job-apply-button"] button'
           );
 
           const detailPane = document.querySelector(
@@ -160,7 +160,7 @@ export async function waitForEasyApplyModalOpened(
           }
 
           const modal = document.querySelector(
-            '#easy-apply-modal-overlay.active, .jobs-easy-apply-modal, [role="dialog"].jobs-easy-apply-modal, [data-test-modal-id="easy-apply-modal"], .jobs-easy-apply-content, [data-view-name="job-apply-modal"]'
+            '#easy-apply-modal-overlay.active, .jobs-easy-apply-modal, dialog[open], [role="dialog"].jobs-easy-apply-modal, [data-test-modal-id="easy-apply-modal"], .jobs-easy-apply-content, [data-view-name="job-apply-modal"], dialog[open], [role="dialog"]'
           );
           if (!modal) return false;
 

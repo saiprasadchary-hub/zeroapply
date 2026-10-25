@@ -6,6 +6,7 @@
  */
 
 import type { WebviewTarget } from '../domScanner/injectedScanner';
+import { STEP_TRANSITION_SCRIPT } from './stepTransition';
 import { ensureVisualCursor } from '../stealth/agentCursor';
 
 export interface ForwardButtonResult {
@@ -59,7 +60,7 @@ export const DETECT_FORWARD_BUTTON_SCRIPT = `
 
   // 1. Find visible active application modal dialog if present
   const modalCandidates = Array.from(document.querySelectorAll(
-    '#artdeco-modal-outlet .artdeco-modal, .artdeco-modal, [role="dialog"][aria-modal="true"], [role="dialog"], .jobs-easy-apply-modal, .modal-dialog, [data-qa="application-modal"]'
+    '#artdeco-modal-outlet .artdeco-modal, .artdeco-modal, dialog[open], [role="dialog"][aria-modal="true"], dialog[open], [role="dialog"], .jobs-easy-apply-modal, .modal-dialog, [data-qa="application-modal"]'
   )).filter(m => {
     if (!isElementVisible(m)) return false;
     if (safeClosest(m, '.msg-overlay-container, #msg-overlay, #messaging-widget, .msg-overlay-bubble-header')) return false;
@@ -71,11 +72,16 @@ export const DETECT_FORWARD_BUTTON_SCRIPT = `
 
   // CRITICAL: If activeModal is an inner content div (e.g. .jobs-easy-apply-modal inside .artdeco-modal),
   // bubble UP to the outer dialog container so that footer, header, and actionbar buttons are included!
-  if (activeModal && !activeModal.matches?.('.artdeco-modal, [role="dialog"]')) {
-    const dialogAncestor = safeClosest(activeModal, '.artdeco-modal, [role="dialog"], #artdeco-modal-outlet');
+  if (activeModal && !activeModal.matches?.('.artdeco-modal, dialog[open], [role="dialog"]')) {
+    const dialogAncestor = safeClosest(activeModal, '.artdeco-modal, dialog[open], [role="dialog"], #artdeco-modal-outlet');
     if (dialogAncestor && isElementVisible(dialogAncestor)) {
       activeModal = dialogAncestor;
     }
+  }
+
+  // LinkedIn search cards and job-alert controls are never wizard navigation.
+  if (/(^|[.])linkedin[.]com$/i.test(location.hostname) && !activeModal) {
+    return { exists: false, action: 'none', selector: '', text: '', disabled: false };
   }
 
   // 0. Check for Top Choice Prompt skip button (STRICTLY inside the active modal)
@@ -165,13 +171,8 @@ export const DETECT_FORWARD_BUTTON_SCRIPT = `
 
   for (const btn of candidateButtons) {
     if (!isElementVisible(btn)) continue;
-    if (activeModal && !activeModal.contains(btn)) {
-      const isExplicitEasyApply = btn.hasAttribute('data-easy-apply-next-button') ||
-        btn.hasAttribute('data-easy-apply-submit-button') ||
-        safeClosest(btn, '.artdeco-modal, [role="dialog"], .jobs-easy-apply-modal, #artdeco-modal-outlet, .jobs-easy-apply-footer, .artdeco-modal__actionbar, footer');
-      if (!isExplicitEasyApply) continue;
-    }
-
+    if (activeModal && !activeModal.contains(btn)) continue;
+    if (btn.matches('[role="button"]') && btn.querySelector('button, [role="button"]')) continue;
     const btnText = (btn.textContent || '').trim().toLowerCase();
     const btnAria = (btn.getAttribute('aria-label') || '').trim().toLowerCase();
     const btnTitle = (btn.getAttribute('title') || '').trim().toLowerCase();
@@ -374,7 +375,7 @@ export class WizardStepNavigator {
     }
   }
 
-  public async advance(webview: WebviewTarget, _timeoutMs = 2000): Promise<AdvanceResult> {
+  public async advance(webview: WebviewTarget, timeoutMs = 2000): Promise<AdvanceResult> {
     let btn = await this.detectForwardButton(webview);
     if (!btn.exists) {
       return { success: false, action: 'none', stepChanged: false, hasErrors: false };
@@ -400,56 +401,17 @@ export class WizardStepNavigator {
 
       await ensureVisualCursor(webview);
 
-      // Execute click via 3D visual cursor or native dispatch
-      const clickScript = `
-        (() => {
-          const sel = ${JSON.stringify(btn.selector)};
-          const label = ${JSON.stringify(actionLabel)};
-          const el = document.querySelector(sel);
-          if (el) {
-            try {
-              if (el.disabled) el.disabled = false;
-              el.removeAttribute('disabled');
-              el.removeAttribute('aria-disabled');
-              const modal = el.closest('.jobs-easy-apply-modal, #artdeco-modal-outlet .artdeco-modal, [role="dialog"]');
-              if (modal) {
-                const scrollable = modal.querySelector('.artdeco-modal__content, .jobs-easy-apply-modal__content, [class*="content"]');
-                if (scrollable) scrollable.scrollTop = scrollable.scrollHeight;
-              }
-              el.scrollIntoView({ behavior: 'auto', block: 'center' });
-            } catch(e) {}
-          }
-          if (window.__zeroapplyCursor && typeof window.__zeroapplyCursor.clickElement === 'function') {
-            return window.__zeroapplyCursor.clickElement(sel, label);
-          }
-          if (el) {
-            el.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true }));
-            el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, view: window }));
-            el.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, cancelable: true }));
-            el.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true, view: window }));
-            try {
-              if (typeof el.click === 'function') {
-                el.click();
-              } else {
-                el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window }));
-              }
-            } catch(e) {}
-            return true;
-          }
-          return false;
-        })()
-      `;
-
-      await webview.executeJavaScript<boolean>(clickScript);
-      await new Promise((r) => setTimeout(r, 450));
+      const transition = await webview.executeJavaScript<{ clicked: boolean; stepChanged: boolean }>(
+        `(${STEP_TRANSITION_SCRIPT})(${JSON.stringify(btn.selector)}, ${JSON.stringify(actionLabel)}, ${Math.max(100, Math.min(timeoutMs, 10000))})`
+      );
 
       // Verify post-click validation errors
       const errDiagnostics = await this.detectValidationErrors(webview);
 
       return {
-        success: !errDiagnostics.hasErrors,
+        success: transition.clicked && transition.stepChanged && !errDiagnostics.hasErrors,
         action: btn.action,
-        stepChanged: !errDiagnostics.hasErrors,
+        stepChanged: transition.stepChanged && !errDiagnostics.hasErrors,
         hasErrors: errDiagnostics.hasErrors,
         errorCount: errDiagnostics.errorCount,
         errorMessages: errDiagnostics.errorMessages,

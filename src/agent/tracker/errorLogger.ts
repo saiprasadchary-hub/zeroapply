@@ -42,7 +42,7 @@ class ErrorLoggerService {
 
   public log(entry: Partial<ErrorLogEntry> & { message: string; source?: string }): ErrorLogEntry {
     const newEntry: ErrorLogEntry = {
-      id: `err_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      id: `err_${crypto.randomUUID()}`,
       timestamp: new Date().toISOString(),
       source: entry.source || 'General',
       message: entry.message,

@@ -55,7 +55,7 @@ class ApplicationLoggerService {
   private save(): void {
     if (typeof localStorage === 'undefined') return;
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(this.logs));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(this.logs.slice(0, 500)));
     } catch {}
   }
 
@@ -80,7 +80,7 @@ class ApplicationLoggerService {
 
   public log(entry: Partial<ApplicationLogRecord> & { portal: string }): ApplicationLogRecord {
     const record: ApplicationLogRecord = {
-      id: entry.id || `app_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      id: entry.id || `app_${crypto.randomUUID()}`,
       timestamp: entry.timestamp || new Date().toISOString(),
       portal: entry.portal,
       jobTitle: entry.jobTitle || 'Software Engineer',

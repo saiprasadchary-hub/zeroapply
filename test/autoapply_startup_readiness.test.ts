@@ -8,6 +8,9 @@ assert.equal(matchesStartupDestination(target + '&currentJobId=42', target), tru
 assert.equal(matchesStartupDestination(target.replace('python', 'java'), target), false);
 assert.equal(matchesStartupDestination('https://www.linkedin.com.attacker.example/jobs/search/?keywords=python', target), false);
 assert.equal(matchesStartupDestination('https://www.linkedin.com/login', target), false);
+assert.equal(matchesStartupDestination('https://www.linkedin.com/jobs/view/4459475901/', target), false);
+assert.equal(matchesStartupDestination('https://www.linkedin.com/jobs/search-results/?keywords=python&currentJobId=42', target), true);
+assert.equal(matchesStartupDestination('https://www.linkedin.com/jobs/search-results/', target), false);
 const docState = vm.runInNewContext(AUTO_APPLY_STARTUP_SCRIPT, {
   location: { href: target, pathname: '/jobs/search/' },
   document: { readyState: 'interactive', title: 'Jobs', querySelector: () => null },

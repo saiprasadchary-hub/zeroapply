@@ -66,7 +66,7 @@ export const FORM_AUDITOR_SCRIPT = `
       }
 
       const modalCandidates = Array.from(document.querySelectorAll(
-        '[role="dialog"][aria-modal="true"], .artdeco-modal, .modal-open .modal-dialog, [data-qa="application-modal"], [role="dialog"]'
+        'dialog[open], [role="dialog"][aria-modal="true"], .artdeco-modal, .modal-open .modal-dialog, [data-qa="application-modal"], [role="dialog"]'
       ));
       const activeModal = modalCandidates.find(m => {
         if (!isElementVisible(m)) return false;
@@ -187,7 +187,7 @@ export const FORM_AUDITOR_SCRIPT = `
         const errText = hasError ? getFieldErrorMsg(fieldset, el) : undefined;
         const helpText = getFieldHelperText(fieldset, el) || undefined;
 
-        if (!anyChecked || hasError) {
+        if ((!anyChecked && isReq) || hasError) {
           if (!anyChecked && isReq) missing.push(label);
           unanswered.push({
             id: el.id,
@@ -214,7 +214,7 @@ export const FORM_AUDITOR_SCRIPT = `
         ));
 
       if (el.type === 'checkbox' || isCustomCheckbox) {
-        const label = (safeClosest(el, 'label')?.textContent || el.textContent || getAttr(el, 'aria-label') || el.name || '').trim();
+        const label = (Array.from(el.labels || []).map(label => label.textContent || '').join(' ') || safeClosest(el, 'label')?.textContent || getAttr(safeClosest(el, '[role="checkbox"], [role="switch"]'), 'aria-label') || safeClosest(el, '[role="checkbox"], [role="switch"]')?.textContent || el.textContent || getAttr(el, 'aria-label') || el.name || '').trim();
         // Skip top choice / premium upsell: these MUST remain unchecked!
         if (/top\\s*choice|premium/i.test(label)) continue;
 
@@ -319,6 +319,9 @@ export const FORM_AUDITOR_SCRIPT = `
         continue;
       }
 
+      // Labels and grouping containers are not unanswered text inputs.
+      if (el.tagName !== 'INPUT' && el.tagName !== 'TEXTAREA') continue;
+
       // E. Text / Tel / Email / Textarea / Number
       const val = (el.value || '').trim();
       const container = safeClosest(el, '.fb-form-element, .jobs-easy-apply-form-element, .jobs-easy-apply-form-section__grouping, [data-test-form-element], fieldset, [class*="group"], [class*="section"]') || el.parentElement;
@@ -334,7 +337,7 @@ export const FORM_AUDITOR_SCRIPT = `
       const errText = hasError ? getFieldErrorMsg(container, el) : undefined;
       const helpText = getFieldHelperText(container, el) || undefined;
 
-      if (!val || hasError) {
+      if ((!val && isReq) || hasError) {
         if (!val && isReq) missing.push(label || 'Required Input');
         unanswered.push({
           id: el.id,

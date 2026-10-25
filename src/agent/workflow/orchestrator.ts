@@ -1,4 +1,5 @@
-import { getActiveModelName } from '../localLlm/ollamaClient';
+import { resolveScreeningFact } from '../localLlm/screeningFacts';
+import { SUBMISSION_EVIDENCE_SCRIPT } from '../normalApply/submissionEvidence';
 /**
  * ZeroApply Workflow - Advanced Orchestrator
  * Coordinates ATS architecture perception, local Qwen 2.5 LLM answering,
@@ -13,6 +14,7 @@ import { scanFormFields } from '../domScanner/injectedScanner';
 import { classifyFields } from '../domScanner/fieldClassifier';
 import { detectAtsArchitecture } from '../domScanner/atsDetector';
 import { resolveQuestion } from '../localLlm/questionResolver';
+import { getActiveModelName } from '../localLlm/ollamaClient';
 import { analyzeErrorConstraint } from '../localLlm/errorConstraintAnalyzer';
 import { fillField } from '../formFiller/formFiller';
 import { auditFormFields, isFieldAlreadySatisfied } from '../formFiller/formAuditor';
@@ -24,6 +26,7 @@ import { questionMemory } from '../memory/questionMemoryBank';
 import { attachResumeFile } from '../fileUpload/fileUploadBridge';
 import { getStoredResume } from '../fileUpload/resumeFileAdapter';
 import { omniVision } from '../vision';
+import { captureWebsiteScreenshot } from '../vision/websiteScreenshot';
 import { ensureVisualCursor, cursorMoveAndClick } from '../stealth/agentCursor';
 import { getLiveAgentLightHudScript } from '../ui/liveAgentLightHUD';
 import { isLiveAgentActivityEnabled } from '../../settings/settingsManager';
@@ -37,6 +40,7 @@ export interface OrchestratorOptions {
   stepDelayMs?: number;
   openTab?: (url?: string) => Promise<any | null>;
   closeTabAndReturn?: (tabView?: any) => Promise<void>;
+  isCancelled?: () => boolean;
 }
 
 export interface OrchestrationResult {
@@ -76,6 +80,8 @@ export class AutoApplyOrchestrator {
       // Full-Spectrum OmniVision Perception (Layout, Spatial Elements, and Job Context)
       const pagePerception = await omniVision.perceive(webview).catch(() => null);
       const activeJobContext = pagePerception?.job;
+      await webview.executeJavaScript(`window.__zeroapplyHUD?.setJob(${JSON.stringify(activeJobContext?.jobTitle || 'Current application')}, ${JSON.stringify(activeJobContext?.companyName || 'Reading job details')})`).catch(() => {});
+
 
       liveTelemetry.emit({
         type: 'think',
@@ -169,7 +175,7 @@ export class AutoApplyOrchestrator {
       const isModalActive = await webview.executeJavaScript<boolean>(`
         (() => {
           const modal = document.querySelector(
-            '#easy-apply-modal-overlay.active, .jobs-easy-apply-modal, [role="dialog"][aria-modal="true"], .artdeco-modal'
+            '#easy-apply-modal-overlay.active, .jobs-easy-apply-modal, dialog[open], [role="dialog"][aria-modal="true"], .artdeco-modal'
           );
           if (!modal) return false;
           const rect = modal.getBoundingClientRect();
@@ -194,7 +200,7 @@ export class AutoApplyOrchestrator {
         });
 
         await ensureVisualCursor(webview);
-        await cursorMoveAndClick(webview, applyBtnSelector, { label: applyLabel });
+        const applyClicked = await cursorMoveAndClick(webview, applyBtnSelector, { label: applyLabel });
 
         const clickApplyScript = `
           (() => {
@@ -221,12 +227,37 @@ export class AutoApplyOrchestrator {
             return false;
           })()
         `;
-        await webview.executeJavaScript(clickApplyScript);
+        if (!applyClicked) await webview.executeJavaScript(clickApplyScript);
         if (stepDelayMs > 0) await new Promise((r) => setTimeout(r, Math.max(stepDelayMs, 1500)));
       }
 
       // Step execution loop
       while (stepsCount < maxSteps) {
+        if (options.isCancelled?.()) {
+          return {
+            outcome: 'skipped',
+            platform: detectedPlatform,
+            fieldsFilled: totalFieldsFilled,
+            stepsExecuted: stepsCount,
+            error: 'Application cancelled by user',
+          };
+        }
+        if (await webview.executeJavaScript<boolean>(SUBMISSION_EVIDENCE_SCRIPT).catch(() => false)) {
+          return { outcome: 'submitted', platform: detectedPlatform, fieldsFilled: totalFieldsFilled, stepsExecuted: stepsCount };
+        }
+        const hasApplicationScope = await webview.executeJavaScript<boolean>(`(() => {
+          if (!/(^|[.])linkedin[.]com$/i.test(location.hostname)) return true;
+          const roots = [document];
+          for (let i = 0; i < roots.length; i++) {
+            for (const element of roots[i].querySelectorAll('*')) if (element.shadowRoot) roots.push(element.shadowRoot);
+            if (Array.from(roots[i].querySelectorAll('dialog[open], [role="dialog"], .jobs-easy-apply-modal'))
+              .some(element => element.getBoundingClientRect().width > 80 && element.getBoundingClientRect().height > 80)) return true;
+          }
+          return false;
+        })()`).catch(() => false);
+        if (!hasApplicationScope) {
+          return { outcome: 'skipped', platform: detectedPlatform, fieldsFilled: totalFieldsFilled, stepsExecuted: stepsCount, error: 'No application dialog is open. Stopped before clicking job-results controls.' };
+        }
         stepsCount++;
 
         // Pre-flight anti-bot challenge perception
@@ -255,7 +286,7 @@ export class AutoApplyOrchestrator {
         // Extract active wizard step title from modal or ATS DOM
         const activeStepTitle = await webview.executeJavaScript<string>(`
           (() => {
-            const modal = document.querySelector('#easy-apply-modal-overlay.active, .jobs-easy-apply-modal, [role="dialog"][aria-modal="true"], [role="dialog"]');
+            const modal = document.querySelector('#easy-apply-modal-overlay.active, .jobs-easy-apply-modal, dialog[open], [role="dialog"][aria-modal="true"], dialog[open], [role="dialog"]');
             const root = modal || document;
             const el = root.querySelector(
               '.modal-step.active .step-section-title, .modal-step.active h3, .jobs-easy-apply-modal .modal-step.active [class*="title"], ' +
@@ -270,7 +301,7 @@ export class AutoApplyOrchestrator {
         // 1. Scan Form Fields (including modern custom comboboxes, radios, dropzones)
         await webview.executeJavaScript(`
           if (window.__zeroapplyHUD) {
-            window.__zeroapplyHUD.setStep(${stepsCount}, 5, ${JSON.stringify(activeStepTitle)});
+            window.__zeroapplyHUD.setStep(${stepsCount}, 0, ${JSON.stringify(activeStepTitle)});
           }
         `).catch(() => {});
 
@@ -305,17 +336,25 @@ export class AutoApplyOrchestrator {
 
           sm.transition('filling');
           for (const field of classified) {
+            if (field.standardKey === 'top_choice_upsell' && field.currentValue !== 'true') continue;
             // Resume cards/files are handled exclusively by the dedicated resume pipeline below
             if (field.fieldType === 'resume' || field.fieldType === 'resume_upload' || field.inputType === 'file' || /resume|\.pdf|\.docx?|cv\b/i.test(field.label || '')) {
               continue;
             }
             // Determine answer (Persona mapped value or Local Qwen 2.5 LLM resolution)
-            let answerVal = field.mappedValue;
+            if (!field.required && (field.inputType === 'checkbox' || !field.mappedValue)) continue;
+            const screenedFact = resolveScreeningFact(field.label || '', persona);
+            if (screenedFact === '' && field.required) {
+              const error = `Needs a verified profile answer: ${field.label}`;
+              liveTelemetry.emit({ type: 'think', title: error, status: 'completed' });
+              return { outcome: 'skipped', platform: detectedPlatform, fieldsFilled: totalFieldsFilled, stepsExecuted: stepsCount, error };
+            }
+            let answerVal = screenedFact ?? field.mappedValue;
             let source: 'persona' | 'ollama' | 'rule' = 'persona';
             let resumeContextUsed: string | undefined;
 
             if (!answerVal) {
-              const res = await resolveQuestion({ ...field, jobContext: activeJobContext }, persona);
+              const res = await resolveQuestion({ ...field, captureScreenshot: () => captureWebsiteScreenshot(webview), jobContext: activeJobContext }, persona);
               answerVal = res.answer;
               source = res.source === 'persona' ? 'persona' : 'ollama';
               resumeContextUsed = res.resumeContext;
@@ -324,18 +363,6 @@ export class AutoApplyOrchestrator {
               if (answerVal && field.label) {
                 questionMemory.addOrUpdateEntry(field.label, answerVal, 'llm', res.confidence || 0.9);
               }
-            }
-
-            if (!answerVal && (field.inputType === 'radio' || (field.options && field.options.length > 0))) {
-              if (field.options && field.options.length > 0) {
-                const affirmative = field.options.find(o => /^(yes|agree|confirm|true)$/i.test(o.trim()))
-                  || field.options.find(o => /yes|agree|confirm|true/i.test(o.trim()))
-                  || field.options[0];
-                answerVal = affirmative;
-              } else {
-                answerVal = 'Yes';
-              }
-              source = 'rule';
             }
 
             if (answerVal) {
@@ -350,7 +377,7 @@ export class AutoApplyOrchestrator {
                     ${JSON.stringify(resumeContextUsed || '')},
                     ${JSON.stringify(answerVal)},
                     ${JSON.stringify(source)},
-                    'Qwen 2.5:3b'
+                    ${JSON.stringify(getActiveModelName())}
                   );
                 }
               `).catch(() => {});
@@ -423,7 +450,7 @@ export class AutoApplyOrchestrator {
           handled: boolean;
           selectedName: string;
         }>(`
-          (() => {
+          (async () => {
             const candidateTerms = ${JSON.stringify(matchTerms)};
 
             // Selectors for specific resume cards, radio buttons, or resume list items
@@ -500,9 +527,13 @@ export class AutoApplyOrchestrator {
               const selectBtn = target.tagName === 'BUTTON'
                 ? target
                 : (target.querySelector('button.jobs-resume-picker__resume-btn, button:not(.download-icon-btn):not([title*="Download" i])') || target);
-              selectBtn.focus();
-              selectBtn.click();
-              selectBtn.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+              if (window.__zeroapplyCursor?.clickElement) {
+                const clicked = await window.__zeroapplyCursor.clickElement(selectBtn, 'Select resume');
+                if (!clicked) return { hasPicker: true, hasSelected: false, handled: false, selectedName: '' };
+              } else {
+                selectBtn.focus();
+                selectBtn.click();
+              }
 
               target.setAttribute('aria-checked', 'true');
               target.classList.add('selected');
@@ -633,6 +664,8 @@ export class AutoApplyOrchestrator {
           const freshClassified = classifyFields(freshFields, persona);
 
           for (const ff of freshClassified) {
+            if (ff.standardKey === 'top_choice_upsell') continue;
+            if (!ff.required && !ff.hasError) continue;
             if (ff.fieldType === 'resume' || ff.fieldType === 'resume_upload' || ff.inputType === 'file' || /resume|\.pdf|\.docx?|cv\b/i.test(ff.label || '')) {
               continue;
             }
@@ -645,7 +678,7 @@ export class AutoApplyOrchestrator {
                    (ff.inputType === 'radio' && !ff.currentValue));
 
             if (isUnanswered) {
-              let answerVal = ff.mappedValue;
+              let answerVal = resolveScreeningFact(ff.label || '', persona) ?? ff.mappedValue;
               let source: 'persona' | 'ollama' | 'rule' = 'persona';
 
               const matchingUnanswered = (audit.unansweredQuestions || []).find(
@@ -663,7 +696,7 @@ export class AutoApplyOrchestrator {
                   errorMessage: activeError,
                   helperText: activeHelper,
                   contextHint: activeHelper ? `${ff.contextHint || ''} ${activeHelper}`.trim() : ff.contextHint,
-                  jobContext: activeJobContext,
+                  captureScreenshot: () => captureWebsiteScreenshot(webview), jobContext: activeJobContext,
                 }, persona);
                 answerVal = res.answer;
                 source = res.source === 'persona' ? 'persona' : 'ollama';
@@ -671,18 +704,6 @@ export class AutoApplyOrchestrator {
                 if (answerVal && ff.label) {
                   questionMemory.addOrUpdateEntry(ff.label, answerVal, 'llm', res.confidence || 0.9);
                 }
-              }
-
-              if (!answerVal && (ff.inputType === 'radio' || (ff.options && ff.options.length > 0))) {
-                if (ff.options && ff.options.length > 0) {
-                  const affirmative = ff.options.find(o => /^(yes|agree|confirm|true)$/i.test(o.trim()))
-                    || ff.options.find(o => /yes|agree|confirm|true/i.test(o.trim()))
-                    || ff.options[0];
-                  answerVal = affirmative;
-                } else {
-                  answerVal = 'Yes';
-                }
-                source = 'rule';
               }
 
               if (answerVal) {
@@ -733,7 +754,7 @@ export class AutoApplyOrchestrator {
               if (modalContent) {
                 modalContent.scrollTop = modalContent.scrollHeight;
               }
-              const modal = document.querySelector('.artdeco-modal, [role="dialog"], #artdeco-modal-outlet') || document;
+              const modal = document.querySelector('.artdeco-modal, dialog[open], [role="dialog"], #artdeco-modal-outlet') || document;
               const footer = modal.querySelector('footer, .artdeco-modal__actionbar, .jobs-easy-apply-footer, button.artdeco-button--primary');
               if (footer && typeof footer.scrollIntoView === 'function') {
                 footer.scrollIntoView({ behavior: 'auto', block: 'end' });
@@ -752,32 +773,14 @@ export class AutoApplyOrchestrator {
           });
 
           // Check if already completed / submitted
-          const isDone = await webview.executeJavaScript<boolean>(`
-            (() => {
-              try {
-                const el = document.querySelector('.success-view, #step-success.active, [data-test-modal-close-btn], [class*="application-submitted"], [class*="success-message"]');
-                if (el) return true;
-                const modal = document.querySelector('.artdeco-modal, [role="dialog"], #easy-apply-modal-overlay');
-                const text = (modal ? modal.textContent : (document.body ? document.body.innerText : '') || '').toLowerCase();
-                const hasConfirmText = /your application was sent|application submitted|thank you for applying|application received|received your application|turn your resume into a profile|update your profile|save skills to your profile/i.test(text);
-                const hasNotNowBtn = modal ? Array.from(modal.querySelectorAll('button, [role="button"], a.artdeco-button, a[role="button"]')).some(b => {
-                  const t = (b.textContent || b.getAttribute('aria-label') || '').trim().toLowerCase();
-                  return /not\\s*now|no\\s*thanks|maybe\\s*later/i.test(t);
-                }) : false;
-                const hasDoneBtn = Boolean(modal && modal.querySelector('#btn-success-done, [data-test-modal-close-btn], .success-view button'));
-                return hasConfirmText || hasNotNowBtn || hasDoneBtn;
-              } catch (e) {
-                return false;
-              }
-            })()
-          `).catch(() => false);
+          const isDone = await webview.executeJavaScript<boolean>(SUBMISSION_EVIDENCE_SCRIPT).catch(() => false);
           if (isDone) {
             await ensureVisualCursor(webview);
             await webview.executeJavaScript(`
               (async () => {
                 try {
                   const modal = document.querySelector(
-                    '#easy-apply-modal-overlay.active, .jobs-easy-apply-modal, [role="dialog"][aria-modal="true"], [role="dialog"], .artdeco-modal'
+                    '#easy-apply-modal-overlay.active, .jobs-easy-apply-modal, dialog[open], [role="dialog"][aria-modal="true"], dialog[open], [role="dialog"], .artdeco-modal'
                   );
                   // If modal is already closed, do NOT search document and do NOT click anything!
                   if (!modal) return true;
@@ -892,21 +895,7 @@ export class AutoApplyOrchestrator {
           let isSubmittedConfirmed = false;
           const pollStart = Date.now();
           while (Date.now() - pollStart < 4500) {
-            isSubmittedConfirmed = await webview.executeJavaScript<boolean>(`
-              (() => {
-                const el = document.querySelector('.success-view, #step-success.active, [class*="application-submitted"], [class*="success-message"]');
-                if (el) return true;
-                const modal = document.querySelector('.artdeco-modal, [role="dialog"], #easy-apply-modal-overlay') || document;
-                const text = (modal.textContent || (document.body ? document.body.innerText : '')).toLowerCase();
-                const hasConfirmText = /your application was sent|application submitted|thank you for applying|application received|received your application|turn your resume into a profile|update your profile|save skills to your profile|add skills to your profile/i.test(text);
-                const hasNotNowBtn = Array.from(modal.querySelectorAll('button, [role="button"], a.artdeco-button, a[role="button"]')).some(b => {
-                  const t = (b.textContent || b.getAttribute('aria-label') || '').trim().toLowerCase();
-                  return /not\\s*now|no\\s*thanks|maybe\\s*later/i.test(t);
-                });
-                const hasDoneBtn = Boolean(modal.querySelector('#btn-success-done, [data-test-modal-close-btn], .success-view button'));
-                return hasConfirmText || hasNotNowBtn || hasDoneBtn;
-              })()
-            `).catch(() => false);
+            isSubmittedConfirmed = await webview.executeJavaScript<boolean>(SUBMISSION_EVIDENCE_SCRIPT).catch(() => false);
 
             if (isSubmittedConfirmed) break;
             await new Promise((r) => setTimeout(r, 500));
@@ -918,7 +907,7 @@ export class AutoApplyOrchestrator {
               (async () => {
                 try {
                   const modal = document.querySelector(
-                    '#easy-apply-modal-overlay.active, .jobs-easy-apply-modal, [role="dialog"][aria-modal="true"], [role="dialog"], .artdeco-modal'
+                    '#easy-apply-modal-overlay.active, .jobs-easy-apply-modal, dialog[open], [role="dialog"][aria-modal="true"], dialog[open], [role="dialog"], .artdeco-modal'
                   );
                   // If modal is already closed, do NOT search document and do NOT click anything!
                   if (!modal) return true;
@@ -997,9 +986,10 @@ export class AutoApplyOrchestrator {
             // Submission still processing or required fields blocked it; DO NOT DISMISS MODAL!
             liveTelemetry.emit({
               type: 'check',
-              title: 'Submission pending or fields required review. Modal kept open.',
+              title: 'Submission unconfirmed. Stopped without sending another click.',
               status: 'running',
             });
+            return { outcome: 'skipped', platform: detectedPlatform, fieldsFilled: totalFieldsFilled, stepsExecuted: stepsCount, error: 'Submission unconfirmed; no repeat click sent.' };
           }
         }
 
@@ -1024,7 +1014,7 @@ export class AutoApplyOrchestrator {
           (async () => {
             const start = Date.now();
             while (Date.now() - start < 1500) {
-              const modal = document.querySelector('.jobs-easy-apply-modal, #artdeco-modal-outlet .artdeco-modal, [role="dialog"]');
+              const modal = document.querySelector('.jobs-easy-apply-modal, #artdeco-modal-outlet .artdeco-modal, dialog[open], [role="dialog"]');
               const isAnimating = modal && (modal.classList.contains('artdeco-modal--animating') || modal.querySelector('.artdeco-loader, [data-test-document-upload-progress]'));
               if (!isAnimating) break;
               await new Promise(r => setTimeout(r, 100));
@@ -1066,7 +1056,7 @@ export class AutoApplyOrchestrator {
 
             if (shouldRefill) {
               // Resolve question with explicit validationError constraint
-              let answerVal = rf.mappedValue;
+              let answerVal = resolveScreeningFact(rf.label || '', persona) ?? rf.mappedValue;
               const numericAns = answerVal ? Number(answerVal) : NaN;
               const violatesConstraint = Boolean(
                 analysis?.isNumericConstraint && (
@@ -1086,20 +1076,9 @@ export class AutoApplyOrchestrator {
                   errorMessage: fieldErrorMsg,
                   helperText: rf.helperText,
                   contextHint: rf.helperText ? `${rf.contextHint || ''} ${rf.helperText}`.trim() : rf.contextHint,
-                  jobContext: activeJobContext,
+                  captureScreenshot: () => captureWebsiteScreenshot(webview), jobContext: activeJobContext,
                 }, persona);
                 answerVal = res.answer;
-              }
-
-              if (!answerVal && (rf.inputType === 'radio' || (rf.options && rf.options.length > 0))) {
-                if (rf.options && rf.options.length > 0) {
-                  const affirmative = rf.options.find(o => /^(yes|agree|confirm|true)$/i.test(o.trim()))
-                    || rf.options.find(o => /yes|agree|confirm|true/i.test(o.trim()))
-                    || rf.options[0];
-                  answerVal = affirmative;
-                } else {
-                  answerVal = 'Yes';
-                }
               }
 
               if (answerVal) {
@@ -1136,7 +1115,7 @@ export class AutoApplyOrchestrator {
           // Small settling pause before re-attempting advance
           await new Promise((r) => setTimeout(r, 450));
           advResult = await stepNavigator.advance(webview);
-          if (!advResult.hasErrors) {
+          if (advResult.stepChanged && !advResult.hasErrors) {
             liveTelemetry.emit({
               type: 'check',
               title: `Self-Healing successful: All fields repaired and advanced to next step!`,
@@ -1145,38 +1124,12 @@ export class AutoApplyOrchestrator {
             break;
           }
         }
+        if (!advResult.stepChanged) {
+          return { outcome: 'skipped', platform: detectedPlatform, fieldsFilled: totalFieldsFilled, stepsExecuted: stepsCount, error: 'Application step did not change. Stopped repeated clicks; review the open form.' };
+        }
       }
 
-      const isActuallySubmitted = await webview.executeJavaScript<boolean>(`
-        (() => {
-          try {
-            const url = (window.location.href || '').toLowerCase();
-            const successUrlKeywords = ['/thank-you', '/thankyou', '/confirmation', '/submitted', '/success', '/applied', '/application-received', '/complete', 'formresponse'];
-            for (const kw of successUrlKeywords) {
-              if (url.includes(kw)) return true;
-            }
-
-            const modal = document.querySelector('.artdeco-modal, [role="dialog"], #easy-apply-modal-overlay') || document;
-            const text = (modal.textContent || (document.body ? document.body.innerText : '')).toLowerCase();
-            const hasConfirmText = /your application was sent|application (has been )?submitted|thank you for applying|thanks for applying|application received|received your application|congratulations|submission successful|your response has been recorded|form submitted|turn your resume into a profile|update your profile|save skills to your profile/i.test(text);
-            if (hasConfirmText) return true;
-
-            const el = document.querySelector('.success-view, #step-success.active, [data-test-modal-close-btn], [class*="application-submitted"], [class*="success-message"], [data-automation-id="congratulations"], .application-confirmation, #application-confirmation, #btn-success-done, [data-za-action="done"]');
-            if (el && el.offsetParent !== null) return true;
-
-            const hasNotNowBtn = Array.from(modal.querySelectorAll('button, [role="button"], a.artdeco-button, a[role="button"]')).some(b => {
-              const t = (b.textContent || b.getAttribute('aria-label') || '').trim().toLowerCase();
-              return /not\\s*now|no\\s*thanks|maybe\\s*later/i.test(t);
-            });
-            if (hasNotNowBtn) return true;
-
-            const hasAppliedBadge = /applied\\s*\\d|applied\\s*just\\s*now/i.test(text);
-            return hasAppliedBadge;
-          } catch(e) {
-            return false;
-          }
-        })()
-      `).catch(() => false);
+      const isActuallySubmitted = await webview.executeJavaScript<boolean>(SUBMISSION_EVIDENCE_SCRIPT).catch(() => false);
 
       processTracker.recordSubmissionCheck(
         isActuallySubmitted,

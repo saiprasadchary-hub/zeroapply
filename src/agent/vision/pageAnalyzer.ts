@@ -38,7 +38,7 @@ export const PAGE_ANALYZER_SCRIPT = `
     else if (url.includes('glassdoor.com')) platform = 'glassdoor';
 
     // 1. Check for Active Modal
-    const modalEl = document.querySelector('.jobs-easy-apply-modal, .artdeco-modal, [role="dialog"], #easy-apply-modal-overlay.active');
+    const modalEl = document.querySelector('.jobs-easy-apply-modal, .artdeco-modal, dialog[open], [role="dialog"], #easy-apply-modal-overlay.active');
     const hasActiveModal = !!modalEl && (modalEl.offsetParent !== null || modalEl.classList.contains('active'));
 
     // Helper to check element visibility
@@ -60,7 +60,7 @@ export const PAGE_ANALYZER_SCRIPT = `
 
     let applyCandidate = null;
     // 1. LinkedIn specific selectors
-    const linkedinCandidate = document.querySelector('.jobs-apply-button, button[data-za-apply-btn], [data-job-id] .jobs-apply-button, #main-easy-apply-btn, .jobs-s-apply button, a.jobs-apply-button');
+    const linkedinCandidate = document.querySelector('.jobs-apply-button, button[aria-label*="Easy Apply" i], button[data-za-apply-btn], [data-job-id] .jobs-apply-button, #main-easy-apply-btn, .jobs-s-apply button, a.jobs-apply-button');
     if (linkedinCandidate && !linkedinCandidate.closest('.filter-bar, .search-filters, [class*="pill"]')) {
       applyCandidate = linkedinCandidate;
     }
@@ -77,6 +77,8 @@ export const PAGE_ANALYZER_SCRIPT = `
     }
     
     if (applyCandidate) {
+      document.querySelectorAll('[data-zeroapply-detected-apply]').forEach(el => el.removeAttribute('data-zeroapply-detected-apply'));
+      applyCandidate.setAttribute('data-zeroapply-detected-apply', 'true');
       const text = (applyCandidate.textContent || applyCandidate.value || applyCandidate.getAttribute('aria-label') || '').trim();
       const isEasy = /easy\\s*apply|in\\s*apply/i.test(text);
       const link = applyCandidate.closest('a')?.href || (applyCandidate.tagName === 'A' ? applyCandidate.href : '') || applyCandidate.getAttribute('data-href') || '';
@@ -85,7 +87,7 @@ export const PAGE_ANALYZER_SCRIPT = `
         type: isEasy ? 'easy_apply' : 'external',
         text,
         url: link,
-        selector: applyCandidate.id ? '#' + applyCandidate.id : (applyCandidate.tagName ? applyCandidate.tagName.toLowerCase() : 'button'),
+        selector: '[data-zeroapply-detected-apply]',
         isModalTrigger: isEasy,
       };
     }

@@ -11,6 +11,7 @@ export interface ChromeAgentPage {
   src: string;
   navigate(url: string): Promise<boolean>;
   executeJavaScript<T = unknown>(script: string): Promise<T>;
+  captureScreenshot(): Promise<string>;
   refreshTarget(): Promise<boolean>;
 }
 
@@ -53,6 +54,10 @@ export async function launchChromeAgentPage(startUrl: string): Promise<ChromeAge
     },
     async executeJavaScript<T = unknown>(script: string): Promise<T> {
       return bridge.chromeAgentEvaluate!(script) as Promise<T>;
+    },
+    async captureScreenshot(): Promise<string> {
+      if (!bridge.chromeAgentScreenshot) throw new Error('Screenshot bridge unavailable.');
+      return bridge.chromeAgentScreenshot();
     },
     async refreshTarget(): Promise<boolean> {
       return Boolean(await bridge.chromeAgentSelectActiveTarget?.());

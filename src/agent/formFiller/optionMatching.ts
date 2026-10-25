@@ -29,6 +29,11 @@ export function createOptionMatchers(): {
     const polarity = optionPolarity(wanted);
     const candidatePolarity = optionPolarity(option);
     if (polarity || candidatePolarity) return polarity && polarity === candidatePolarity ? 100 : 0;
+    // A bare count may match the same count with an explicit time unit.
+    const count = option.match(/^([+-]?\d+(?:[.]\d+)?)\s+(?:years?|months?|days?)$/);
+    if (/^[+-]?\d+(?:[.]\d+)?$/.test(wanted) && count) {
+      return Number(wanted) === Number(count[1]) ? 90 : 0;
+    }
     // Numeric values must not match a different number by substring (1 versus 10).
     if (/^[+-]?\d+(?:[.,]\d+)?$/.test(wanted) || /^[+-]?\d+(?:[.,]\d+)?$/.test(option)) return 0;
     return wanted.length >= 3 && option.length >= 3 && (option.includes(wanted) || wanted.includes(option)) ? 50 : 0;

@@ -1,3 +1,4 @@
+import { SUBMISSION_EVIDENCE_SCRIPT } from '../normalApply/submissionEvidence';
 import { assertSiteAccessible } from '../security/siteAccess';
 import type { PersonaData } from '../../types';
 import { AgentEngine } from '../orchestrator/agentEngine';
@@ -100,8 +101,7 @@ export class AutoApplyEngine {
   ): Promise<void> {
     this.isRunning = true;
     let appliedCount = 0;
-    const workflow = { haltBatch: false };
-    const effectiveSubmit = allowSubmit && !workflow.haltBatch;
+    const effectiveSubmit = allowSubmit;
     const batchLimit = Math.max(1, options.maxJobs ?? persona.applicationLimit ?? 5);
     this.notifyStatus(`Starting Auto-Apply on ${platformLabel}... (Batch Limit: ${batchLimit} jobs, submit=${effectiveSubmit})`);
     this.notifyLog(`AutoApplyEngine started for ${platformLabel} (Batch Limit: ${batchLimit} jobs max, Daily Quota: ${dailyQuotaManager.getRemainingQuota()} remaining)`, 'info');
@@ -134,6 +134,7 @@ export class AutoApplyEngine {
 
       // Universal modern job card selectors covering LinkedIn (modern & classic), Indeed, and testbeds
       const UNIVERSAL_JOB_CARD_SELECTORS = [
+        '[componentkey^="job-card-component-ref-"][role="button"]',
         'li.jobs-search-results-list__list-item',
         'li.jobs-search-results__list-item',
         'div.job-card-container',
@@ -153,7 +154,7 @@ export class AutoApplyEngine {
       await waitForPageSettled(view, {
         timeoutMs: 3500,
         minStableMs: 80,
-        requiredSelector: `${UNIVERSAL_JOB_CARD_SELECTORS}, button.jobs-apply-button, [aria-label*="Easy Apply" i], .jobs-s-apply button`,
+        requiredSelector: `${UNIVERSAL_JOB_CARD_SELECTORS}, button.jobs-apply-button, button[aria-label^="Easy Apply to " i], .jobs-s-apply button`,
         checkLoaders: false,
       });
 
@@ -170,7 +171,7 @@ export class AutoApplyEngine {
           });
 
           return cards.map((c, i) => {
-            const title = c.querySelector('.job-card__title, .job-card-list__title, .base-search-card__title, h2, h3, a')?.textContent?.trim() || ('Job ' + (i + 1));
+            const title = c.querySelector('.job-card__title, .job-card-list__title, .base-search-card__title, h2, h3, a, p span[aria-hidden="true"]')?.textContent?.trim() || ('Job ' + (i + 1));
             const company = c.querySelector('.job-card__company, .company-name, [class*="company"], .job-card-container__company-name, .job-card-container__primary-description')?.textContent?.trim() || '';
             const isApplied = /applied/i.test(c.textContent || '');
             const url = c.querySelector('a[href*="/jobs/view/"], a[href]')?.href || '';
@@ -239,7 +240,7 @@ export class AutoApplyEngine {
 
           // Glide cursor to the selected job card and click with smooth scroll
           const clickCardScript = `
-            (() => {
+            (async () => {
               try {
                 const cardSelectors = ${JSON.stringify(UNIVERSAL_JOB_CARD_SELECTORS)};
                 const rawCards = Array.from(document.querySelectorAll(cardSelectors));
@@ -264,13 +265,12 @@ export class AutoApplyEngine {
                   const clickTarget = target.querySelector(
                     'a.job-card-list__title, a.job-card-container__link, a[data-control-name*="job_card"], a[href*="/jobs/view/"], .job-card-list__title, h2 a, h3 a'
                   ) || target;
-                  const rect = clickTarget.getBoundingClientRect();
-                  if (window.__zeroapplyCursor && typeof window.__zeroapplyCursor.glideTo === 'function') {
-                    window.__zeroapplyCursor.glideTo(rect.left + rect.width / 2, rect.top + rect.height / 2, ${JSON.stringify(`AI: View "${cardMeta?.title || 'Job'}"`)});
-                  }
                   if (clickTarget && clickTarget.tagName === 'A') {
                     clickTarget.removeAttribute('target');
                     clickTarget.setAttribute('target', '_self');
+                  }
+                  if (window.__zeroapplyCursor?.clickElement) {
+                    return await window.__zeroapplyCursor.clickElement(clickTarget, 'AI: Open job');
                   }
                   clickTarget.click();
                   return true;
@@ -308,24 +308,24 @@ export class AutoApplyEngine {
           // Check for Easy Apply or External Apply button
           await ensureVisualCursor(view);
           const openModalScript = `
-            (function() {
+            (async function() {
               try {
                 const detailPane = document.querySelector(
                   '.scaffold-layout__detail, .jobs-search__job-details, .job-view-layout, .jobs-details, .jobs-details__main-content, [data-job-details="true"], .jobs-description__container'
                 ) || document;
                 let btn = detailPane.querySelector(
-                  'button.jobs-apply-button, .jobs-s-apply button, [aria-label*="Easy Apply" i], button#main-easy-apply-btn, a.jobs-apply-button, button[data-za-apply-btn], .jobs-apply-button--top-card button, [data-view-name="job-apply-button"] button'
+                  'button.jobs-apply-button, .jobs-s-apply button, button[aria-label^="Easy Apply to " i], button#main-easy-apply-btn, a.jobs-apply-button, button[data-za-apply-btn], .jobs-apply-button--top-card button, [data-view-name="job-apply-button"] button'
                 );
                 if (!btn) {
                   btn = document.querySelector(
-                    'button.jobs-apply-button, .jobs-s-apply button, [aria-label*="Easy Apply" i], button#main-easy-apply-btn, a.jobs-apply-button, button[data-za-apply-btn], [data-view-name="job-apply-button"] button'
+                    'button.jobs-apply-button, .jobs-s-apply button, button[aria-label^="Easy Apply to " i], button#main-easy-apply-btn, a.jobs-apply-button, button[data-za-apply-btn], [data-view-name="job-apply-button"] button'
                   );
                 }
                 if (btn && !btn.disabled) {
                   const text = (btn.textContent || btn.getAttribute('aria-label') || '').trim();
                   if (/easy\\s*apply|in\\s*apply/i.test(text)) {
                     if (window.__zeroapplyCursor && typeof window.__zeroapplyCursor.clickElement === 'function') {
-                      window.__zeroapplyCursor.clickElement(btn, 'AI: Click "Easy Apply"');
+                      await window.__zeroapplyCursor.clickElement(btn, 'AI: Click "Easy Apply"');
                     } else {
                       const rect = btn.getBoundingClientRect();
                       if (window.__zeroapplyCursor && typeof window.__zeroapplyCursor.glideTo === 'function') {
@@ -349,7 +349,7 @@ export class AutoApplyEngine {
 
                   const link = btn.closest('a')?.href || (btn.tagName === 'A' ? btn.href : '') || btn.getAttribute('data-href') || '';
                   if (window.__zeroapplyCursor && typeof window.__zeroapplyCursor.clickElement === 'function') {
-                    window.__zeroapplyCursor.clickElement(btn, 'AI: Click "Apply" (External)');
+                    await window.__zeroapplyCursor.clickElement(btn, 'AI: Click "Apply" (External)');
                   } else {
                     const rect = btn.getBoundingClientRect();
                     if (window.__zeroapplyCursor && typeof window.__zeroapplyCursor.glideTo === 'function') {
@@ -379,7 +379,11 @@ export class AutoApplyEngine {
             }
             // Wait for Easy Apply application modal to fully open and settle before form filling!
             this.notifyStatus('Waiting for Easy Apply modal to fully load...');
-            await waitForEasyApplyModalOpened(view, 6000);
+            const modalOpened = await waitForEasyApplyModalOpened(view, 6000);
+            if (!modalOpened) {
+              this.notifyStatus('Application form did not open. Skipping this job.');
+              continue;
+            }
             if (platformLabel.toLowerCase().includes('linkedin')) {
               await handleLinkedInJobSafetyReminder(view);
               await uncheckLinkedInFollowCompany(view);
@@ -472,25 +476,18 @@ export class AutoApplyEngine {
 
           // Execute full orchestrated application with 3D Visual Cursor, OmniVision, and Local Qwen 2.5
           const configuredDelay = options.stepDelayMs ?? 400;
-          const appResult = await orchestrator.runApplication(view, persona, { maxSteps: 12, stepDelayMs: configuredDelay });
+          const appResult = await orchestrator.runApplication(view, persona, {
+            maxSteps: 12,
+            stepDelayMs: configuredDelay,
+            isCancelled: () => !this.isRunning,
+          });
           this.notifyLog(`Applied to "${cardMeta?.title}": outcome=${appResult.outcome}, fields=${appResult.fieldsFilled}`, 'success');
 
           let isEasyApplySubmitted = appResult.outcome === 'submitted';
 
           if (!isEasyApplySubmitted) {
             // Robust check: Did submission succeed on the page (e.g. "Applied", "Application was sent", or "Not now" upsell prompt visible)?
-            const pageSubmissionDetected = await view.executeJavaScript<boolean>(`
-              (() => {
-                const text = (document.body ? document.body.innerText : '').toLowerCase();
-                const hasAppliedBadge = /applied\s*\d|applied\s*just\s*now|your application was sent|application submitted|thank you for applying/i.test(text);
-                const hasUpsell = /turn your resume into a profile|update your profile|save skills to your profile/i.test(text);
-                const hasNotNow = Array.from(document.querySelectorAll('button, [role="button"], a.artdeco-button, a[role="button"]')).some(b => {
-                  const t = (b.textContent || b.getAttribute('aria-label') || '').trim().toLowerCase();
-                  return /not\\s*now|no\\s*thanks|maybe\\s*later/i.test(t);
-                });
-                return hasAppliedBadge || (hasUpsell && hasNotNow) || hasNotNow;
-              })()
-            `).catch(() => false);
+            const pageSubmissionDetected = await view.executeJavaScript<boolean>(SUBMISSION_EVIDENCE_SCRIPT).catch(() => false);
 
             if (pageSubmissionDetected) {
               isEasyApplySubmitted = true;
@@ -522,7 +519,7 @@ export class AutoApplyEngine {
                   const notNowBtn = allButtons.find(b => {
                     const txt = (b.textContent || b.getAttribute('aria-label') || '').trim().toLowerCase();
                     if (/update.*profile|save.*profile|add.*skills.*profile|add.*to.*profile/i.test(txt)) return false;
-                    return /not\\s*now|no\\s*thanks|maybe\\s*later/i.test(txt);
+                    return /not\s*now|no\s*thanks|maybe\s*later/i.test(txt);
                   });
                   if (notNowBtn) {
                     if (window.__zeroapplyCursor && typeof window.__zeroapplyCursor.clickElement === 'function') {
@@ -620,7 +617,7 @@ export class AutoApplyEngine {
           }
         }
 
-        this.notifyStatus(`Auto-Apply batch completed for ${platformLabel}!`);
+        if (appliedCount >= batchLimit) this.notifyStatus(`Auto-Apply completed: ${appliedCount} confirmed applications.`);
       } else {
         // Fallback for single job detail view
         await ensureVisualCursor(view);
@@ -648,21 +645,22 @@ export class AutoApplyEngine {
         await waitForPageSettled(view, {
           timeoutMs: 3000,
           minStableMs: 100,
-          requiredSelector: 'button.jobs-apply-button, [aria-label*="Easy Apply" i], button#main-easy-apply-btn, a.jobs-apply-button, .jobs-s-apply button, button[data-za-apply-btn], [data-view-name="job-apply-button"] button',
+          requiredSelector: 'button.jobs-apply-button, button[aria-label^="Easy Apply to " i], button#main-easy-apply-btn, a.jobs-apply-button, .jobs-s-apply button, button[data-za-apply-btn], [data-view-name="job-apply-button"] button',
           checkLoaders: false,
         });
 
         const singleApplyScript = `
-          (function() {
+          (async function() {
             try {
               const btn = document.querySelector('button.jobs-apply-button, [aria-label*="Easy Apply"], button#main-easy-apply-btn, a.jobs-apply-button, .jobs-s-apply button, button[data-za-apply-btn]');
               if (btn && !btn.disabled) {
                 const text = (btn.textContent || btn.getAttribute('aria-label') || '').trim();
                 if (/easy\\s*apply|in\\s*apply/i.test(text)) {
                   if (window.__zeroapplyCursor && typeof window.__zeroapplyCursor.clickElement === 'function') {
-                    window.__zeroapplyCursor.clickElement(btn, 'AI: Click "Easy Apply"');
+                    await window.__zeroapplyCursor.clickElement(btn, 'AI: Click "Easy Apply"');
+                  } else {
+                    btn.click();
                   }
-                  btn.click();
                   return { status: 'easy_apply' };
                 }
                 let capturedUrl = '';
@@ -676,7 +674,7 @@ export class AutoApplyEngine {
 
                 const link = btn.closest('a')?.href || (btn.tagName === 'A' ? btn.href : '') || btn.getAttribute('data-href') || '';
                 if (window.__zeroapplyCursor) {
-                  window.__zeroapplyCursor.clickElement('button.jobs-apply-button, a.jobs-apply-button', 'AI: Click "Apply" (External)');
+                  await window.__zeroapplyCursor.clickElement('button.jobs-apply-button, a.jobs-apply-button', 'AI: Click "Apply" (External)');
                 } else {
                   btn.click();
                 }
@@ -731,24 +729,17 @@ export class AutoApplyEngine {
 
         // Execute full orchestrated application with 3D Purple Visual Cursor & Local Qwen
         await ensureVisualCursor(view);
-        const appRes = await orchestrator.runApplication(view, persona, { maxSteps: 12, stepDelayMs: 400 });
+        const appRes = await orchestrator.runApplication(view, persona, {
+          maxSteps: 12,
+          stepDelayMs: 400,
+          isCancelled: () => !this.isRunning,
+        });
         this.notifyLog(`Application completed: outcome=${appRes.outcome}, fields=${appRes.fieldsFilled}`, 'success');
 
         let isEasyApplySubmitted = appRes.outcome === 'submitted';
 
         if (!isEasyApplySubmitted) {
-          const pageSubmissionDetected = await view.executeJavaScript<boolean>(`
-            (() => {
-              const text = (document.body ? document.body.innerText : '').toLowerCase();
-              const hasAppliedBadge = /applied\s*\d|applied\s*just\s*now|your application was sent|application submitted|thank you for applying/i.test(text);
-              const hasUpsell = /turn your resume into a profile|update your profile|save skills to your profile/i.test(text);
-              const hasNotNow = Array.from(document.querySelectorAll('button, [role="button"], a.artdeco-button, a[role="button"]')).some(b => {
-                const t = (b.textContent || b.getAttribute('aria-label') || '').trim().toLowerCase();
-                return /not\\s*now|no\\s*thanks|maybe\\s*later/i.test(t);
-              });
-              return hasAppliedBadge || (hasUpsell && hasNotNow) || hasNotNow;
-            })()
-          `).catch(() => false);
+          const pageSubmissionDetected = await view.executeJavaScript<boolean>(SUBMISSION_EVIDENCE_SCRIPT).catch(() => false);
 
           if (pageSubmissionDetected) {
             isEasyApplySubmitted = true;
@@ -776,7 +767,7 @@ export class AutoApplyEngine {
                 const notNowBtn = allButtons.find(b => {
                   const txt = (b.textContent || b.getAttribute('aria-label') || '').trim().toLowerCase();
                   if (/update.*profile|save.*profile|add.*skills.*profile|add.*to.*profile/i.test(txt)) return false;
-                  return /not\\s*now|no\\s*thanks|maybe\\s*later/i.test(txt);
+                  return /not\s*now|no\s*thanks|maybe\s*later/i.test(txt);
                 });
                 if (notNowBtn) {
                   if (window.__zeroapplyCursor && typeof window.__zeroapplyCursor.clickElement === 'function') {

@@ -9,11 +9,10 @@ import { scanFormFields } from '../domScanner/injectedScanner';
 import { classifyFields } from '../domScanner/fieldClassifier';
 import { resolveQuestion } from '../localLlm/questionResolver';
 import { fillField } from '../formFiller/formFiller';
-import { stepNavigator } from '../navigation/wizardStepNavigator';
+import { advanceExactlyOneStep } from '../navigation/manualStepNavigator';
 import { attachResumeFile } from '../fileUpload/fileUploadBridge';
 import { getStoredResume } from '../fileUpload/resumeFileAdapter';
 import { processTracker } from '../tracker/processTracker';
-import { auditFormFields } from '../formFiller/formAuditor';
 
 export interface AutoFillResult {
   success: boolean;
@@ -38,6 +37,7 @@ export class AgentEngine {
     persona: PersonaData,
     platformLabel = 'Portal'
   ): Promise<AutoFillResult> {
+    if (this.isRunning) return { success: false, message: 'Another manual action is already in progress.' };
     this.isRunning = true;
     this.stateMachine.transition('SCANNING', {
       thought: `Scanning ${platformLabel} page for application form fields with 3D Visual Cursor & Local Qwen...`,
@@ -257,106 +257,20 @@ export class AgentEngine {
     }
   }
 
-  public async advanceNextStep(view: WebviewTarget, persona?: PersonaData): Promise<boolean> {
-    this.stateMachine.transition('ADVANCING', { thought: 'Auditing questions & advancing wizard step with 3D Visual Cursor...' });
-
+  public async advanceNextStep(view: WebviewTarget, _persona?: PersonaData): Promise<boolean> {
+    if (this.isRunning) return false;
+    this.isRunning = true;
+    this.stateMachine.transition('ADVANCING', { thought: 'Advancing exactly one application step…' });
     try {
-      await ensureVisualCursor(view);
-
-      // Pre-flight check: Ensure all questions are answered before advancing
-      const audit = await auditFormFields(view);
-      if (!audit.ready && persona && (audit.missingRequired.length > 0 || (audit.unansweredQuestions && audit.unansweredQuestions.length > 0))) {
-        await this.autoFillCurrentPage(view, persona);
-      }
-
-      const finalAudit = await auditFormFields(view);
-      if (!finalAudit.ready) {
-        this.stateMachine.transition('IDLE', { thought: `Required answers need your input: ${finalAudit.missingRequired.join(', ') || finalAudit.errors.join(', ') || 'unanswered form questions'}` });
-        return false;
-      }
-
-      const advResult = await stepNavigator.advance(view);
-
-      if (advResult.success && advResult.stepChanged) {
-        const currentStep = this.stateMachine.getContext().step;
-        this.stateMachine.transition('SCANNING', {
-          step: currentStep + 1,
-          thought: `Advanced to step ${currentStep + 1} (${advResult.action}).`,
-        });
-        return true;
-      }
-
-      if (advResult.success && !advResult.hasErrors) {
-        return true;
-      }
-
-      // Fallback
-      const nextScript = `
-        (function() {
-          const buttons = Array.from(document.querySelectorAll('button, input[type="submit"], [role="button"], a.artdeco-button'));
-
-          // Check if top choice is active, prioritize skip
-          const bodyText = (document.body?.innerText || '').toLowerCase();
-          if (/top\\s*choice|mark.*top\\s*choice|premium/.test(bodyText)) {
-            const skip = buttons.find(b => {
-              const text = (b.textContent || b.getAttribute('aria-label') || '').trim().toLowerCase();
-              return /skip|not\\s*now|no\\s*thanks|apply\\s*without|continue\\s*without/i.test(text) && !b.disabled;
-            });
-            if (skip) {
-              if (window.__zeroapplyCursor) {
-                window.__zeroapplyCursor.clickElement('#' + (skip.id || 'skip-btn'), 'Skip Top Choice');
-              }
-              skip.click();
-              return true;
-            }
-          }
-
-          const nextBtn = buttons.find(b => {
-            const text = (b.textContent || b.value || b.getAttribute('aria-label') || '').trim().toLowerCase();
-            if (/mark.*(?:as\\s*a?\\s*)?top\\s*choice|try\\s*premium|get\\s*premium|upgrade|subscribe/i.test(text)) {
-              return false;
-            }
-            return (
-              text === 'next' ||
-              text === 'continue' ||
-              text === 'review' ||
-              text === 'submit application' ||
-              text.includes('next') ||
-              text.includes('review')
-            ) && !b.disabled;
-          });
-
-          if (nextBtn) {
-            if (window.__zeroapplyCursor) {
-              window.__zeroapplyCursor.clickElement('#' + (nextBtn.id || 'next-btn'), 'Advance Step');
-            }
-            nextBtn.click();
-            return true;
-          }
-          return false;
-        })()
-      `;
-
-      let advanced = false;
-      if (view && typeof view.executeJavaScript === 'function') {
-        advanced = await view.executeJavaScript(nextScript, true);
-      }
-
-      if (advanced) {
-        const currentStep = this.stateMachine.getContext().step;
-        this.stateMachine.transition('SCANNING', {
-          step: currentStep + 1,
-          thought: `Advanced to step ${currentStep + 1}.`,
-        });
-        return true;
-      }
-
-      this.stateMachine.transition('IDLE', { thought: 'No advance button found or already on final step.' });
-      return false;
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
-      this.stateMachine.transition('ERROR', { lastError: msg });
-      return false;
+      const result = await advanceExactlyOneStep(view);
+      const currentStep = this.stateMachine.getContext().step;
+      this.stateMachine.transition('IDLE', {
+        step: result.advanced ? currentStep + 1 : currentStep,
+        thought: result.message,
+      });
+      return result.advanced;
+    } finally {
+      this.isRunning = false;
     }
   }
 
