@@ -54,6 +54,7 @@ export interface ResolvedAnswer {
   source: 'memory' | 'persona' | 'llm' | 'fallback';
   resumeContext?: string;
   isKnockout?: boolean;
+  retryable?: boolean;
 }
 
 function resolveMatch(val: string, options?: string[]): string {
@@ -796,11 +797,20 @@ async function resolveQuestionInternal(
           };
         }
       } else {
-        console.warn(`[QuestionResolver] Local LLM answer failed verification for "${label}": ${verified.error || 'no grounded answer'}. Falling back to resume heuristics.`);
+        return {
+          answer: '', confidence: 0, source: 'llm',
+          resumeContext: verified.error || 'No grounded answer was returned.',
+          retryable: verified.error !== 'Applicant information is missing.',
+        };
       }
+    } else {
+      return { answer: '', confidence: 0, source: 'llm', retryable: true, resumeContext: 'Local AI is unavailable.' };
     }
-  } catch (err) {
-    console.warn('[QuestionResolver] Local LLM query failed, falling back to resume heuristics:', err);
+  } catch (err: unknown) {
+    return {
+      answer: '', confidence: 0, source: 'llm', retryable: true,
+      resumeContext: err instanceof Error ? err.message : 'Local AI request failed.',
+    };
   }
 
   // ----------------------------------------------------
