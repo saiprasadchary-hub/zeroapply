@@ -144,18 +144,35 @@ export const ApplicationDashboard: React.FC<ApplicationDashboardProps> = () => {
   };
 
   // Metrics
-  const totalApplications = logs.length;
-  const successfulApplications = logs.filter((l) => l.status === 'SUCCESS').length;
-  const partialApplications = logs.filter((l) => l.status === 'PARTIAL').length;
-  const failedApplications = logs.filter((l) => l.status === 'FAILED').length;
-  const successRate = totalApplications > 0 ? Math.round((successfulApplications / totalApplications) * 100) : 0;
-  const totalFieldsFilled = logs.reduce((acc, curr) => acc + (curr.fieldsFilled || 0), 0);
+  const { totalApplications, successfulApplications, partialApplications, failedApplications, successRate, totalFieldsFilled } = useMemo(() => {
+    let success = 0;
+    let partial = 0;
+    let failed = 0;
+    let fields = 0;
+    for (const l of logs) {
+      if (l.status === 'SUCCESS') success++;
+      else if (l.status === 'PARTIAL') partial++;
+      else if (l.status === 'FAILED') failed++;
+      fields += (l.fieldsFilled || 0);
+    }
+    const total = logs.length;
+    const rate = total > 0 ? Math.round((success / total) * 100) : 0;
+    return {
+      totalApplications: total,
+      successfulApplications: success,
+      partialApplications: partial,
+      failedApplications: failed,
+      successRate: rate,
+      totalFieldsFilled: fields,
+    };
+  }, [logs]);
 
   // Filter & Sort
   const filteredAndSortedLogs = useMemo(() => {
+    const q = searchQuery.toLowerCase().trim();
     const filtered = logs.filter((log) => {
-      const q = searchQuery.toLowerCase();
       const matchesSearch =
+        !q ||
         (log.jobTitle || '').toLowerCase().includes(q) ||
         (log.companyName || '').toLowerCase().includes(q) ||
         (log.portal || '').toLowerCase().includes(q);
@@ -164,12 +181,12 @@ export const ApplicationDashboard: React.FC<ApplicationDashboardProps> = () => {
     });
 
     return filtered.sort((a, b) => {
-      let aVal: any;
-      let bVal: any;
+      let aVal: string | number = '';
+      let bVal: string | number = '';
 
       if (sortColumn === 'timestamp') {
-        aVal = new Date(a.timestamp).getTime();
-        bVal = new Date(b.timestamp).getTime();
+        aVal = a.timestamp || '';
+        bVal = b.timestamp || '';
       } else if (sortColumn === 'fieldsFilled') {
         aVal = a.fieldsFilled || 0;
         bVal = b.fieldsFilled || 0;

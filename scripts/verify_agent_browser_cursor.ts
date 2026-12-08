@@ -1,8 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { chromium } from 'playwright-core';
-import { AutoApplyEngine } from '../src/agent/autoApply/autoApplyEngine';
-import { ensureVisualCursor, cursorGlideTo, cursorMoveAndClick } from '../src/agent/stealth/agentCursor';
+import { ensureVisualCursor } from '../src/agent/stealth/agentCursor';
 import { questionMemory } from '../src/agent/memory/questionMemoryBank';
 import type { PersonaData } from '../src/types';
 
@@ -73,7 +72,7 @@ async function run() {
   // Webview adapter exactly simulating Electron <webview> API
   const webview = {
     executeJavaScript: async <T>(code: string): Promise<T> => {
-      return page.evaluate((c) => eval(c), code);
+      return page.evaluate((c) => new Function(`return (${c})`)(), code);
     },
   };
 

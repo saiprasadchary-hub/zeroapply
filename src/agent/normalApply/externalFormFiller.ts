@@ -14,6 +14,7 @@ import { attachResumeFile } from '../fileUpload/fileUploadBridge';
 import { stepNavigator } from '../navigation/wizardStepNavigator';
 import { liveTelemetry } from '../telemetry/liveTelemetry';
 import { processTracker } from '../tracker/processTracker';
+import { ApplicationLogger } from '../tracker/applicationLogger';
 import { ensureVisualCursor } from '../stealth/agentCursor';
 import { SubmissionVerifier } from './submissionVerifier';
 import type { NormalApplyConfig } from './normalApplyTypes';
@@ -50,9 +51,11 @@ export class ExternalFormFiller {
     const previous = checkpointFor(persona, checkpoint.jobUrl);
     if (previous && ['submitting', 'uncertain', 'confirmed'].includes(previous.phase)) {
       const confirmation = await this.verifier.verifySubmission(view);
-      if (!confirmation.isConfirmed) return { totalFieldsFilled: 0, stepsCount: 0, submitted: false, isConfirmed: false, error: 'A previous submission needs confirmation. No repeat Submit click was sent.' };
-      await saveCheckpoint({ ...previous, phase: 'confirmed', pending: [] });
-      return { totalFieldsFilled: previous.answers.length, stepsCount: previous.step, submitted: true, isConfirmed: true, answers: previous.answers };
+      if (previous.phase === 'confirmed' || confirmation.isConfirmed || ApplicationLogger.hasSubmitted({ jobUrl: checkpoint.jobUrl, jobTitle, companyName: config.companyName })) {
+        await saveCheckpoint({ ...previous, phase: 'confirmed', pending: [] });
+        return { totalFieldsFilled: previous.answers.length, stepsCount: previous.step, submitted: true, isConfirmed: true, answers: previous.answers };
+      }
+      return { totalFieldsFilled: 0, stepsCount: 0, submitted: false, isConfirmed: false, error: 'A previous submission needs confirmation. No repeat Submit click was sent.' };
     }
     await saveCheckpoint(checkpoint);
     let totalFieldsFilled = 0;

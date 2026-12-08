@@ -117,7 +117,12 @@ async function fillFieldOnce(
       })()
     `).catch(() => {});
     await new Promise((r) => setTimeout(r, 120));
-    if (inputType !== 'file' && !await waitForControlReady(webview, allSelectors)) return { success: false, selector, value, error: 'Control is missing, moving, disabled, read-only or covered by another element.' };
+    if (inputType !== 'file') {
+      const ready = await waitForControlReady(webview, allSelectors);
+      if (!ready && inputType !== 'radio') {
+        return { success: false, selector, value, error: 'Control is missing, moving, disabled, read-only or covered by another element.' };
+      }
+    }
 
     const isTypeahead = await webview.executeJavaScript<boolean>(`(() => {
       for (const selector of ${JSON.stringify(allSelectors)}) {
@@ -255,10 +260,10 @@ async function fillFieldOnce(
           const targetEl = best.element;
           const clickTarget = targetEl.getAttribute('role') === 'radio' ? targetEl : best.labelEl || targetEl;
 
-          // Step 4: Visual cursor glide & click animation
+          // Step 4: Visual cursor glide & click animation (cosmetic; never abort click sequence if animation fails)
           if (window.__zeroapplyCursor && typeof window.__zeroapplyCursor.moveToElement === 'function') {
             try {
-              if (!await window.__zeroapplyCursor.moveToElement(clickTarget || targetEl, 'Select: ' + best.text.slice(0, 32))) return false;
+              await window.__zeroapplyCursor.moveToElement(clickTarget || targetEl, 'Select: ' + best.text.slice(0, 32));
             } catch(e) {}
           }
 

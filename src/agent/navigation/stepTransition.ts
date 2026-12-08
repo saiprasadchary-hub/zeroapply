@@ -9,7 +9,7 @@ export const STEP_TRANSITION_SCRIPT = String.raw`async function(selector, label,
   const modalSelector = 'dialog[open], [role="dialog"], .artdeco-modal, .jobs-easy-apply-modal';
   const findRoot = () => query(modalSelector).filter(visible).at(-1) || query('form').find(visible);
   const shape = root => JSON.stringify(Array.from(root.querySelectorAll('h1,h2,h3,legend,label,input,select,textarea,[role="radiogroup"],[role="progressbar"],[aria-current="step"],button,p'))
-    .filter(el => !el.closest('#zeroapply-visual-cursor, [id^="za-hud"], [role="alert"]'))
+    .filter(el => visible(el) && !el.closest('#zeroapply-visual-cursor, [id^="za-hud"], [role="alert"]'))
     .filter(el => el.tagName !== 'P' || /\d+\s*\/\s*\d+\s*pages/i.test(el.textContent || ''))
     .map(el => [el.tagName, el.getAttribute('type'), el.getAttribute('name'),
       el.matches('input,select,textarea') ? '' : el.textContent?.trim(), el.getAttribute('aria-valuenow')]));

@@ -337,6 +337,12 @@ export const INJECTED_SCANNER_SCRIPT = `
       };
     }
 
+    // Helper: Determine if a title is a generic section/grouping header (e.g. "Additional Questions")
+    function isGenericSectionTitle(t) {
+      if (!t) return false;
+      return /^(?:additional|screening|application|applicant|job|general|optional|custom|compliance|legal|voluntary|miscellaneous|other)?\s*(?:questions?|info(?:rmation)?|details?)\s*[:*]?$/i.test(t.trim());
+    }
+
     // Helper: Extract contextual legend / heading
     function getContextHint(el) {
       if (!el) return '';
@@ -429,27 +435,43 @@ export const INJECTED_SCANNER_SCRIPT = `
 
       // Tier 3: Parent label wrapper
       const parentLabel = typeof el.closest === 'function' ? el.closest('label') : null;
-      if (parentLabel && parentLabel.textContent?.trim()) return parentLabel.textContent.trim();
-
-      // Tier 4: Enclosing container with componentkey or form group
-      const compContainer = typeof el.closest === 'function' ? el.closest('[componentkey], .fb-form-element, [data-test-form-element], fieldset, [class*="group"], [class*="section"], .form-item') : null;
-      if (compContainer && typeof compContainer.querySelector === 'function') {
-        const titleEl = compContainer.querySelector('.fb-form-element-label, [data-test-form-element-label], .question-title, legend, label, [class*="title"], [class*="label"]');
-        if (titleEl && titleEl !== el && titleEl.textContent?.trim()) return titleEl.textContent.trim();
+      if (parentLabel && parentLabel.textContent?.trim() && !isGenericSectionTitle(parentLabel.textContent.trim())) {
+        return parentLabel.textContent.trim();
       }
 
-      // Tier 5: Explicit label[for="..."]
+      // Tier 4: Explicit label[for="..."]
       const id = el.id || getAttr(el, 'id');
       if (id && typeof document.querySelector === 'function') {
         try {
           const lbl = document.querySelector('label[for="' + id.replace(/"/g, '\\\\\\"').replace(/'/g, "\\\\\\'") + '"]');
-          if (lbl && lbl.textContent?.trim()) return lbl.textContent.trim();
+          if (lbl && lbl.textContent?.trim() && !isGenericSectionTitle(lbl.textContent.trim())) {
+            return lbl.textContent.trim();
+          }
         } catch (e) {}
+      }
+
+      // Tier 5: Enclosing container with componentkey or form group
+      const innerContainer = typeof el.closest === 'function' ? el.closest('.fb-form-element, [data-test-form-element], .jobs-easy-apply-form-section__grouping, .form-group') : null;
+      if (innerContainer && typeof innerContainer.querySelector === 'function') {
+        const titleEl = innerContainer.querySelector('.fb-form-element-label, [data-test-form-element-label], .question-title, span[class*="title"], p[class*="title"], [class*="label"], [class*="question"]');
+        if (titleEl && titleEl !== el && titleEl.textContent?.trim()) {
+          const t = titleEl.textContent.trim();
+          if (!isGenericSectionTitle(t)) return t;
+        }
+      }
+
+      const compContainer = typeof el.closest === 'function' ? el.closest('[componentkey], fieldset, [class*="group"], [class*="section"], .form-item') : null;
+      if (compContainer && typeof compContainer.querySelector === 'function') {
+        const titleEl = compContainer.querySelector('.fb-form-element-label, [data-test-form-element-label], .question-title, span[class*="title"], [class*="label"], legend, label');
+        if (titleEl && titleEl !== el && titleEl.textContent?.trim()) {
+          const t = titleEl.textContent.trim();
+          if (!isGenericSectionTitle(t)) return t;
+        }
       }
 
       // Tier 6: Context hint / Legend
       const contextHint = getContextHint(el);
-      if (contextHint) return contextHint;
+      if (contextHint && !isGenericSectionTitle(contextHint)) return contextHint;
 
       // Tier 7: Proximity scanning: Look for question text ending in '?' or ':' in upward ancestors
       let ancestor = el.parentElement;
@@ -672,16 +694,27 @@ export const INJECTED_SCANNER_SCRIPT = `
         return (labelText || r.value || '').replace(/^[\\s\\r\\n]+|[\\s\\r\\n]+$/g, '');
       }).filter(Boolean);
 
-      const fieldset = typeof radio.closest === 'function' ? radio.closest('fieldset, .fb-form-element, [data-test-form-element]') : null;
+      const innerContainer = typeof radio.closest === 'function' ? radio.closest('.fb-form-element, [data-test-form-element], .jobs-easy-apply-form-section__grouping, .form-group') : null;
+      const fieldset = typeof radio.closest === 'function' ? radio.closest('fieldset') : null;
       const contextHint = getContextHint(radio);
-      let questionTitle = contextHint;
-      if (!questionTitle) {
-        if (fieldset) {
-          const titleEl = fieldset.querySelector('legend, .fb-form-element-label, [data-test-form-element-label], .question-title, span[class*="title"], span[class*="header"]');
-          if (titleEl && titleEl.textContent?.trim()) {
-            questionTitle = titleEl.textContent.trim();
-          }
+
+      let questionTitle = '';
+      if (innerContainer) {
+        const titleEl = innerContainer.querySelector('.fb-form-element-label, [data-test-form-element-label], .question-title, span[class*="title"], p[class*="title"], [class*="label"], [class*="question"]');
+        if (titleEl && titleEl.textContent?.trim()) {
+          const t = titleEl.textContent.trim();
+          if (!isGenericSectionTitle(t)) questionTitle = t;
         }
+      }
+      if (!questionTitle && fieldset) {
+        const titleEl = fieldset.querySelector('.fb-form-element-label, [data-test-form-element-label], .question-title, span[class*="title"], span[class*="header"], legend');
+        if (titleEl && titleEl.textContent?.trim()) {
+          const t = titleEl.textContent.trim();
+          if (!isGenericSectionTitle(t)) questionTitle = t;
+        }
+      }
+      if (!questionTitle && contextHint && !isGenericSectionTitle(contextHint)) {
+        questionTitle = contextHint;
       }
       const label = questionTitle || getLabel(radio);
       const checkedRadio = groupRadios.find(r => r.checked);

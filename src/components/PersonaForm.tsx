@@ -1375,6 +1375,44 @@ export const PersonaForm: React.FC<PersonaFormProps> = ({
               )}
             </div>
 
+            {/* Submission Check Notice / Prompt Selector */}
+            <div className="flex items-center justify-between pt-2 border-t border-zinc-100">
+              <div className="pr-4">
+                <div className="flex items-center gap-1.5">
+                  <label className="text-[11px] font-bold text-zinc-700 uppercase tracking-wide">
+                    Submission Check Notices
+                  </label>
+                  <span className={`text-[9px] font-bold px-1.5 py-0.2 rounded border uppercase font-mono ${
+                    persona.showSubmissionCheckPrompt
+                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                      : 'bg-zinc-100 text-zinc-500 border-zinc-200'
+                  }`}>
+                    {persona.showSubmissionCheckPrompt ? 'ON' : 'OFF'}
+                  </span>
+                </div>
+                <p className="text-[10px] text-zinc-400 font-medium mt-0.5">
+                  Show or hide &quot;Checking a previous submission&quot; prompt. When OFF, confirmation is checked automatically without asking.
+                </p>
+              </div>
+              <button
+                type="button"
+                id="toggle-persona-submission-check"
+                aria-pressed={Boolean(persona.showSubmissionCheckPrompt)}
+                onClick={() => {
+                  const nextVal = !persona.showSubmissionCheckPrompt;
+                  handleInputChange('showSubmissionCheckPrompt', nextVal);
+                  onSaveToast(`Submission check notices: ${nextVal ? 'ON (Show)' : 'OFF (Hide)'}`);
+                }}
+                className={`px-2.5 py-0.5 rounded-full text-[10.5px] font-mono font-bold transition-all cursor-pointer border ${
+                  persona.showSubmissionCheckPrompt
+                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                    : 'bg-zinc-100 text-zinc-500 border-zinc-200'
+                }`}
+              >
+                {persona.showSubmissionCheckPrompt ? 'ON' : 'OFF'}
+              </button>
+            </div>
+
             {/* Start AutoApply Action Button */}
             <BrowserSelector
               value={normalizeBrowserMode(persona.browserMode)}

@@ -96,12 +96,13 @@ export function matchBestOption(rawAnswer: string, options: string[]): OptionMat
   if (optionPolarity(clean) !== null) return null;
 
   // 3. Numeric Range Matching (e.g. rawAnswer = "4", options = ["1-3 years", "3-5 years", "5+ years"])
+  const isImmediate = /^(?:immediate(?:ly)?|available now|asap)$/i.test(clean);
   const numMatch = clean.match(/\d+(?:\.\d+)?/);
-  if (numMatch) {
-    const targetNum = parseFloat(numMatch[0]);
+  if (numMatch || isImmediate) {
+    const targetNum = isImmediate ? 0 : parseFloat(numMatch![0]);
     for (const opt of options) {
       // Check range like "3-5" or "3 to 5"
-      const rangeMatch = opt.match(/(\d+)\s*(?:-|to)\s*(\d+)/i);
+      const rangeMatch = opt.match(/(\d+)\s*(?:-|–|to)\s*(\d+)/i);
       if (rangeMatch) {
         const low = parseFloat(rangeMatch[1]);
         const high = parseFloat(rangeMatch[2]);
@@ -117,11 +118,11 @@ export function matchBestOption(rawAnswer: string, options: string[]): OptionMat
           return wrapResult(opt, 0.96);
         }
       }
-      // Check range like "less than 1" or "< 1"
-      const lessMatch = opt.match(/(?:less than|<)\s*(\d+)/i);
+      // Check range like "less than 1" or "< 1" or "within 7"
+      const lessMatch = opt.match(/(?:less than|<|within|under|up to)\s*(\d+)/i);
       if (lessMatch) {
         const threshold = parseFloat(lessMatch[1]);
-        if (targetNum < threshold) {
+        if (targetNum <= threshold) {
           return wrapResult(opt, 0.96);
         }
       }

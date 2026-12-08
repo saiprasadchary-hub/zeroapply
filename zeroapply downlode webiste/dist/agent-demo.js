@@ -1,7 +1,7 @@
 (()=>{
 const root=document.querySelector('#agent');if(!root||!window.gsap)return;
 const workspace=root.querySelector('.agent-workspace'),pointer=root.querySelector('.agent-pointer'),control=root.querySelector('#agent-motion');
-const fields=['name','email','location'].map(id=>root.querySelector(`#agent-${id}`)),values=['Vijay','vijayzeroapply@gmail.com','Hyderabad, India'];
+const fields=['name','email','location'].map(id=>root.querySelector(`#agent-${id}`)),values=['Vijay','vijay@cosmicapply.example','Hyderabad, India'];
 const rows=[...root.querySelectorAll('.agent-job')],jobs=[['Frontend Developer','Northstar Studio · Remote'],['Product Design Intern','Studio Forma · Hybrid'],['Software Engineer','Orbit Labs · Hybrid']];
 const preference=matchMedia('(prefers-reduced-motion: reduce)');let timeline,visible=false,userPaused=false,lastWidth=0;
 const node=s=>root.querySelector(s),text=(el,v)=>{if(el.textContent!==v)el.textContent=v;},clamp=v=>Math.max(0,Math.min(1,v));

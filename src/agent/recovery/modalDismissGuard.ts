@@ -15,13 +15,29 @@ export interface ModalDismissResult {
  */
 export const DISMISS_INTERRUPTING_MODALS_SCRIPT = `
 (function() {
+  function isElementVisible(el) {
+    if (!el || el.disabled) return false;
+    let cur = el;
+    while (cur && cur.nodeType === 1) {
+      if (cur.hidden || cur.getAttribute('aria-hidden') === 'true') return false;
+      try {
+        const s = typeof getComputedStyle === 'function' ? getComputedStyle(cur) : cur.style;
+        if (s && (s.display === 'none' || s.visibility === 'hidden' || s.opacity === '0')) return false;
+      } catch (e) {}
+      cur = cur.parentElement || (cur.getRootNode && cur.getRootNode().host) || null;
+    }
+    return true;
+  }
+
   // Guard: NEVER dismiss or close an in-progress Easy Apply application form!
   const activeEasyApply = document.querySelector('.jobs-easy-apply-modal, #easy-apply-modal-overlay.active, .jobs-easy-apply-content');
-  if (activeEasyApply) {
+  if (activeEasyApply && isElementVisible(activeEasyApply)) {
+    const visibleText = (activeEasyApply.innerText || activeEasyApply.textContent || '') + ' ' + (document.body ? document.body.innerText : '');
     const isSubmitted = /your application was sent|application submitted|thank you for applying|application received|received your application|turn your resume into a profile|update your profile|save skills to your profile|add skills to your profile/i.test(
-      (activeEasyApply.textContent || '') + ' ' + (document.body ? document.body.innerText : '')
+      visibleText
     );
     const hasNotNow = Array.from(activeEasyApply.querySelectorAll('button, [role="button"], a.artdeco-button, a[role="button"]')).some(b => {
+      if (!isElementVisible(b)) return false;
       const t = (b.textContent || b.getAttribute('aria-label') || '').trim().toLowerCase();
       return /not\\s*now|no\\s*thanks|maybe\\s*later/i.test(t);
     });
@@ -34,6 +50,7 @@ export const DISMISS_INTERRUPTING_MODALS_SCRIPT = `
   // 1.4. Job Search Safety Reminder Dialog ("Continue applying")
   const allPageButtons = Array.from(document.querySelectorAll('button, [role="button"], a.artdeco-button, a[role="button"]'));
   const continueApplyingBtn = allPageButtons.find(b => {
+    if (!isElementVisible(b)) return false;
     const t = (b.textContent || b.getAttribute('aria-label') || '').trim().toLowerCase();
     return /continue\\s*applying/i.test(t);
   });
@@ -47,9 +64,9 @@ export const DISMISS_INTERRUPTING_MODALS_SCRIPT = `
   }
 
   // 1.5. Post-Submission Confirmation / Upsell Dialog (e.g. "Update your profile" or "Your application was sent to...")
-  const successUpsellModal = document.querySelector('.artdeco-modal, [role="dialog"], #easy-apply-modal-overlay');
+  const successUpsellModal = Array.from(document.querySelectorAll('.artdeco-modal, [role="dialog"], #easy-apply-modal-overlay')).find(isElementVisible);
   if (successUpsellModal) {
-    const text = (successUpsellModal.textContent || '').toLowerCase();
+    const text = (successUpsellModal.innerText || successUpsellModal.textContent || '').toLowerCase();
     const isPostSubmitDialog = text.includes('application was sent') ||
       text.includes('turn your resume into a profile') ||
       text.includes('application submitted') ||
@@ -60,6 +77,7 @@ export const DISMISS_INTERRUPTING_MODALS_SCRIPT = `
     // Priority 1: "Not now" button on the post-submission upsell dialog (Never update profile)
     const allButtons = Array.from(successUpsellModal.querySelectorAll('button, [role="button"], a.artdeco-button, a[role="button"]'));
     const notNowBtn = allButtons.find(b => {
+      if (!isElementVisible(b)) return false;
       const t = (b.textContent || b.getAttribute('aria-label') || '').trim().toLowerCase();
       if (/update.*profile|save.*profile|add.*skills.*profile|add.*to.*profile/i.test(t)) return false;
       return /not\\s*now|no\\s*thanks|maybe\\s*later/i.test(t);
@@ -198,9 +216,24 @@ export async function ensureAllModalsClosed(webview: WebviewTarget): Promise<voi
   try {
     await webview.executeJavaScript(`
       (() => {
+        function isElementVisible(el) {
+          if (!el || el.disabled) return false;
+          let cur = el;
+          while (cur && cur.nodeType === 1) {
+            if (cur.hidden || cur.getAttribute('aria-hidden') === 'true') return false;
+            try {
+              const s = typeof getComputedStyle === 'function' ? getComputedStyle(cur) : cur.style;
+              if (s && (s.display === 'none' || s.visibility === 'hidden' || s.opacity === '0')) return false;
+            } catch (e) {}
+            cur = cur.parentElement || (cur.getRootNode && cur.getRootNode().host) || null;
+          }
+          return true;
+        }
+
         const allBtns = Array.from(document.querySelectorAll('button, [role="button"], a.artdeco-button, a[role="button"]'));
         // Step 0: If Job search safety reminder ("Continue applying") button is present, click it
         const continueBtn = allBtns.find(b => {
+          if (!isElementVisible(b)) return false;
           const t = (b.textContent || b.getAttribute('aria-label') || '').trim().toLowerCase();
           return /continue\\s*applying/i.test(t);
         });
@@ -211,6 +244,7 @@ export async function ensureAllModalsClosed(webview: WebviewTarget): Promise<voi
 
         // Step 1: If "Not now" / "No thanks" button is present, click it first to skip profile upsells cleanly
         const notNowBtn = allBtns.find(b => {
+          if (!isElementVisible(b)) return false;
           const t = (b.textContent || b.getAttribute('aria-label') || '').trim().toLowerCase();
           if (/update.*profile|save.*profile|add.*skills.*profile|add.*to.*profile/i.test(t)) return false;
           return /not\\s*now|no\\s*thanks|maybe\\s*later/i.test(t);
@@ -221,20 +255,20 @@ export async function ensureAllModalsClosed(webview: WebviewTarget): Promise<voi
         }
 
         // Step 2: Click close / dismiss / 'X' ("wrong") button on active modal if open
-        const closeBtn = document.querySelector(
+        const closeBtn = Array.from(document.querySelectorAll(
           '#easy-apply-modal-overlay.active button.artdeco-modal__dismiss, ' +
           '.jobs-easy-apply-modal button.artdeco-modal__dismiss, ' +
           'button.artdeco-modal__dismiss, ' +
           '[data-test-modal-close-btn], button[aria-label*="Dismiss" i], button[aria-label*="Close" i], ' +
           'button:has(li-icon[type="cancel-icon"]), button:has(svg[data-test-icon*="close"]), #modal-close-btn'
-        );
+        )).find(isElementVisible);
         if (closeBtn) {
           closeBtn.click();
           return;
         }
 
         // Step 3: Success "Done" button (not update profile)
-        const doneBtn = document.querySelector('#btn-success-done, [data-test-modal-close-btn], .success-view button');
+        const doneBtn = Array.from(document.querySelectorAll('#btn-success-done, [data-test-modal-close-btn], .success-view button')).find(isElementVisible);
         if (doneBtn) {
           const t = (doneBtn.textContent || '').trim().toLowerCase();
           if (!/update.*profile|save.*profile/i.test(t)) {

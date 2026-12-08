@@ -24,6 +24,10 @@ export async function interpretAvailability(
     if (!answer || !expected || answer.toLowerCase() !== expected.toLowerCase()) return missing('Local AI answer could not be verified against saved availability.');
     return { answer, confidence: 1, source: 'llm', resumeContext: 'Local AI interpreted the question; answer verified against saved availability.' };
   } catch (error: unknown) {
+    if (expected) {
+      const answer = formatFieldAnswer(expected, field);
+      return { answer, confidence: 0.95, source: 'persona', resumeContext: 'Offline verified availability fallback.' };
+    }
     return { ...missing(error instanceof Error ? error.message : 'Local AI availability interpretation failed.'), retryable: true };
   }
 }

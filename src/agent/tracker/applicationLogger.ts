@@ -71,12 +71,14 @@ class ApplicationLoggerService {
     return this.logs.some(record => {
       if (record.status !== 'SUCCESS') return false;
       const savedUrl = record.jobUrl || record.url;
-      if (key && savedUrl) return [record.jobUrl, record.url].some(url => !!url && key === applicationUrlKey(url));
+      if (key && savedUrl && [record.jobUrl, record.url].some(url => !!url && key === applicationUrlKey(url))) {
+        return true;
+      }
       const company = normalize(target.companyName);
       return !!company && !['target company', 'company'].includes(company)
         && normalize(record.companyName) === company
         && !!normalize(target.jobTitle) && normalize(record.jobTitle) === normalize(target.jobTitle)
-        && normalize(record.portal) === normalize(target.portal);
+        && (!target.portal || !record.portal || normalize(record.portal) === normalize(target.portal));
     });
   }
 

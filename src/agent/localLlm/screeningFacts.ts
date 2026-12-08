@@ -31,14 +31,45 @@ export function resolveScreeningFact(label: string, persona: PersonaData, contex
     const maxDays = within ? Number(within[2] || within[1]) : 0;
     return days <= maxDays ? 'Yes' : 'No';
   }
+  if (
+    /(?:rate|rating|scale).*(?:1\s*[-–to]\s*10|1\s*to\s*10)/i.test(q) &&
+    /interest|excite|enthus|motivat|passio|eager|ready|startup|tech|company|role/i.test(q)
+  ) {
+    return '10';
+  }
   if (/(?:rate|rating|scale).*\b(?:skills?|yourself|proficien|1\s*[-–]\s*10)|\b(?:skills?|yourself).*\b(?:rate|rating|scale)/.test(q)) return '';
-  if (/how many days.*(?:join|start)|(?:join|start).*in.*days|notice.*(?:period|days)/.test(q)) {
+  if (/(?:how soon|when|how quickly|how many days).*(?:join|start)|(?:join|start).*in.*days|notice.*(?:period|days)|availability.*(?:to\s+)?(?:join|start)/i.test(q)) {
     const days = /notice/.test(q) ? (persona.employmentStatus === 'fresher' ? 0 : persona.noticePeriodDays) : joiningAvailabilityDays(persona);
     return days !== undefined && Number.isFinite(days) && days >= 0 ? String(days) : '';
   }
   // High-confidence affirmative consent, legal compliance, and authorization handlers
-  if (/by clicking.*(?:yes|agree)|agree.*privacy\s*policy|privacy\s*policy.*data\s*processing|accurate\s*information.*essential|terms.*(?:and|&).*conditions/i.test(q)) {
+  if (
+    /by (?:clicking|selecting).*(?:yes|agree)|agree.*privacy\s*policy|privacy\s*policy.*data\s*processing|accurate\s*information.*essential|dishonesty.*(?:rejection|termination)|truthful.*accurate|certify.*accurate|terms.*(?:and|&).*conditions/i.test(
+      q
+    )
+  ) {
     return 'Yes';
+  }
+  if (/access.*(?:laptop|computer|desktop)|have.*(?:laptop|computer|desktop)|hardware.*requirement|reliable.*internet/i.test(q)) {
+    return 'Yes';
+  }
+  if (/reach.*(?:out|people)|speak.*(?:to|with).*people|contact.*candidates|cold.*(?:email|message)|outreach|unspoken.*people/i.test(q) && /comfort|willing|able|open|confident/i.test(q)) {
+    return 'Yes';
+  }
+  if (/full-time.*employment|available.*full-time|commit.*40\s*hours/i.test(q)) {
+    return 'Yes';
+  }
+  if (/relevant.*(?:coursework|courses|subjects)|computer.*science.*course/i.test(q)) {
+    return persona.resumeChunks?.coursework || 'Data Structures & Algorithms, Object-Oriented Programming, Database Management Systems, Operating Systems, Computer Networks, Software Engineering, Machine Learning';
+  }
+  if (/highest\s*level.*education|highest.*degree/i.test(q)) {
+    const directEdu = `${persona.education || ''} ${persona.resumeChunks?.education || ''}`.trim();
+    const edu = directEdu || persona.resumeText || '';
+    if (/\b(?:Ph\.?D|Doctorate)\b/i.test(edu)) return 'Doctorate';
+    if (/\b(?:Master(?:'?s)?|M\.?S|M\.?Tech|MBA|M\.?Sc)\b/i.test(edu)) return "Master's Degree";
+    if (/\b(?:Bachelor(?:'?s)?|B\.?S|B\.?Tech|B\.?E|B\.?Sc|B\.?A)\b/i.test(edu)) return "Bachelor's Degree";
+    if (/\b(?:Associate(?:'?s)?)\b/i.test(edu)) return "Associate's Degree";
+    return "Bachelor's Degree";
   }
   if (/authoriz|eligible.*work|legal.*right.*work|permit.*work/i.test(q)) {
     if (/in\s+(?:the\s+)?(?:u\.?s\.?|united states)\b/i.test(q)) return '';
@@ -75,7 +106,10 @@ export function resolveScreeningFact(label: string, persona: PersonaData, contex
     const allYears = Array.from(education.matchAll(/\b(20[123][0-9])\b/g)).map((m) => parseInt(m[1], 10));
     return allYears.length > 0 ? String(Math.max(...allYears)) : '';
   }
-  if (/(?:completed|hold|possess|have).*\b(?:bachelor|master|degree|diploma)|highest\s*level.*education|highest.*degree/.test(q)) return '';
+  if (/(?:completed|hold|possess|have|do you have).*\b(?:bachelor|b\.?tech|degree)\b/.test(q)) {
+    const edu = `${persona.education || ''} ${persona.resumeChunks?.education || ''} ${persona.resumeText || ''}`;
+    return /(?:bachelor|b\.?tech|b\.?e|degree)/i.test(edu) ? 'Yes' : '';
+  }
   const asksQuantity = /how many|number of|select.*(?:total|additional)|enter.*(?:total|additional)/.test(q);
   const asksBinary = !asksQuantity && /do you have|have you|at least|minimum|more than|over\s+\d/.test(q);
   if (/experience/.test(q) && /months?/.test(q) && !/describe|summary|tell us/.test(q) && !asksBinary) {
@@ -118,7 +152,7 @@ export function resolveScreeningFact(label: string, persona: PersonaData, contex
   if (/^(?:please\s+enter\s+your\s+)?current\s+(?:designation|organisation|organization|employer|company)\s*[:*]?$/i.test(q)) {
     if (persona.employmentStatus === 'fresher') return 'Fresher';
   }
-  const isCurrent = /(?:current|present|existing)\s*(?:ctc|salary|compensation|pay|package)/.test(q);
+  const isCurrent = /(?:current|present|existing)\b.*(?:ctc|salary|compensation|pay|package)/.test(q);
   const isExpected = /(?:desired|expected|minimum)\b.*(?:salary|ctc|pay|compensation|package)|(?:salary|compensation|income)\s*expectations?/.test(q);
   const isCompensation = isCurrent || isExpected || /salary|compensation|ctc|stipend|hourly|pay rate/.test(q);
   if (isCurrent && persona.employmentStatus === 'fresher' && !/percent|increase/.test(q)) return '0';

@@ -1,5 +1,5 @@
 import { SubmissionEvidencePanel } from './SubmissionEvidencePanel';
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { QALogger, type QALogRecord } from '../agent/tracker/qaLogger';
 import { 
   communityNotificationStore, 
@@ -263,61 +263,79 @@ export const SubmissionCheck: React.FC = () => {
   };
 
   // Filtered QA Logs
-  const portals = Array.from(new Set(logs.map((l) => l.portal).filter(Boolean)));
-  const filteredLogs = logs.filter((log) => {
+  const portals = useMemo(() => Array.from(new Set(logs.map((l) => l.portal).filter(Boolean))), [logs]);
+  const filteredLogs = useMemo(() => {
     const query = searchQuery.toLowerCase().trim();
-    const companyText = (log.companyName || log.company || '').toLowerCase();
-    const matchesSearch = 
-      !query ||
-      log.jobTitle.toLowerCase().includes(query) ||
-      companyText.includes(query) ||
-      log.portal.toLowerCase().includes(query) ||
-      log.qaPairs.some(
-        (qa) => qa.question.toLowerCase().includes(query) || qa.answer.toLowerCase().includes(query)
-      );
+    return logs.filter((log) => {
+      const companyText = (log.companyName || log.company || '').toLowerCase();
+      const matchesSearch = 
+        !query ||
+        log.jobTitle.toLowerCase().includes(query) ||
+        companyText.includes(query) ||
+        log.portal.toLowerCase().includes(query) ||
+        log.qaPairs.some(
+          (qa) => qa.question.toLowerCase().includes(query) || qa.answer.toLowerCase().includes(query)
+        );
 
-    const matchesStatus = statusFilter === 'ALL' || (log.status || 'SUBMITTED') === statusFilter;
-    const matchesPortal = portalFilter === 'ALL' || log.portal === portalFilter;
+      const matchesStatus = statusFilter === 'ALL' || (log.status || 'SUBMITTED') === statusFilter;
+      const matchesPortal = portalFilter === 'ALL' || log.portal === portalFilter;
 
-    return matchesSearch && matchesStatus && matchesPortal;
-  });
+      return matchesSearch && matchesStatus && matchesPortal;
+    });
+  }, [logs, searchQuery, statusFilter, portalFilter]);
 
   // Filtered Community Notifications
-  const filteredNotifications = notifications.filter((item) => {
+  const filteredNotifications = useMemo(() => {
     const query = communitySearch.toLowerCase().trim();
-    const matchesQuery = 
-      !query ||
-      item.title.toLowerCase().includes(query) ||
-      item.description.toLowerCase().includes(query) ||
-      (item.category || '').toLowerCase().includes(query) ||
-      (item.companyName || '').toLowerCase().includes(query) ||
-      item.url.toLowerCase().includes(query);
+    return notifications.filter((item) => {
+      const matchesQuery = 
+        !query ||
+        item.title.toLowerCase().includes(query) ||
+        item.description.toLowerCase().includes(query) ||
+        (item.category || '').toLowerCase().includes(query) ||
+        (item.companyName || '').toLowerCase().includes(query) ||
+        item.url.toLowerCase().includes(query);
 
-    const matchesFilter = 
-      communityFilter === 'ALL' ||
-      (communityFilter === 'whatsapp' && item.platform === 'whatsapp') ||
-      (communityFilter === 'telegram' && item.platform === 'telegram') ||
-      (communityFilter === 'detected' && item.source === 'detected') ||
-      (communityFilter === 'user' && item.source === 'user');
+      const matchesFilter = 
+        communityFilter === 'ALL' ||
+        (communityFilter === 'whatsapp' && item.platform === 'whatsapp') ||
+        (communityFilter === 'telegram' && item.platform === 'telegram') ||
+        (communityFilter === 'detected' && item.source === 'detected') ||
+        (communityFilter === 'user' && item.source === 'user');
 
-    return matchesQuery && matchesFilter;
-  });
+      return matchesQuery && matchesFilter;
+    });
+  }, [notifications, communitySearch, communityFilter]);
 
   // Calculate QA stats
-  const totalQuestions = logs.reduce((sum, l) => sum + (l.qaPairs?.length || 0), 0);
-  const contextualSolved = logs.reduce(
-    (sum, l) => sum + (l.qaPairs?.filter((qa) => isAiSource(qa.source)).length || 0),
-    0
-  );
-  const personaInjected = logs.reduce(
-    (sum, l) => sum + (l.qaPairs?.filter((qa) => !isAiSource(qa.source)).length || 0),
-    0
-  );
+  const { totalQuestions, contextualSolved, personaInjected } = useMemo(() => {
+    let questions = 0;
+    let ai = 0;
+    let persona = 0;
+    for (const l of logs) {
+      if (l.qaPairs) {
+        questions += l.qaPairs.length;
+        for (const qa of l.qaPairs) {
+          if (isAiSource(qa.source)) ai++;
+          else persona++;
+        }
+      }
+    }
+    return { totalQuestions: questions, contextualSolved: ai, personaInjected: persona };
+  }, [logs]);
 
   // Calculate Community stats
-  const unreadCount = notifications.filter((n) => n.unread).length;
-  const whatsappCount = notifications.filter((n) => n.platform === 'whatsapp').length;
-  const telegramCount = notifications.filter((n) => n.platform === 'telegram').length;
+  const { unreadCount, whatsappCount, telegramCount } = useMemo(() => {
+    let unread = 0;
+    let wa = 0;
+    let tg = 0;
+    for (const n of notifications) {
+      if (n.unread) unread++;
+      if (n.platform === 'whatsapp') wa++;
+      else if (n.platform === 'telegram') tg++;
+    }
+    return { unreadCount: unread, whatsappCount: wa, telegramCount: tg };
+  }, [notifications]);
   const detectedCount = notifications.filter((n) => n.source === 'detected').length;
 
   return (

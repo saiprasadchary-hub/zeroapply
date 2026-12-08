@@ -792,7 +792,7 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({ persona, onSaveToast
       await new Promise((resolve) => setTimeout(resolve, 50));
     }
     return mountedView;
-  }, [openBrowserTab, updateTab]);
+  }, [openBrowserTab, updateTab, activeUrl]);
 
   const closeTab = useCallback((tabId: string) => {
     const currentTabs = tabsRef.current;
@@ -876,7 +876,7 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({ persona, onSaveToast
     } else {
       openBrowserTab(url, platform);
     }
-  }, [openBrowserTab, selectedPlatform]);
+  }, [openBrowserTab, selectedPlatform, onSaveToast]);
 
   const handleWebviewNavigate = useCallback((tabId: string, candidate: string) => {
     const normalized = safeBrowserUrl(candidate);
@@ -1051,7 +1051,12 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({ persona, onSaveToast
         if (!isAutoApplyingRef.current) return;
         const readyPage = await waitForAutoApplyPage(
           () => page, searchUrl, () => isAutoApplyingRef.current,
-          () => onSaveToast('Sign in in Chrome to continue AutoApply.'),
+          () => onSaveToast(`Please sign in to ${platform.label} in the agent browser to continue AutoApply.`),
+          30_000,
+          platformId === 'linkedin' ? {
+            onConnected: () => window.confirm('Congratulations! Your LinkedIn account is now connected. You can start AutoApply.\n\nSelect OK to continue or Cancel to stop.'),
+            returnToSearch: async (): Promise<void> => { await page.navigate(searchUrl); },
+          } : undefined,
         );
         if (!readyPage) return;
         const allowSubmit = true;
@@ -1177,7 +1182,16 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({ persona, onSaveToast
           try {
             const readyView = await waitForAutoApplyPage(
               () => webviewRefs.current.get(startupTabId), searchUrl, isCurrent,
-              () => onSaveToast(`Sign in to ${platformLabel} to continue AutoApply.`),
+              () => onSaveToast(`Please sign in to ${platformLabel} in the browser to continue AutoApply.`),
+              30_000,
+              platform === 'linkedin' ? {
+                onConnected: () => window.confirm('Congratulations! Your LinkedIn account is now connected. You can start AutoApply.\n\nSelect OK to continue or Cancel to stop.'),
+                returnToSearch: async (): Promise<void> => {
+                  const view = webviewRefs.current.get(startupTabId);
+                  if (!view) throw new Error('The LinkedIn browser tab was closed. Please start AutoApply again.');
+                  view.src = searchUrl;
+                },
+              } : undefined,
             );
             if (readyView && isCurrent()) {
               await actionsRef.current.handleAutoFillAndApply(true, { tabId: startupTabId, platform });
@@ -1462,35 +1476,37 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({ persona, onSaveToast
     }
   }, [activeTabId, findOpen, findQuery]);
 
-  browserCommandsRef.current = {
-    'focus-address': focusAddress,
-    'new-tab': openNewTab,
-    'close-tab': () => closeTab(activeTabIdRef.current),
-    'reopen-tab': reopenClosedTab,
-    reload: () => go('reload'),
-    'hard-reload': () => {
-      const view = webviewRefs.current.get(activeTabIdRef.current);
-      updateTab(activeTabIdRef.current, { loading: true, error: undefined });
-      view?.reloadIgnoringCache?.();
-    },
-    back: () => go('goBack'),
-    forward: () => go('goForward'),
-    home: () => {
-      updateTab(activeTabIdRef.current, { url: DEFAULT_HOME_URL, loadUrl: DEFAULT_HOME_URL, title: 'New tab', loading: true, error: undefined });
-      setAddress(DEFAULT_HOME_URL);
-    },
-    find: openFind,
-    print: () => void printActivePage(),
-    'zoom-in': () => changeZoom(0.1),
-    'zoom-out': () => changeZoom(-0.1),
-    'zoom-reset': () => changeZoom('reset'),
-    'scroll-down': () => scrollActivePage(380),
-    'scroll-up': () => scrollActivePage(-380),
-    'scroll-top': () => scrollActivePage('top'),
-    'scroll-bottom': () => scrollActivePage('bottom'),
-    'next-tab': () => cycleTab(1),
-    'previous-tab': () => cycleTab(-1),
-  };
+  useEffect(() => {
+    browserCommandsRef.current = {
+      'focus-address': focusAddress,
+      'new-tab': openNewTab,
+      'close-tab': () => closeTab(activeTabIdRef.current),
+      'reopen-tab': reopenClosedTab,
+      reload: () => go('reload'),
+      'hard-reload': () => {
+        const view = webviewRefs.current.get(activeTabIdRef.current);
+        updateTab(activeTabIdRef.current, { loading: true, error: undefined });
+        view?.reloadIgnoringCache?.();
+      },
+      back: () => go('goBack'),
+      forward: () => go('goForward'),
+      home: () => {
+        updateTab(activeTabIdRef.current, { url: DEFAULT_HOME_URL, loadUrl: DEFAULT_HOME_URL, title: 'New tab', loading: true, error: undefined });
+        setAddress(DEFAULT_HOME_URL);
+      },
+      find: openFind,
+      print: () => void printActivePage(),
+      'zoom-in': () => changeZoom(0.1),
+      'zoom-out': () => changeZoom(-0.1),
+      'zoom-reset': () => changeZoom('reset'),
+      'scroll-down': () => scrollActivePage(380),
+      'scroll-up': () => scrollActivePage(-380),
+      'scroll-top': () => scrollActivePage('top'),
+      'scroll-bottom': () => scrollActivePage('bottom'),
+      'next-tab': () => cycleTab(1),
+      'previous-tab': () => cycleTab(-1),
+    };
+  });
 
   const handleRunAutofill = async () => {
     if (manualStepInFlightRef.current || isAutoApplyingRef.current || agentActionInFlightRef.current) return;
@@ -1709,7 +1725,9 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({ persona, onSaveToast
     onSaveToast(`AutoApply paused: ${state.error}`);
   }), [onSaveToast]);
 
-  actionsRef.current = { handleSearchAndApply, handleAutoFillAndApply };
+  useEffect(() => {
+    actionsRef.current = { handleSearchAndApply, handleAutoFillAndApply };
+  });
 
   // Calculate clean hostname
   let displayHost = 'Portal View';

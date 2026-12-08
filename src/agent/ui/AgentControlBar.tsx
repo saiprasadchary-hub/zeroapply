@@ -34,7 +34,19 @@ interface AgentControlBarProps {
   batchLimit?: number;
 }
 
-export const AgentControlBar: React.FC<AgentControlBarProps> = ({
+const BUSY_AGENT_STATES = new Set<string>([
+  'SCANNING',
+  'MATCHING',
+  'FILLING',
+  'ADVANCING',
+  'AUDITING',
+  'RESOLVING',
+  'SUBMITTING',
+  'VERIFYING',
+  'SEARCHING',
+]);
+
+export const AgentControlBar: React.FC<AgentControlBarProps> = React.memo(({
   agentState,
   detectedCount,
   filledCount,
@@ -50,7 +62,7 @@ export const AgentControlBar: React.FC<AgentControlBarProps> = ({
   isAdvancing = false,
   batchLimit,
 }) => {
-  const isBusy = isAdvancing || Boolean(isAutoApplying) || ['SCANNING', 'MATCHING', 'FILLING', 'ADVANCING', 'AUDITING', 'RESOLVING', 'SUBMITTING', 'VERIFYING', 'SEARCHING'].includes(agentState);
+  const isBusy = isAdvancing || Boolean(isAutoApplying) || BUSY_AGENT_STATES.has(agentState);
 
   return (
     <div className="bg-gradient-to-r from-zinc-900 via-zinc-800 to-zinc-900 text-white px-2.5 sm:px-3 py-1.5 flex items-center justify-between gap-2.5 shadow-md shrink-0 text-xs border-b border-zinc-700/50 overflow-x-auto no-scrollbar">
@@ -180,4 +192,4 @@ export const AgentControlBar: React.FC<AgentControlBarProps> = ({
       </div>
     </div>
   );
-};
+});

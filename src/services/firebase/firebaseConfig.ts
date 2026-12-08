@@ -19,8 +19,14 @@ export const db: Firestore = getFirestore(app);
 export const auth: Auth = getAuth(app);
 
 export let analytics: Analytics | null = null;
-if (typeof window !== 'undefined') {
+if (typeof window !== 'undefined' && typeof navigator !== 'undefined' && navigator.onLine) {
   isSupported().then((supported) => {
-    if (supported) analytics = getAnalytics(app);
+    if (supported) {
+      try {
+        analytics = getAnalytics(app);
+      } catch {
+        // Analytics is non-critical and must never disrupt offline usage or testbeds
+      }
+    }
   }).catch(() => {});
 }

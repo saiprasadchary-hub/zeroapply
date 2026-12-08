@@ -264,6 +264,16 @@ export class QuestionMemoryBank {
     let highestScore = 0;
 
     for (const [key, entry] of this.memory.entries()) {
+      // Current vs. Expected compensation polarity guard: Prevent fuzzy cross-matching
+      const targetIsCurrent = /current|present|existing/.test(normalizedTarget);
+      const targetIsExpected = /expected|desired|expectations|minimum|stipend/.test(normalizedTarget);
+      const keyIsCurrent = /current|present|existing/.test(key);
+      const keyIsExpected = /expected|desired|expectations|minimum|stipend/.test(key);
+
+      if ((targetIsCurrent && keyIsExpected) || (targetIsExpected && keyIsCurrent)) {
+        continue;
+      }
+
       const keyTokens = new Set(tokenize(key));
       let intersection = 0;
       for (const token of targetTokens) {

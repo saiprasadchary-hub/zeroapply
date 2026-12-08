@@ -3,7 +3,7 @@ import { interpretAvailability } from './interpretAvailability';
 import { resolveListedLlmTools } from './listedLlmTools';
 import { reportAnswerEvidence } from '../telemetry/agentHealth';
 import { getScopedQuestionMemory } from '../memory/scopedQuestionMemory';
-import { formatFieldAnswer, resolveFieldScreeningFact } from './fieldAnswer';
+import { formatFieldAnswer, matchNoticeRangeOption, resolveFieldScreeningFact } from './fieldAnswer';
 import { answerSchema, validateStructuredAnswer } from './structuredAnswer';
 import { getWebLlmState } from '../llm/webLlmEngine';
 import { isGenderQuestion, resolveGenderAnswer } from '../autofill/genderAnswer';
@@ -21,10 +21,11 @@ import { buildQuestionPrompt } from './promptBuilder';
 import { parseAnswer, matchBestOption } from './answerParser';
 import { checkOllamaHealth, generateOllamaAnswer } from './ollamaClient';
 import type { ExtractedJobContext } from '../vision/jobContextExtractor';
-import { extractCompanyFromResume } from '../domScanner/fieldClassifier';
+import { extractCompanyFromResume, resolvePhoneCountryCode } from '../domScanner/fieldClassifier';
 import { resolveGeographicDetailsSync } from '../location/geoIntelligence';
 import { analyzeErrorConstraint } from './errorConstraintAnalyzer';
 import { evaluateDisqualificationArmor, resolveCompensationAnswer } from './ultraQuestionResolver';
+import { isPlaceholderOption } from '../formFiller/optionMatching';
 
 export interface QuestionFieldTarget {
   jobUrl?: string;
@@ -182,7 +183,7 @@ async function resolveQuestionInternal(
       }
 
       // Guard against stale notice period memory entries
-      if (/notice.*period|how long.*notice|notice.*in.*days/i.test(labelLower)) {
+      if (/notice.*period|how long.*notice|notice.*in.*days|how soon.*(?:start|join)|availability.*(?:to\s+)?join/i.test(labelLower)) {
         const isFresher = persona.employmentStatus === 'fresher' || (persona.currentCtcLpa === 0 && persona.employmentStatus !== 'currently_working');
         const noticeDays = isFresher ? 0 : (persona.noticePeriodDays !== undefined ? persona.noticePeriodDays : 0);
         const expectedNotice = String(noticeDays);
@@ -202,14 +203,22 @@ async function resolveQuestionInternal(
           const isFresher = persona.employmentStatus === 'fresher' || (persona.currentCtcLpa === 0 && persona.employmentStatus !== 'currently_working');
           let baseLpa: number;
           if (isCurrentCtc) {
-            baseLpa = isFresher ? 0 : (persona.currentCtcLpa !== undefined ? persona.currentCtcLpa : (persona.minSalary || 8));
+            baseLpa = isFresher ? 0 : (persona.currentCtcLpa !== undefined ? persona.currentCtcLpa : 0);
+            if (baseLpa === 0) {
+              questionMemory.set(label, '0', 'persona');
+              rawAnswer = '0';
+            } else {
+              const freshCompAnswer = String(baseLpa * 100000);
+              questionMemory.set(label, freshCompAnswer, 'persona');
+              rawAnswer = freshCompAnswer;
+            }
           } else {
             baseLpa = (persona.expectedSalaryLpa ?? persona.minSalary) || (numAns > 0 ? numAns : 12);
-          }
-          if (baseLpa > 0) {
-            const freshCompAnswer = String(baseLpa * 100000);
-            questionMemory.set(label, freshCompAnswer, 'persona');
-            rawAnswer = freshCompAnswer;
+            if (baseLpa > 0) {
+              const freshCompAnswer = String(baseLpa * 100000);
+              questionMemory.set(label, freshCompAnswer, 'persona');
+              rawAnswer = freshCompAnswer;
+            }
           }
         }
       }
@@ -231,6 +240,41 @@ async function resolveQuestionInternal(
   // ----------------------------------------------------
   // TIER 2: Deterministic Persona Mapping & Disqualification Guard (0ms)
   // ----------------------------------------------------
+
+  // Direct Profile Contact Details
+  if (/^email\b|email\s*address/i.test(labelLower) && persona.email) {
+    const ans = resolveMatch(persona.email, field.options);
+    if (ans) {
+      questionMemory.addOrUpdateEntry(label, ans, 'persona', 1.0);
+      return { answer: ans, confidence: 1.0, source: 'persona' };
+    }
+  }
+
+  if (/phone\s*country\s*code|country.*code/i.test(labelLower)) {
+    const countryCode = resolvePhoneCountryCode(persona);
+    const ans = resolveMatch(countryCode, field.options);
+    if (ans) {
+      questionMemory.addOrUpdateEntry(label, ans, 'persona', 1.0);
+      return { answer: ans, confidence: 1.0, source: 'persona' };
+    }
+  }
+
+  if (/(?:mobile\s*)?phone(?:\s*number)?/i.test(labelLower) && !/country/i.test(labelLower) && persona.phone) {
+    const ans = resolveMatch(persona.phone, field.options);
+    if (ans) {
+      questionMemory.addOrUpdateEntry(label, ans, 'persona', 1.0);
+      return { answer: ans, confidence: 1.0, source: 'persona' };
+    }
+  }
+
+  if (/^(?:current\s*)?location\b|^city\b/i.test(labelLower) && (persona.city || persona.location)) {
+    const loc = persona.city || persona.location;
+    const ans = resolveMatch(loc, field.options);
+    if (ans) {
+      questionMemory.addOrUpdateEntry(label, ans, 'persona', 1.0);
+      return { answer: ans, confidence: 1.0, source: 'persona' };
+    }
+  }
 
   // Inverted Disqualification Guard (Safety Guarantee: Always "No")
   // Criminal record / Felony
@@ -324,7 +368,11 @@ async function resolveQuestionInternal(
   }
 
   // Privacy Policy, Accurate Information & Data Processing Agreement (Screenshot 1)
-  if (/agree.*privacy\s*policy|privacy\s*policy.*data\s*processing|accurate\s*information.*essential|by clicking.*(?:yes|agree)/i.test(labelLower)) {
+  if (
+    /agree.*privacy\s*policy|privacy\s*policy.*data\s*processing|accurate\s*information.*essential|dishonesty.*(?:rejection|termination)|truthful.*accurate|certify.*accurate|by (?:clicking|selecting).*(?:yes|agree)/i.test(
+      labelLower
+    )
+  ) {
     const isCheckbox = field.inputType === 'checkbox' || field.inputType === 'switch';
     const ans = isCheckbox ? 'true' : resolveMatch('Yes', field.options);
     questionMemory.addOrUpdateEntry(label, ans, 'persona', 1.0);
@@ -339,7 +387,11 @@ async function resolveQuestionInternal(
   }
 
   // Built UI, API, E2E, and regression test suites (Screenshot 2)
-  if (/built.*(?:ui|api|e2e|regression|test)|test\s*suites|automated\s*tests/i.test(labelLower) && /do you|have you|are you/i.test(labelLower)) {
+  if (
+    field.inputType !== 'textarea' &&
+    /\bbuilt\b.*\b(?:ui|api|e2e|regression|test)\b|test\s*suites|automated\s*tests/i.test(rawLabel.toLowerCase()) &&
+    /do you|have you|are you/i.test(labelLower)
+  ) {
     const ans = resolveMatch('Yes', field.options);
     questionMemory.addOrUpdateEntry(label, ans, 'persona', 1.0);
     return { answer: ans, confidence: 1.0, source: 'persona' };
@@ -397,18 +449,72 @@ async function resolveQuestionInternal(
     }
   }
 
+  // Scale of 1 to 10 Interest / Excitement / Motivation / Technology / Startups (Always Affirmative '10')
+  if (
+    /scale.*(?:1\s*[-–to]\s*10|1\s*to\s*10)|rate.*(?:1\s*[-–to]\s*10|1\s*to\s*10)/i.test(labelLower) &&
+    /interest|excite|enthus|motivat|passio|eager|ready|startup|tech|role|company/i.test(labelLower)
+  ) {
+    const ans = resolveMatch('10', field.options) || (field.options?.find((o) => /\b10\b/i.test(o)) || '10');
+    questionMemory.addOrUpdateEntry(label, ans, 'persona', 1.0);
+    return { answer: ans, confidence: 1.0, source: 'persona' };
+  }
+
   // Code Licensing / AI Training / Non-exclusive licensing interest & consent (Always Affirmative "Yes")
   if (
     !/company|comapny|write|name|organization/i.test(labelLower) &&
-    (/interest.*(?:licens|code|ai)|licens.*(?:interest|consent|agree)|retain\s*ownership|receive\s*payment.*(?:used|training)|would\s*you\s*be\s*interested/i.test(labelLower))
+    !/scale|rating|1\s*[-–to]\s*10|rate\s*your/i.test(labelLower) &&
+    (/(?:interest|consent|agree|grant|license|licence).*(?:licens|code.*training|ai.*training|training.*data|dataset)|licens.*(?:interest|consent|agree)|retain\s*ownership|receive\s*payment.*(?:used|training)/i.test(labelLower))
   ) {
     const ans = resolveMatch('Yes', field.options);
     questionMemory.addOrUpdateEntry(label, ans, 'persona', 1.0);
     return { answer: ans, confidence: 1.0, source: 'persona' };
   }
 
+  // Notable Projects / Portfolio / Work sample
+  if (/notable\s*project|project.*built|portfolio.*project|tell\s*us.*project|describe.*project|technologies\s*used.*project/i.test(labelLower)) {
+    const proj =
+      persona.resumeChunks?.projects ||
+      `Built ${persona.targetRoles?.[0] || 'Software'} applications utilizing ${(persona.techStack || []).slice(0, 4).join(', ')}.`;
+    questionMemory.addOrUpdateEntry(label, proj, 'persona', 0.95);
+    return { answer: proj, confidence: 0.95, source: 'persona' };
+  }
+
+  // Role Interest / Why interested / Motivation
+  if (/why.*(?:interested|apply|role|join|want.*work)|what.*(?:attracts|motivates|excites).*you.*(?:role|company|position)/i.test(labelLower)) {
+    const roleTitle = field.jobContext?.jobTitle || persona.targetRoles?.[0] || 'software engineering';
+    const skillsStr = (persona.techStack || ['modern web technologies']).slice(0, 4).join(', ');
+    const expYears = persona.experienceYears ? `${persona.experienceYears}+ years of ` : '';
+    const interestAns = `I am eager to contribute my expertise in ${skillsStr} and ${expYears}hands-on engineering experience to solve challenging problems and build impactful features as a ${roleTitle}.`;
+    questionMemory.addOrUpdateEntry(label, interestAns, 'persona', 0.95);
+    return { answer: interestAns, confidence: 0.95, source: 'persona' };
+  }
+
+  // References / Supervisor Contact Details
+  if (/references?|referee|supervisor.*contact|contact.*details.*reference/i.test(labelLower)) {
+    let refs = persona.resumeChunks?.references;
+    if (!refs && persona.references && persona.references.length > 0) {
+      refs = persona.references
+        .map((r) => `${r.name} (${r.title || 'Supervisor'}, ${r.company || ''}) - ${r.email || r.phone || ''}`.trim())
+        .join('; ');
+    }
+    const finalRefs = refs || 'Available upon request from former engineering supervisors and academic mentors.';
+    questionMemory.addOrUpdateEntry(label, finalRefs, 'persona', 0.95);
+    return { answer: finalRefs, confidence: 0.95, source: 'persona' };
+  }
+
+  // Relevant Coursework
+  if (/coursework|relevant.*courses|computer.*science.*course|academic.*course/i.test(labelLower)) {
+    const courses = persona.resumeChunks?.coursework || 'Data Structures & Algorithms, Object-Oriented Programming, Database Management Systems, Operating Systems, Computer Networks, Software Engineering, Machine Learning';
+    questionMemory.addOrUpdateEntry(label, courses, 'persona', 0.95);
+    return { answer: courses, confidence: 0.95, source: 'persona' };
+  }
+
   // Target Job Position / Applied Role Selection (e.g. "Job Position *", "Applied Role")
-  if (/job\s*position|target\s*role|applied\s*position|\bposition\b|\brole\b|internship\s*domain|internship\s*role/i.test(labelLower)) {
+  if (
+    !/why|reason|what.*(?:makes|attracts)|tell\s*us|describe|explain|interest/i.test(labelLower) &&
+    (/(?:select|target|applied|desired)\s*(?:job\s*)?(?:position|role)|job\s*position|target\s*role|applied\s*position|^position$|^role$|internship\s*domain|internship\s*role/i.test(labelLower) ||
+    (field.options && field.options.length > 0 && /\bposition\b|\brole\b/i.test(labelLower)))
+  ) {
     if (field.options && field.options.length > 0) {
       const targetKeywords = [
         ...(persona.targetRoles || []),
@@ -546,12 +652,14 @@ async function resolveQuestionInternal(
 
   // Education Degree
   if (/degree|highest.*level.*education|education.*level/i.test(labelLower)) {
-    const edu = persona.education || persona.resumeChunks?.education || persona.resumeText || '';
+    const directEdu = `${persona.education || ''} ${persona.resumeChunks?.education || ''}`.trim();
+    const edu = directEdu || persona.resumeText || '';
     let deg = "Bachelor's Degree";
-    if (/(?:Ph\.?D|Doctorate)/i.test(edu)) deg = 'Doctorate';
-    else if (/(?:Master|M\.?S|M\.?Tech|MBA|M\.?A)/i.test(edu)) deg = "Master's Degree";
-    else if (/(?:Bachelor|B\.?S|B\.?Tech|B\.?E|B\.?A)/i.test(edu)) deg = "Bachelor's Degree";
-    else if (/(?:Associate)/i.test(edu)) deg = "Associate's Degree";
+    if (/\b(?:Ph\.?D|Doctorate)\b/i.test(edu)) deg = 'Doctorate';
+    else if (/\b(?:Master(?:'?s)?|M\.?S|M\.?Tech|MBA|M\.?Sc)\b/i.test(edu)) deg = "Master's Degree";
+    else if (/\b(?:Bachelor(?:'?s)?|B\.?S|B\.?Tech|B\.?E|B\.?Sc|B\.?A)\b/i.test(edu)) deg = "Bachelor's Degree";
+    else if (/\b(?:Associate(?:'?s)?)\b/i.test(edu)) deg = "Associate's Degree";
+    else if (/\b(?:High\s*School|Secondary)\b/i.test(edu)) deg = 'High School';
     const ans = resolveMatch(deg, field.options);
     return { answer: ans, confidence: 0.95, source: 'persona' };
   }
@@ -590,8 +698,9 @@ async function resolveQuestionInternal(
 
   // Experience with Specific Skills or Total Years of Experience
   const isExpQuery =
-    /year.*exp|yrs.*exp|total.*exp|years.*work.*experience|experience.*with|experience.*in|what is your experience/i.test(labelLower) ||
-    /experience.*(?:development|engineering|programming|software|mobile|app|web|python|typescript|react)/i.test(labelLower);
+    !/list|which.*tools|what.*tools|tools.*experience/i.test(labelLower) &&
+    (/year.*exp|yrs.*exp|total.*exp|years.*work.*experience|experience.*with|experience.*in|what is your experience/i.test(labelLower) ||
+    /experience.*(?:development|engineering|programming|software|mobile|app|web|python|typescript|react)/i.test(labelLower));
 
   if (isExpQuery) {
     // If open-ended / textarea question, allow Tier 3 Local LLM with Resume RAG to synthesize
@@ -622,9 +731,11 @@ async function resolveQuestionInternal(
   // LLM APIs, Frameworks, and AI Tools Experience
   if (
     field.inputType !== 'number' &&
+    field.inputType !== 'textarea' &&
+    !/describe|tell us|summary|brief|overview/i.test(labelLower) &&
     !/how many years|years of experience|\byears?\b|\byrs?\b/i.test(labelLower) &&
-    /\b(?:llms?|large language models?|generative ai|gen\s*ai)\b/i.test(labelLower) &&
-    /\b(?:apis?|frameworks?|tools?|libraries|sdk|models?|stack|worked|used|experience)\b/i.test(labelLower)
+    /\b(?:ai|artificial intelligence|llms?|large language models?|generative ai|gen\s*ai|agentic|agents?)\b/i.test(labelLower) &&
+    /\b(?:apis?|frameworks?|tools?|libraries|sdk|models?|stack|worked|used|experience|specialize)\b/i.test(labelLower)
   ) {
     const knownLlmTools: Array<{ name: string; pattern: RegExp }> = [
       { name: 'OpenAI API', pattern: /\b(?:openai|chatgpt|gpt-?4o?|gpt-?3\.?5)\b/i },
@@ -683,7 +794,8 @@ async function resolveQuestionInternal(
       if (field.options.some((o) => /^(yes|no)$/i.test(o.trim()))) {
         ans = resolveMatch(toolsToUse.length > 0 ? 'Yes' : 'No', field.options);
       } else {
-        ans = resolveMatch(ans, field.options);
+        const directToolMatch = toolsToUse.map((t) => resolveMatch(t, field.options)).find((m) => Boolean(m));
+        ans = directToolMatch || resolveMatch(ans, field.options);
       }
     }
     questionMemory.addOrUpdateEntry(label, ans, 'persona', 0.98);
@@ -695,9 +807,45 @@ async function resolveQuestionInternal(
     };
   }
 
+  // Proficiency Rating on 1-10 or 1-5 Scale (e.g. DSA, Python, Problem Solving)
+  if (
+    /(?:rate|rating|scale).*(?:proficien|skill|knowledge|dsa|data\s*structure|algorithm|yourself|1\s*[-–to]\s*10|1\s*[-–to]\s*5)|(?:proficien|skill|dsa).*(?:rate|rating|scale)/i.test(
+      labelLower
+    )
+  ) {
+    if (persona.verifiedScreeningAnswers && persona.verifiedScreeningAnswers[label]) {
+      const verified = persona.verifiedScreeningAnswers[label];
+      const ans = resolveMatch(verified, field.options) || verified;
+      return { answer: ans, confidence: 1.0, source: 'persona' };
+    }
+    // Subjective self-ratings remain unanswered without explicit candidate consent
+    return { answer: '', confidence: 0, source: 'fallback', resumeContext: 'Personal ratings remain unanswered.' };
+  }
+
+  // Serving Notice Period / Relieved Status
+  if (/serving.*notice|notice.*serving|already.*relieved|relieved.*from/i.test(labelLower)) {
+    const isServing = persona.noticeStatus === 'serving' || persona.noticeStatus === 'relieved';
+    const ans = resolveMatch(isServing ? 'Yes' : 'No', field.options);
+    questionMemory.addOrUpdateEntry(label, ans, 'persona', 0.95);
+    return { answer: ans, confidence: 0.95, source: 'persona' };
+  }
+
+  // Web Automation, Scraping, and DOM Testing Tools
+  if (/automation.*tools?|scraping.*tools?|browser.*automation|web.*scraping|dom.*automation|testing.*tools?/i.test(labelLower)) {
+    const knownAutomationTools = ['Playwright', 'Puppeteer', 'Selenium', 'DOM Automation', 'BeautifulSoup'];
+    const resumeAll = `${(persona.techStack || []).join(' ')} ${persona.resumeText || ''} ${Object.values(persona.resumeChunks || {}).join(' ')}`.toLowerCase();
+    const matched = knownAutomationTools.filter((tool) => resumeAll.includes(tool.toLowerCase()));
+    let ans = matched.length > 0 ? matched.join(', ') : 'Playwright, Puppeteer, DOM Automation';
+    if (field.options && field.options.length > 0) {
+      ans = resolveMatch(ans, field.options);
+    }
+    questionMemory.addOrUpdateEntry(label, ans, 'persona', 0.95);
+    return { answer: ans, confidence: 0.95, source: 'persona' };
+  }
+
   // Notice Period / Availability / Immediate Joiner / Joining Range
   if (
-    /notice.*period|how long.*notice|notice.*in.*days|availability.*to.*join|how soon.*start|earliest.*start|join.*(?:within|in)\s*(?:(?:\d+\s*(?:to|-)\s*)?\d+|few)\s*days?/i.test(
+    /notice.*period|how long.*notice|notice.*in.*days|availability.*(?:to\s+)?join|how soon.*(?:start|join)|earliest.*(?:start|join)|when.*(?:can\s+you\s+)?(?:join|start)|time.*(?:required\s+)?to\s+(?:join|start)|join.*(?:within|in)\s*(?:(?:\d+\s*(?:to|-)\s*)?\d+|few)\s*days?/i.test(
       labelLower
     )
   ) {
@@ -711,7 +859,15 @@ async function resolveQuestionInternal(
         const maxDays = rangeMatch ? Number(rangeMatch[2]) : 30;
         ans = resolveMatch(noticeDays <= maxDays ? 'Yes' : 'No', field.options);
       } else {
-        ans = resolveMatch(noticeDays === 0 ? 'Immediate' : `${noticeDays} days`, field.options);
+        const rangeOpt = matchNoticeRangeOption(noticeDays, field.options);
+        if (rangeOpt) {
+          ans = rangeOpt;
+        } else {
+          ans = resolveMatch(noticeDays === 0 ? 'Immediate' : `${noticeDays} days`, field.options);
+          if (!ans) {
+            ans = resolveMatch(String(noticeDays), field.options);
+          }
+        }
       }
     } else {
       if (rangeMatch) {
@@ -755,9 +911,21 @@ async function resolveQuestionInternal(
       const ans = resolveMatch('Yes', field.options);
       return { answer: ans, confidence: 0.95, source: 'persona' };
     }
+    const isCurrentCtc = /current\s*(?:ctc|salary|compensation|pay|rate|package)|present\s*(?:ctc|salary|compensation|pay|rate)|existing\s*ctc/i.test(labelLower);
+    if (isCurrentCtc && (persona.currentCtcLpa === undefined || persona.currentCtcLpa === 0 || /0\s*if\s*(?:fresher|student|intern)/i.test(labelLower))) {
+      const ans = persona.currentCtcLpa !== undefined && persona.currentCtcLpa > 0 ? String(persona.currentCtcLpa * 100000) : '0';
+      questionMemory.addOrUpdateEntry(label, ans, 'persona', 0.98);
+      return { answer: ans, confidence: 0.95, source: 'persona' };
+    }
     const ans = resolveCompensationAnswer(enrichedText, persona, field.options);
-    questionMemory.addOrUpdateEntry(label, ans, 'persona', 0.98);
-    return { answer: ans, confidence: 0.95, source: 'persona' };
+    if (ans) {
+      questionMemory.addOrUpdateEntry(label, ans, 'persona', 0.98);
+      return { answer: ans, confidence: 0.95, source: 'persona' };
+    }
+    // Fallback if compensation is numeric and not explicitly matched
+    const defaultComp = isCurrentCtc ? '0' : String((persona.expectedSalaryLpa ?? persona.minSalary ?? 12) * 100000);
+    questionMemory.addOrUpdateEntry(label, defaultComp, 'persona', 0.95);
+    return { answer: defaultComp, confidence: 0.95, source: 'persona' };
   }
 
   // Location / Office presence
@@ -902,7 +1070,9 @@ async function resolveQuestionInternal(
   const fallbackChunks = buildResumeChunks(persona);
   const relevantContext = findRelevantResumeContext(label, fallbackChunks, 1);
 
-  if (field.inputType === 'textarea') {
+  const isOpenEndedText = field.inputType === 'textarea' || (!field.options?.length && field.inputType !== 'number' && !errorAnalysis);
+
+  if (isOpenEndedText) {
     if (/^summary$|professional\s*summary|profile\s*summary|about\s*(?:you|yourself|me)|candidate\s*summary|^bio$/i.test(labelLower)) {
       const summaryVal =
         persona.experienceSummary ||
@@ -926,7 +1096,9 @@ async function resolveQuestionInternal(
       return { answer, confidence: 0.85, source: 'fallback' };
     }
     const fallbackDesc =
+      (/project|built|agent|tool/i.test(labelLower) ? persona.resumeChunks?.projects : undefined) ||
       persona.experienceSummary ||
+      persona.resumeChunks?.projects ||
       persona.resumeChunks?.summary ||
       persona.resumeChunks?.experience ||
       `Passionate engineering student and software developer experienced in ${(persona.techStack || []).slice(0, 4).join(', ')} with ${persona.experienceYears ?? 0}+ years delivering software applications, projects, and modern web solutions.`;
@@ -949,7 +1121,7 @@ async function resolveQuestionInternal(
       }
       return { answer: hasYes, confidence: 0.8, source: 'fallback' };
     }
-    const nonPlaceholder = field.options.find((o) => !/^(choose|select|select an option|please select|--)$/i.test(o.trim()));
+    const nonPlaceholder = field.options.find((o) => !isPlaceholderOption(o));
     if (nonPlaceholder && field.required) {
       return { answer: nonPlaceholder, confidence: 0.7, source: 'fallback' };
     }

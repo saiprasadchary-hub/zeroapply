@@ -9,7 +9,7 @@ import { tokenize } from './questionMemoryBank';
 
 export interface ResumeChunk {
   id: string;
-  section: 'summary' | 'experience' | 'education' | 'skills' | 'projects' | 'general' | 'auth';
+  section: 'summary' | 'experience' | 'education' | 'skills' | 'projects' | 'general' | 'auth' | 'references' | 'coursework';
   content: string;
   keywords: Set<string>;
 }
@@ -36,6 +36,8 @@ export function buildResumeChunks(persona: PersonaData): ResumeChunk[] {
         if (keyLower.includes('summary') || keyLower.includes('bio')) section = 'summary';
         else if (keyLower.includes('experience') || keyLower.includes('employment') || keyLower.includes('history')) section = 'experience';
         else if (keyLower.includes('education') || keyLower.includes('academic') || keyLower.includes('degree')) section = 'education';
+        else if (keyLower.includes('course') || keyLower.includes('subject')) section = 'coursework';
+        else if (keyLower.includes('reference') || keyLower.includes('referee') || keyLower.includes('supervisor')) section = 'references';
         else if (keyLower.includes('skill') || keyLower.includes('tech')) section = 'skills';
         else if (keyLower.includes('project')) section = 'projects';
         else if (keyLower.includes('auth') || keyLower.includes('visa') || keyLower.includes('sponsor')) section = 'auth';
@@ -167,6 +169,10 @@ export function findRelevantResumeContext(
     } else if ((section === 'skills') && /skill|tech|framework|language|tool|proficien|python|react|java/i.test(qLower)) {
       matchCount += 3;
     } else if ((section === 'projects') && /project|portfolio|built|architected|deliver/i.test(qLower)) {
+      matchCount += 6;
+    } else if ((section === 'references') && /reference|referee|supervisor/i.test(qLower)) {
+      matchCount += 6;
+    } else if ((section === 'coursework') && /coursework|course|subject|class/i.test(qLower)) {
       matchCount += 6;
     } else if ((section === 'auth') && /visa|sponsor|citizen|legal|authoriz/i.test(qLower)) {
       matchCount += 4;

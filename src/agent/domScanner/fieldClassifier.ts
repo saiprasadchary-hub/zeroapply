@@ -222,11 +222,12 @@ export function extractMajorFromResume(persona?: PersonaData): string | undefine
  */
 export function extractDegreeFromResume(persona?: PersonaData): string {
   if (!persona) return "Bachelor's Degree";
-  const edu = persona.education || persona.resumeChunks?.education || persona.resumeText || '';
-  if (/(?:Ph\.?D|Doctorate)/i.test(edu)) return 'Doctorate';
-  if (/(?:Master|M\.?S|M\.?Tech|MBA|M\.?A)/i.test(edu)) return "Master's Degree";
-  if (/(?:Bachelor|B\.?S|B\.?Tech|B\.?E|B\.?A)/i.test(edu)) return "Bachelor's Degree";
-  if (/(?:Associate)/i.test(edu)) return "Associate's Degree";
+  const directEdu = `${persona.education || ''} ${persona.resumeChunks?.education || ''}`.trim();
+  const edu = directEdu || persona.resumeText || '';
+  if (/\b(?:Ph\.?D|Doctorate)\b/i.test(edu)) return 'Doctorate';
+  if (/\b(?:Master(?:'?s)?|M\.?S|M\.?Tech|MBA|M\.?Sc)\b/i.test(edu)) return "Master's Degree";
+  if (/\b(?:Bachelor(?:'?s)?|B\.?S|B\.?Tech|B\.?E|B\.?Sc|B\.?A)\b/i.test(edu)) return "Bachelor's Degree";
+  if (/\b(?:Associate(?:'?s)?)\b/i.test(edu)) return "Associate's Degree";
   return "Bachelor's Degree";
 }
 
@@ -536,7 +537,7 @@ function classifySingleFieldUnchecked(field: ScannedField, persona?: PersonaData
   }
 
   // 12. Notice Period / Availability
-  if (/notice.*period|availability|how soon.*start|earliest.*start/i.test(text)) {
+  if (/notice.*period|availability|how soon.*(?:start|join)|earliest.*(?:start|join)|when.*(?:can\s+you\s+)?(?:join|start)|time.*(?:required\s+)?to\s+(?:join|start)/i.test(text)) {
     const isNumericReq = field.inputType === 'number' ||
       /week|month|day|hour|decimal|numeric|number/i.test(text) ||
       Boolean(field.errorMessage && /decimal|number|larger than|greater than/i.test(field.errorMessage));
@@ -574,8 +575,9 @@ function classifySingleFieldUnchecked(field: ScannedField, persona?: PersonaData
     };
   }
   if (
-    /experience\s+(?:in|with)|years.*(?:with|using|in)|what is your experience/i.test(text) ||
-    /experience.*(?:development|engineering|programming|software|mobile|web|frontend|backend|cloud|app)/i.test(text)
+    (/experience\s+(?:in|with)|years.*(?:with|using|in)|what is your experience/i.test(text) ||
+    /experience.*(?:development|engineering|programming|software|mobile|web|frontend|backend|cloud|app)/i.test(text)) &&
+    !(inputType !== 'number' && !/how\s*many\s*years|\byears\s*of\b/i.test(text) && /\b(?:list|name|which|what)\b.*\b(?:tools?|frameworks?|technologies|stack|languages?|libraries)\b/i.test(text))
   ) {
     // If textarea or open-ended essay question, route to screening resolution to synthesize project/experience text from resume
     if (inputType === 'textarea' || (!field.options?.length && /describe|tell us|summary|brief|overview/i.test(text))) {
@@ -976,18 +978,27 @@ function classifySingleFieldUnchecked(field: ScannedField, persona?: PersonaData
     };
   }
 
-  // 18. Terms, Privacy Agreement, Verification, and Community Checkboxes
+  // 18. Terms, Privacy Agreement, Verification, and Community Checkboxes / Radios
   if (
     (inputType === 'checkbox' || field.inputType === 'checkbox' || field.tagName === 'input' || field.tagName === 'label' || field.isCustomComponent) &&
-    (/terms|privacy|policy|follow.*company|consent|agree|agreement|verify|accurate|confirm|declaration|certify|communications|whatsapp|joined|community|receive|updates/i.test(text))
+    (/terms|privacy|policy|follow.*company|consent|agree|agreement|verify|accurate|confirm|declaration|certify|communications|whatsapp|joined|community|receive|updates|dishonesty/i.test(text))
   ) {
     const isWhatsAppOrExternalCommunity = /whatsapp|joined.*(?:community|group)/i.test(text);
+    const isRadio = inputType === 'radio' || field.inputType === 'radio';
+    let mappedVal = isWhatsAppOrExternalCommunity ? '' : 'true';
+    if (isRadio) {
+      if (isWhatsAppOrExternalCommunity) {
+        mappedVal = (field.options && field.options.find(o => /^(no|disagree|false)$/i.test(o.trim()))) || 'No';
+      } else {
+        mappedVal = (field.options && field.options.find(o => /^(yes|agree|confirm|accept|true)$/i.test(o.trim()))) || 'Yes';
+      }
+    }
     return {
       ...field,
       fieldType: 'terms',
       confidence: 0.98,
       standardKey: 'terms_agreement',
-      mappedValue: isWhatsAppOrExternalCommunity ? '' : 'true',
+      mappedValue: mappedVal,
     };
   }
 

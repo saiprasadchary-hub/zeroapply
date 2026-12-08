@@ -36,19 +36,21 @@ export default defineConfig({
   },
   build: {
     copyPublicDir: false,
+    chunkSizeWarningLimit: 800,
     rolldownOptions: {
       output: {
         manualChunks(id) {
-          if (id.includes('/src/resume/') || id.includes('/src/resume-autofill/')) return 'resume';
           if (id.includes('/node_modules/react')) return 'react';
           if (id.includes('/node_modules/lucide-react')) return 'icons';
           if (id.includes('/node_modules/pdfjs-dist')) return 'pdf';
           if (id.includes('/node_modules/jszip')) return 'documents';
-          if (id.includes('/node_modules/@firebase/auth')) return 'firebase-auth';
-          if (id.includes('/node_modules/@firebase/firestore')) return 'firebase-firestore';
-          if (id.includes('/node_modules/@firebase/storage')) return 'firebase-storage';
+          if (id.includes('/node_modules/@firebase/auth') || id.includes('/node_modules/firebase/auth')) return 'firebase-auth';
+          if (id.includes('/node_modules/@firebase/firestore') || id.includes('/node_modules/firebase/firestore')) return 'firebase-firestore';
           if (id.includes('/node_modules/firebase') || id.includes('/node_modules/@firebase')) return 'firebase-core';
           if (id.includes('/node_modules/@langchain') || id.includes('/node_modules/langchain')) return 'langchain';
+          if (id.includes('/src/resume/') || id.includes('/src/resume-autofill/')) return 'resume';
+          if (id.includes('/src/cursors/') || id.includes('/src/assets/')) return 'cursor-assets';
+          if (id.includes('/src/ats/')) return 'ats';
         },
       },
     },

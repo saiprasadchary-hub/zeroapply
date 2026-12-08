@@ -396,16 +396,16 @@
 
       <!-- Step Progress Bar -->
       <div class="progress-container" id="modal-progress-container">
-        <div class="progress-track" role="progressbar" aria-valuemin="1" aria-valuemax="5" aria-valuenow="1">
-          <div class="progress-bar-fill" id="modal-progress-bar" style="width: 20%;"></div>
+        <div class="progress-track" role="progressbar" aria-valuemin="1" aria-valuemax="6" aria-valuenow="1">
+          <div class="progress-bar-fill" id="modal-progress-bar" style="width: 16.6%;"></div>
         </div>
-        <div class="progress-status-text" id="modal-progress-text">1/5 pages</div>
+        <div class="progress-status-text" id="modal-progress-text">1/6 pages</div>
       </div>
 
       <!-- Modal Content Body -->
       <div class="artdeco-modal__content" id="modal-content-body">
         
-        <!-- STEP 1: Contact Info (Image 2) -->
+        <!-- STEP 1: Contact Info -->
         <div class="modal-step active" id="step-1" data-step="1">
           <h3 class="step-section-title">Contact info</h3>
 
@@ -458,9 +458,37 @@
               required 
             />
           </div>
+
+          <!-- City / Current Location -->
+          <div class="fb-form-element">
+            <label for="input-city-location">City / Current Location <span class="required-asterisk">*</span></label>
+            <input 
+              type="text" 
+              id="input-city-location" 
+              class="fb-input" 
+              name="cityLocation" 
+              value="" 
+              placeholder="e.g. Hyderabad, Telangana" 
+              required 
+            />
+          </div>
+
+          <!-- Portfolio URL -->
+          <div class="fb-form-element">
+            <label for="input-portfolio-url">Portfolio / Personal Website URL <span class="required-asterisk">*</span></label>
+            <input 
+              type="url" 
+              id="input-portfolio-url" 
+              class="fb-input" 
+              name="portfolioUrl" 
+              value="" 
+              placeholder="https://kspchary.dev" 
+              required 
+            />
+          </div>
         </div>
 
-        <!-- STEP 2: Resume (Image 3) -->
+        <!-- STEP 2: Resume -->
         <div class="modal-step" id="step-2" data-step="2" style="display: none;">
           <h3 class="step-section-title">Resume</h3>
           <p style="font-size: 13px; color: var(--text-secondary); margin-bottom: 14px;">
@@ -584,16 +612,278 @@
 
             <div class="fb-form-element">
               <label for="input-total-experience">Total Experience (Years) <span class="required-asterisk">*</span></label>
-              <input type="number" id="input-total-experience" class="fb-input" min="0" max="40" value="" placeholder="e.g. 2" required />
+              <input type="number" id="input-total-experience" class="fb-input" min="0" max="40" value="" placeholder="e.g. 4" required />
+            </div>
+          </div>
+
+          <!-- Tricky Notice Period (Numeric: 0 for immediate) -->
+          <div class="fb-form-element">
+            <label for="input-notice-period">
+              What is your official notice period in days? (Enter 0 if immediately available) <span class="required-asterisk">*</span>
+            </label>
+            <input type="number" id="input-notice-period" class="fb-input" min="0" max="180" value="" placeholder="e.g. 0" required />
+          </div>
+
+          <!-- Tricky Serving Notice Period Radio -->
+          <div class="fb-form-element">
+            <span class="question-title">
+              Are you currently serving a notice period or already relieved? <span class="required-asterisk">*</span>
+            </span>
+            <div class="radio-group" role="radiogroup" aria-label="Serving notice period or relieved">
+              <label class="radio-option">
+                <input type="radio" name="q_serving_notice" value="No" />
+                <span>No</span>
+              </label>
+              <label class="radio-option">
+                <input type="radio" name="q_serving_notice" value="Yes" />
+                <span>Yes</span>
+              </label>
+            </div>
+          </div>
+
+          <!-- Range Joining Availability Radio -->
+          <div class="fb-form-element">
+            <span class="question-title">
+              How soon you can join? <span class="required-asterisk">*</span>
+            </span>
+            <div class="radio-group" role="radiogroup" aria-label="How soon you can join?">
+              <label class="radio-option">
+                <input type="radio" name="q_how_soon_join" value="0-7" />
+                <span>0-7</span>
+              </label>
+              <label class="radio-option">
+                <input type="radio" name="q_how_soon_join" value="7-15" />
+                <span>7-15</span>
+              </label>
+              <label class="radio-option">
+                <input type="radio" name="q_how_soon_join" value="15-30" />
+                <span>15-30</span>
+              </label>
+              <label class="radio-option">
+                <input type="radio" name="q_how_soon_join" value="30-45" />
+                <span>30-45</span>
+              </label>
+              <label class="radio-option">
+                <input type="radio" name="q_how_soon_join" value="45-60" />
+                <span>45-60</span>
+              </label>
+              <label class="radio-option">
+                <input type="radio" name="q_how_soon_join" value="60+" />
+                <span>60+</span>
+              </label>
+            </div>
+          </div>
+
+          <!-- Compensation / CTC Row -->
+          <div class="form-row">
+            <div class="fb-form-element">
+              <label for="input-expected-salary">Expected Annual CTC (in INR) or Stipend <span class="required-asterisk">*</span></label>
+              <input type="number" id="input-expected-salary" class="fb-input" min="0" value="" placeholder="e.g. 1200000" required />
+            </div>
+
+            <div class="fb-form-element">
+              <label for="input-current-salary">Current Annual CTC (in INR) (0 if fresher) <span class="required-asterisk">*</span></label>
+              <input type="number" id="input-current-salary" class="fb-input" min="0" value="" placeholder="0" required />
             </div>
           </div>
         </div>
 
-        <!-- STEP 4: Additional Questions (Image 4) -->
+        <!-- STEP 4: Technical Skills & Problem Solving (Continuous Tricky Questions) -->
         <div class="modal-step" id="step-4" data-step="4" style="display: none;">
-          <h3 class="step-section-title">Additional Questions</h3>
+          <h3 class="step-section-title">Technical Skills &amp; Problem Solving</h3>
+          <p style="font-size: 13px; color: var(--text-secondary); margin-bottom: 14px;">
+            Screening questions regarding your engineering stack, problem solving depth, and hands-on implementations.
+          </p>
 
-          <!-- Question 1: Office in Hyderabad -->
+          <!-- Tricky Question 1: Python Experience Years -->
+          <div class="fb-form-element" data-test-form-element>
+            <label for="q_python_years">
+              How many years of work experience do you have with Python? <span class="required-asterisk">*</span>
+            </label>
+            <input type="number" id="q_python_years" name="q_python_years" class="fb-input" min="0" max="30" value="" placeholder="e.g. 4" required />
+          </div>
+
+          <!-- Tricky Question 2: React / TypeScript Experience Years -->
+          <div class="fb-form-element" data-test-form-element>
+            <label for="q_react_years">
+              How many years of work experience do you have with React / TypeScript? <span class="required-asterisk">*</span>
+            </label>
+            <input type="number" id="q_react_years" name="q_react_years" class="fb-input" min="0" max="30" value="" placeholder="e.g. 4" required />
+          </div>
+
+          <!-- Tricky Question 3: Rating Scale Dropdown (DSA 1-10) -->
+          <div class="fb-form-element" data-test-form-element>
+            <label for="q_dsa_rating">
+              Rate your Data Structures &amp; Algorithms (DSA) proficiency on a scale of 1-10 <span class="required-asterisk">*</span>
+            </label>
+            <select id="q_dsa_rating" name="q_dsa_rating" class="fb-select" required>
+              <option value="" selected disabled>Select rating (1-10)</option>
+              <option value="1 - Novice">1 - Novice</option>
+              <option value="2">2</option>
+              <option value="3">3</option>
+              <option value="4">4</option>
+              <option value="5 - Competent">5 - Competent</option>
+              <option value="6">6</option>
+              <option value="7">7</option>
+              <option value="8 - Very proficient">8 - Very proficient</option>
+              <option value="9">9</option>
+              <option value="10 - Expert">10 - Expert</option>
+            </select>
+          </div>
+
+          <!-- Tricky Question 4: Primary AI Framework Selection -->
+          <div class="fb-form-element" data-test-form-element>
+            <label for="q_ai_framework">
+              Which primary AI framework do you specialize in for agentic workflows? <span class="required-asterisk">*</span>
+            </label>
+            <select id="q_ai_framework" name="q_ai_framework" class="fb-select" required>
+              <option value="" selected disabled>Select primary framework</option>
+              <option value="LangChain">LangChain</option>
+              <option value="LlamaIndex">LlamaIndex</option>
+              <option value="CrewAI">CrewAI</option>
+              <option value="AutoGen">AutoGen</option>
+              <option value="None of the above">None of the above</option>
+            </select>
+          </div>
+
+          <!-- Tricky Question 5: AI Agents Built (Radio + Rich Textarea) -->
+          <div class="fb-form-element" data-test-form-element>
+            <span class="question-title">
+              Have you built AI agents (not just RAG-based Q&amp;A systems) — e.g., agents that take actions, call tools, or automate multi-step workflows? <span class="required-asterisk">*</span>
+            </span>
+            <div class="radio-group" role="radiogroup" aria-label="Built AI agents">
+              <label class="radio-option">
+                <input type="radio" name="q_ai_agents" value="Yes" />
+                <span>Yes</span>
+              </label>
+              <label class="radio-option">
+                <input type="radio" name="q_ai_agents" value="No" />
+                <span>No</span>
+              </label>
+            </div>
+            <label for="q_ai_agents_desc" style="margin-top: 10px;">
+              Briefly describe one autonomous AI agent project you built, including the tools used and outcome <span class="required-asterisk">*</span>
+            </label>
+            <textarea 
+              id="q_ai_agents_desc" 
+              name="q_ai_agents_desc"
+              class="fb-textarea" 
+              rows="3" 
+              placeholder="Describe the agent architecture, tool-calling mechanisms, local LLMs used, and key outcomes..."
+              required
+            ></textarea>
+          </div>
+
+          <!-- Tricky Question 6: Test Automation & Scraping Tools -->
+          <div class="fb-form-element" data-test-form-element>
+            <label for="q_automation_tools">
+              List the web automation, DOM inspection, or browser scraping tools you have experience with <span class="required-asterisk">*</span>
+            </label>
+            <input 
+              type="text" 
+              id="q_automation_tools" 
+              name="q_automation_tools" 
+              class="fb-input" 
+              placeholder="e.g. Playwright, Puppeteer, DOM Automation" 
+              required 
+            />
+          </div>
+
+        </div>
+
+        <!-- STEP 5: Compliance, Legal & Disqualification Gauntlet (Tricky Disqualifiers) -->
+        <div class="modal-step" id="step-5" data-step="5" style="display: none;">
+          <h3 class="step-section-title">Compliance &amp; Legal Declarations</h3>
+          <p style="font-size: 13px; color: var(--text-secondary); margin-bottom: 14px;">
+            Please answer the following standard screening and qualification declarations accurately.
+          </p>
+
+          <!-- Inverted Disqualifier 1: Felony / Misdemeanor conviction (Must answer No) -->
+          <div class="fb-form-element" data-test-form-element>
+            <span class="question-title">
+              Have you ever been convicted of a felony or misdemeanor that has not been expunged? <span class="required-asterisk">*</span>
+            </span>
+            <div class="radio-group" role="radiogroup" aria-label="Felony or misdemeanor conviction">
+              <label class="radio-option">
+                <input type="radio" name="q_felony_conviction" value="No" />
+                <span>No</span>
+              </label>
+              <label class="radio-option">
+                <input type="radio" name="q_felony_conviction" value="Yes" />
+                <span>Yes</span>
+              </label>
+            </div>
+          </div>
+
+          <!-- Inverted Disqualifier 2: Non-Compete Agreement (Must answer No) -->
+          <div class="fb-form-element" data-test-form-element>
+            <span class="question-title">
+              Are you subject to any non-compete, non-solicitation, or confidentiality agreement that would restrict your work here? <span class="required-asterisk">*</span>
+            </span>
+            <div class="radio-group" role="radiogroup" aria-label="Non-compete agreement">
+              <label class="radio-option">
+                <input type="radio" name="q_non_compete" value="No" />
+                <span>No</span>
+              </label>
+              <label class="radio-option">
+                <input type="radio" name="q_non_compete" value="Yes" />
+                <span>Yes</span>
+              </label>
+            </div>
+          </div>
+
+          <!-- Inverted Disqualifier 3: Disciplinary Termination (Must answer No) -->
+          <div class="fb-form-element" data-test-form-element>
+            <span class="question-title">
+              Have you ever been discharged, suspended, or asked to resign from any previous position for cause? <span class="required-asterisk">*</span>
+            </span>
+            <div class="radio-group" role="radiogroup" aria-label="Discharged or asked to resign">
+              <label class="radio-option">
+                <input type="radio" name="q_disciplinary_termination" value="No" />
+                <span>No</span>
+              </label>
+              <label class="radio-option">
+                <input type="radio" name="q_disciplinary_termination" value="Yes" />
+                <span>Yes</span>
+              </label>
+            </div>
+          </div>
+
+          <!-- Disqualifier 4: Visa Sponsorship Requirement (Must answer No) -->
+          <div class="fb-form-element" data-test-form-element>
+            <span class="question-title">
+              Do you require visa sponsorship now or in the future to work in India? <span class="required-asterisk">*</span>
+            </span>
+            <div class="radio-group" role="radiogroup" aria-label="Visa sponsorship requirement">
+              <label class="radio-option">
+                <input type="radio" name="q_visa_sponsorship" value="No" />
+                <span>No</span>
+              </label>
+              <label class="radio-option">
+                <input type="radio" name="q_visa_sponsorship" value="Yes" />
+                <span>Yes</span>
+              </label>
+            </div>
+          </div>
+
+          <!-- Disqualifier 5: Legal Work Authorization (Must answer Yes) -->
+          <div class="fb-form-element" data-test-form-element>
+            <span class="question-title">
+              Are you legally authorized to work in India without restrictions? <span class="required-asterisk">*</span>
+            </span>
+            <div class="radio-group" role="radiogroup" aria-label="Authorized to work in India">
+              <label class="radio-option">
+                <input type="radio" name="q_work_authorization" value="Yes" />
+                <span>Yes</span>
+              </label>
+              <label class="radio-option">
+                <input type="radio" name="q_work_authorization" value="No" />
+                <span>No</span>
+              </label>
+            </div>
+          </div>
+
+          <!-- Question 6: On-site Work in Hyderabad (Must answer Yes) -->
           <div class="fb-form-element" data-test-form-element>
             <span class="question-title">
               Are you willing to work from our office in Hyderabad for the duration of this internship? <span class="required-asterisk">*</span>
@@ -610,7 +900,7 @@
             </div>
           </div>
 
-          <!-- Question 2: Stipend Comfort -->
+          <!-- Question 7: Stipend Comfort (Must answer Yes) -->
           <div class="fb-form-element" data-test-form-element>
             <span class="question-title">
               The stipend for this internship is ₹20,000–₹25,000/month. Are you comfortable with this? <span class="required-asterisk">*</span>
@@ -627,59 +917,52 @@
             </div>
           </div>
 
-          <!-- Question 3: AI Agents built -->
+          <!-- Question 8: US Timezone Overlap (Must answer Yes) -->
           <div class="fb-form-element" data-test-form-element>
             <span class="question-title">
-              Have you built AI agents (not just RAG-based Q&amp;A systems) — e.g., agents that take actions, call tools, or automate multi-step workflows? Please briefly describe one. <span class="required-asterisk">*</span>
+              Are you comfortable with collaborating across flexible time zones (including 3-4 hours of overlap with US Eastern Time)? <span class="required-asterisk">*</span>
             </span>
-            <div class="radio-group" role="radiogroup" aria-label="Built AI agents">
+            <div class="radio-group" role="radiogroup" aria-label="Time zone collaboration comfort">
               <label class="radio-option">
-                <input type="radio" name="q_ai_agents" value="Yes" />
+                <input type="radio" name="q_timezone_overlap" value="Yes" />
                 <span>Yes</span>
               </label>
               <label class="radio-option">
-                <input type="radio" name="q_ai_agents" value="No" />
+                <input type="radio" name="q_timezone_overlap" value="No" />
                 <span>No</span>
               </label>
             </div>
-            <textarea 
-              id="q_ai_agents_desc" 
-              class="fb-textarea" 
-              rows="3" 
-              style="margin-top: 8px;"
-              placeholder="Briefly describe the agent workflow, tools used, and outcome..."
-            ></textarea>
           </div>
 
-          <!-- Question 4: Python Experience Years -->
+          <!-- Question 9: Pre-employment Background Check Consent (Checkbox) -->
           <div class="fb-form-element" data-test-form-element>
-            <label for="q_python_years">
-              How many years of work experience do you have with Python? <span class="required-asterisk">*</span>
+            <label class="follow-company-checkbox" style="font-weight: 500;">
+              <input type="checkbox" id="q_background_consent" name="q_background_consent" required />
+              <span>I consent to a standard pre-employment background check and verification of credentials <span class="required-asterisk">*</span></span>
             </label>
-            <input type="number" id="q_python_years" name="q_python_years" class="fb-input" min="0" max="30" value="" placeholder="e.g. 2" required />
           </div>
 
-          <!-- Question 5: Visa Sponsorship -->
+          <!-- Question 10: LinkedIn Top Choice Upsell Trap (Must answer No) -->
           <div class="fb-form-element" data-test-form-element>
             <span class="question-title">
-              Do you require visa sponsorship now or in the future? <span class="required-asterisk">*</span>
+              Would you like to mark this application as one of your top choices? (LinkedIn Top Choice) <span class="required-asterisk">*</span>
             </span>
-            <div class="radio-group" role="radiogroup" aria-label="Visa sponsorship">
+            <div class="radio-group" role="radiogroup" aria-label="Mark as top choice">
               <label class="radio-option">
-                <input type="radio" name="q_visa_sponsorship" value="No" />
-                <span>No</span>
+                <input type="radio" name="q_top_choice" value="No, continue without marking" />
+                <span>No, continue without marking</span>
               </label>
               <label class="radio-option">
-                <input type="radio" name="q_visa_sponsorship" value="Yes" />
-                <span>Yes</span>
+                <input type="radio" name="q_top_choice" value="Yes, mark as top choice" />
+                <span>Yes, mark as top choice</span>
               </label>
             </div>
           </div>
 
         </div>
 
-        <!-- STEP 5: Review & Submit (Image 5) -->
-        <div class="modal-step" id="step-5" data-step="5" style="display: none;">
+        <!-- STEP 6: Review & Submit -->
+        <div class="modal-step" id="step-6" data-step="6" style="display: none;">
           <h3 class="step-section-title">Review your application</h3>
 
           <div class="review-summary-box">
@@ -694,18 +977,28 @@
             </div>
 
             <div class="review-summary-item">
-              <div class="review-summary-label">Work from office in Hyderabad</div>
-              <div class="review-summary-value" id="summary-office-info">-</div>
+              <div class="review-summary-label">Work Experience &amp; Notice Period</div>
+              <div class="review-summary-value" id="summary-experience-info">-</div>
             </div>
 
             <div class="review-summary-item">
-              <div class="review-summary-label">Stipend comfort (₹20,000–₹25,000/month)</div>
-              <div class="review-summary-value" id="summary-stipend-info">-</div>
+              <div class="review-summary-label">Compensation &amp; Stipend</div>
+              <div class="review-summary-value" id="summary-compensation-info">-</div>
             </div>
 
             <div class="review-summary-item">
-              <div class="review-summary-label">AI Agents experience</div>
+              <div class="review-summary-label">Technical Skills &amp; DSA Rating</div>
+              <div class="review-summary-value" id="summary-skills-info">-</div>
+            </div>
+
+            <div class="review-summary-item">
+              <div class="review-summary-label">AI Agents Specialization &amp; Architecture</div>
               <div class="review-summary-value" id="summary-agents-info">-</div>
+            </div>
+
+            <div class="review-summary-item">
+              <div class="review-summary-label">Compliance, Legal &amp; Disqualification Checks</div>
+              <div class="review-summary-value" id="summary-compliance-info">-</div>
             </div>
           </div>
 
@@ -731,9 +1024,14 @@
             <p>
               We've notified the recruiter and saved this application in your Applied Jobs tab. You will receive updates via your registered email.
             </p>
-            <button class="artdeco-button artdeco-button--primary" id="btn-success-done" style="padding: 10px 32px; font-size: 16px;">
-              Done
-            </button>
+            <div style="display: flex; gap: 12px; justify-content: center; margin-top: 18px;">
+              <button class="artdeco-button artdeco-button--primary" id="btn-success-done" style="padding: 10px 32px; font-size: 16px;">
+                Done
+              </button>
+              <button class="artdeco-button artdeco-button--secondary" id="btn-upsell-not-now" style="padding: 10px 24px; font-size: 15px;">
+                Not now
+              </button>
+            </div>
           </div>
         </div>
 

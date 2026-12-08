@@ -1,50 +1,80 @@
-const {poly,open,seg,mk,fillet,spring,stepS,register,pointer,disposer,clamp}=HL;
+const {poly,open,mk,spring,stepS,register,pointer,disposer,clamp}=HL;
 function mount({stage,svg,read},value){
  const bag=disposer(),yaw=spring(-.42),pitch=spring(.3),spread=spring(12);
- let strength=value,last='';
- const guides=mk('g',{},svg);
- const guide=mk('path',{class:'dash'},guides);
- const root=mk('g',{},svg);
- const rings=[0,1,2].map(()=>({outer:mk('path',{class:'sil'},root),inner:mk('path',{class:'sil'},root),face:mk('path',{class:'sil','fill-rule':'evenodd'},root),crease:mk('path',{class:'nf lo'},root)}));
- const bar={outer:mk('path',{class:'sil'},root),inner:mk('path',{class:'sil'},root),face:mk('path',{class:'sil hi','fill-rule':'evenodd'},root),crease:mk('path',{class:'nf lo'},root)};
- // The mark stands upright. Rotate actual vertices, rather than an image or SVG plane.
+ let strength=value,last='',selected='saturn',transitionId=0,transitionAnimations=[];
+ const names=['orbit','saturn','comet','rocket','nebula','cloud','mark'];
+ const defs=mk('defs',{},svg);
+ const materialStops={
+  orbit:[['0%','#dffaff'],['20%','#67f2ff'],['43%','#08aeea'],['68%','#3656ed'],['100%','#17135e']],
+  saturn:[['0%','#fff0b8'],['30%','#e9b850'],['62%','#d07c48'],['100%','#7c496f']],
+  comet:[['0%','#f4ffff'],['18%','#a0ffff'],['40%','#34e6d7'],['65%','#299add'],['100%','#343eaf']],
+  rocket:[['0%','#fff7bd'],['20%','#ffd144'],['43%','#ff833b'],['68%','#ed3f65'],['100%','#5929bd']],
+  nebula:[['0%','#fff0ff'],['19%','#ff9bf2'],['42%','#ca5cff'],['66%','#6567ff'],['100%','#172777']],
+  cloud:[['0%','#bffaff'],['27%','#45b8ff'],['62%','#3467ed'],['100%','#272277']],
+  mark:[['0%','#e6fbff'],['24%','#63dafa'],['55%','#426ce9'],['100%','#282164']]
+ };
+ for(const [name,stops] of Object.entries(materialStops)){const gradient=mk('linearGradient',{id:`material-${name}`,x1:'0%',y1:'0%',x2:'75%',y2:'100%'},defs);for(const [offset,color] of stops)mk('stop',{offset,'stop-color':color},gradient);}
+ const rainbow=mk('linearGradient',{id:'material-rainbow',x1:'0%',y1:'100%',x2:'100%',y2:'0%'},defs);for(const [offset,color] of [['0%','#168dff'],['28%','#26d5d2'],['52%','#92d647'],['72%','#ffd63f'],['100%','#ff4c77']])mk('stop',{offset,'stop-color':color},rainbow);
+ const chromeRed=mk('linearGradient',{id:'material-mark-ring',x1:'0%',y1:'0%',x2:'60%',y2:'100%'},defs);for(const [offset,color] of [['0%','#fff'],['12%','#ffb2b6'],['25%','#391014'],['39%','#ff273a'],['52%','#87000f'],['64%','#fff'],['77%','#ed182e'],['90%','#37070e'],['100%','#fff']])mk('stop',{offset,'stop-color':color},chromeRed);
+ const darkChrome=mk('linearGradient',{id:'material-mark-core',x1:'12%',y1:'0%',x2:'88%',y2:'100%'},defs);for(const [offset,color] of [['0%','#fff'],['15%','#64646c'],['30%','#09090d'],['48%','#35070d'],['65%','#e5192b'],['82%','#0a090d'],['100%','#777780']])mk('stop',{offset,'stop-color':color},darkChrome);
+ const groups=Object.fromEntries(names.map(name=>[name,mk('g',{class:'model-shape','data-model-shape':name,style:`filter:drop-shadow(0 7px 7px ${({orbit:'#168dce55',saturn:'#d8913a55',comet:'#00bdb555',rocket:'#e44c7255',nebula:'#9e49e855',cloud:'#398bff66',mark:'#3863d566'})[name]})`},svg)]));
+ const path=(name,cls,attrs={})=>mk('path',{class:cls.includes('sil')?`${cls} mat`:`${cls}`,...(cls.includes('sil')?{style:`fill:url(#material-${name})`}:{}),...attrs},groups[name]);
+ const shapes={
+  orbit:{rings:Array.from({length:3},()=>({outer:path('orbit','sil'),inner:path('orbit','sil'),face:path('orbit','sil',{'fill-rule':'evenodd'}),crease:path('orbit','nf lo')})),planet:path('orbit','sil'),latitude:path('orbit','nf lo'),moon:path('orbit','sil hi'),trail:path('orbit','nf hi',{style:'fill:none;stroke:#41c8f2;stroke-width:2'})},
+  saturn:{back:path('saturn','sil',{'fill-rule':'evenodd',style:'fill:url(#material-mark-ring)'}),backBand:path('saturn','sil lo',{'fill-rule':'evenodd',style:'fill:url(#material-mark-core)'}),backInner:path('saturn','sil',{'fill-rule':'evenodd',style:'fill:url(#material-mark-ring)'}),front:path('saturn','sil hi',{'fill-rule':'evenodd',style:'fill:url(#material-mark-ring)'}),frontBand:path('saturn','sil',{'fill-rule':'evenodd',style:'fill:url(#material-mark-core)'}),frontInner:path('saturn','sil hi',{'fill-rule':'evenodd',style:'fill:url(#material-mark-ring)'}),planet:path('saturn','sil',{style:'fill:url(#material-mark-core)'}),band:path('saturn','nf lo',{style:'fill:none;stroke:#fff;stroke-width:2.2'}),latitude:path('saturn','nf lo',{style:'fill:none;stroke:#fff;stroke-width:1.8'}),planetGlint:path('saturn','nf hi',{style:'fill:none;stroke:#fff;stroke-width:3;stroke-linecap:round;opacity:.92'}),ringGlint:path('saturn','nf hi',{style:'fill:none;stroke:#fff;stroke-width:2.4;stroke-linecap:round;opacity:.9'}),moon:path('saturn','sil hi',{style:'fill:url(#material-mark-ring)'})},
+  comet:{tail:path('comet','sil'),tailLine:path('comet','nf lo'),tailGlint:path('comet','nf hi',{style:'fill:none;stroke:#a6fbff;stroke-width:2.4'}),core:path('comet','sil'),coreLine:path('comet','nf hi'),fragment:path('comet','sil hi')},
+  rocket:{flame:path('rocket','sil'),flameCore:path('rocket','sil hi'),body:path('rocket','sil'),nose:path('rocket','sil hi'),fins:path('rocket','sil'),stripe:path('rocket','nf hi',{style:'fill:none;stroke:#ffe29a;stroke-width:2.5'}),window:path('rocket','sil hi'),windowLine:path('rocket','nf lo'),port:path('rocket','sil hi')},
+  nebula:{loops:Array.from({length:3},()=>({outer:path('nebula','sil'),inner:path('nebula','sil'),face:path('nebula','sil',{'fill-rule':'evenodd'}),crease:path('nebula','nf lo')})),star:path('nebula','sil hi'),starLine:path('nebula','nf lo'),moon:path('nebula','sil'),spark:path('nebula','nf hi',{style:'fill:none;stroke:#ffc4f3;stroke-width:2.4'})},
+  cloud:{body:path('cloud','sil'),lower:path('cloud','sil hi'),orbit:path('cloud','sil',{style:'fill:url(#material-rainbow)'}),orbitLine:path('cloud','nf hi',{style:'fill:none;stroke:#fff;stroke-width:1.6'}),star:path('cloud','sil hi'),glint:path('cloud','nf hi',{style:'fill:none;stroke:#fff;stroke-width:2'})},
+  mark:{rings:Array.from({length:2},()=>({outer:path('mark','sil',{style:'fill:url(#material-mark-ring)'}),inner:path('mark','sil',{style:'fill:url(#material-mark-ring)'}),face:path('mark','sil',{'fill-rule':'evenodd',style:'fill:url(#material-mark-ring)'}),shine:path('mark','nf hi',{style:'fill:none;stroke:#a52a38;stroke-width:1;opacity:.45'} )})),core:path('mark','sil',{style:'fill:url(#material-mark-core)'}),coreLine:path('mark','nf lo',{style:'fill:none;stroke:#71232b;stroke-width:1;opacity:.5'}),star:path('mark','sil hi',{style:'fill:url(#material-mark-ring)'}),glint:path('mark','nf hi',{style:'fill:none;stroke:#ba5360;stroke-width:1;opacity:.5'})}
+ };
  function P(x,y,z){
   const cy=Math.cos(yaw.x),sy=Math.sin(yaw.x),cx=Math.cos(pitch.x),sx=Math.sin(pitch.x);
-  const a=x*cy+z*sy,b=-x*sy+z*cy,c=y*cx-b*sx,d=y*sx+b*cx;
-  const perspective=650/(650-d);
+  const a=x*cy+z*sy,b=-x*sy+z*cy,c=y*cx-b*sx,d=y*sx+b*cx,perspective=650/(650-d);
   return [200-(a*.99+c*.08)*perspective,160+(c*.99-a*.08)*perspective];
  }
- function ring(radius,z,start=0,end=Math.PI*2){return Array.from({length:97},(_,i)=>{const a=start+(end-start)*i/96;return P(Math.cos(a)*radius,Math.sin(a)*radius,z);});}
- const outline=fillet([[-16,-135],[16,-135],[16,135],[-16,135]],[1.2,1.2,1.2,1.2],5);
- const inset=fillet([[-8,-125],[8,-125],[8,125],[-8,125]],[.8,.8,.8,.8],5);
- function beam(points,z){return points.map(([x,y])=>P(x*.84+y*.54,-x*.54+y*.84,z));}
- function draw(){
-  const key=[yaw.x,pitch.x,spread.x].map(v=>v.toFixed(4)).join(',');if(key===last)return;last=key;
-  guide.setAttribute('d',open(ring(102,-30))+seg([55,160],[345,160])+seg([200,22],[200,298]));
-  // Far ring first; opaque faces cover the geometry behind them.
-  rings.forEach((r,i)=>{
-   const z=(i-1)*(10+spread.x),back=z-7,outer=ring(88,z),inner=ring(75,z);
-   const angle=Math.atan2(Math.sin(pitch.x),-Math.sin(yaw.x));
-   const arc=(radius,depth,opposite)=>ring(radius,depth,angle+(opposite?Math.PI:0),angle+(opposite?Math.PI*2:Math.PI));
-   r.outer.setAttribute('d',poly([...arc(88,back,false),...arc(88,z,false).reverse()]));
-   r.inner.setAttribute('d',poly([...arc(75,back,true),...arc(75,z,true).reverse()]));
-   r.face.setAttribute('d',poly(outer)+poly(inner.reverse()));
-   r.crease.setAttribute('d',open(ring(85,z,angle,angle+Math.PI)));
-  });
-  const z=26+spread.x,front=beam(outline,z),hole=beam(inset,z),back=beam(outline,z-9),inside=beam(inset,z-9);
-  bar.outer.setAttribute('d',poly([...back,...front.slice().reverse()]));
-  bar.inner.setAttribute('d',poly([...inside,...hole.slice().reverse()]));
-  bar.face.setAttribute('d',poly(front)+poly(hole.reverse()));
-  bar.crease.setAttribute('d',open(beam([[-12,-131],[-12,131]],z)));
+ function circle(r,z,cx=0,cy=0,tilt=0,start=0,end=Math.PI*2){return Array.from({length:65},(_,i)=>{const a=start+(end-start)*i/64;return P(cx+Math.cos(a)*r,cy+Math.sin(a)*r*Math.cos(tilt),z+Math.sin(a)*r*Math.sin(tilt));});}
+ const closed=points=>poly(points),line=points=>open(points.map(([x,y,z])=>P(x,y,z)));
+ function drawOrbit(){
+  const s=shapes.orbit,z=20+spread.x*.25;
+  s.rings.forEach((r,i)=>{const depth=(i-1)*10,back=depth-7,angle=Math.atan2(Math.sin(pitch.x),-Math.sin(yaw.x));const arc=(rad,d,other)=>circle(rad,d,0,0,0,angle+(other?Math.PI:0),angle+(other?Math.PI*2:Math.PI));
+   r.outer.setAttribute('d',closed([...arc(88,back,false),...arc(88,depth,false).reverse()]));r.inner.setAttribute('d',closed([...arc(75,back,true),...arc(75,depth,true).reverse()]));r.face.setAttribute('d',closed(circle(88,depth))+closed(circle(75,depth).reverse()));r.crease.setAttribute('d',line(circle(84,depth,0,0,0,angle,angle+Math.PI)));});
+  s.planet.setAttribute('d',closed(circle(32,z)));s.latitude.setAttribute('d',line(circle(24,z+1,0,0,.45,-Math.PI,Math.PI)));s.moon.setAttribute('d',closed(circle(8,z+10,-31,-27)));s.trail.setAttribute('d',line(circle(101,-15,0,0,.32,-.15,2.7)));
  }
+ function drawSaturn(){const s=shapes.saturn,z=28+spread.x*.2,tilt=.72;const annulus=(a,b,depth,from,to)=>closed([...circle(a,depth,0,0,tilt,from,to),...circle(b,depth,0,0,tilt,to,from)]);
+  s.back.setAttribute('d',annulus(98,90,-8,Math.PI,Math.PI*2));s.backBand.setAttribute('d',annulus(72,64,-4,Math.PI,Math.PI*2));s.backInner.setAttribute('d',annulus(47,39,-2,Math.PI,Math.PI*2));s.front.setAttribute('d',annulus(98,90,8,0,Math.PI));s.frontBand.setAttribute('d',annulus(72,64,11,0,Math.PI));s.frontInner.setAttribute('d',annulus(47,39,13,0,Math.PI));
+  s.planet.setAttribute('d',closed(circle(35,z)));s.band.setAttribute('d',line(circle(27,z+1,0,0,.3,-Math.PI,Math.PI)));s.latitude.setAttribute('d',line(circle(21,z+2,0,0,-.35,-Math.PI*.72,Math.PI*.72)));s.planetGlint.setAttribute('d',line([[-17,-22,z+34],[-10,-27,z+34],[-2,-29,z+34]]));s.ringGlint.setAttribute('d',line(circle(94,9,0,0,.72,-2.25,-1.15)));s.moon.setAttribute('d',closed(circle(7,z+12,48,-40)));
+ }
+ function drawComet(){const s=shapes.comet,z=20+spread.x*.25;const tail=[[-22,-19,z],[-43,-32,z-4],[-89,-54,z-7],[-61,-9,z-3],[-91,27,z-8],[-40,10,z-4],[-19,20,z]];
+  s.tail.setAttribute('d',closed(tail.map(([x,y,d])=>P(x,y,d))));s.tailLine.setAttribute('d',line([[-30,-5,z+1],[-52,-3,z-2],[-73,4,z-4]]));s.tailGlint.setAttribute('d',line([[-27,-12,z+2],[-46,-20,z],[-67,-25,z-2]]));s.core.setAttribute('d',closed(circle(31,z)));s.coreLine.setAttribute('d',line(circle(22,z+1,0,0,.5,-Math.PI*.72,Math.PI*.2)));s.fragment.setAttribute('d',closed(circle(8,z+12,40,-37)));
+ }
+ function drawRocket(){const s=shapes.rocket,z=19+spread.x*.25;
+  s.flame.setAttribute('d',closed([[-13,57,z],[0,100+spread.x*.5,z-2],[13,57,z]] .map(([x,y,d])=>P(x,y,d))));s.flameCore.setAttribute('d',closed([[-5,60,z+2],[0,84+spread.x*.3,z+2],[5,60,z+2]].map(([x,y,d])=>P(x,y,d))));
+  s.body.setAttribute('d',closed([[-27,45,z],[ -25,-37,z],[0,-83,z+2],[25,-37,z],[27,45,z]].map(([x,y,d])=>P(x,y,d))));
+  s.nose.setAttribute('d',closed([[-14,-47,z+5],[0,-75,z+5],[14,-47,z+5]].map(([x,y,d])=>P(x,y,d))));
+  s.fins.setAttribute('d',closed([[-25,22,z-1],[-51,57,z-3],[-22,48,z+1],[22,48,z+1],[51,57,z-3],[25,22,z-1]].map(([x,y,d])=>P(x,y,d))));
+  s.stripe.setAttribute('d',line([[-19,0,z+4],[0,9,z+6],[19,0,z+4]]));s.window.setAttribute('d',closed(circle(14,z+13,0,-19)));s.windowLine.setAttribute('d',line(circle(10,z+14,0,-19,.65,-Math.PI,Math.PI)));s.port.setAttribute('d',closed(circle(4,z+14,0,29)));
+ }
+ function drawNebula(){const s=shapes.nebula,z=22+spread.x*.2;const specs=[[62,43,0,-9,-.15],[53,37,22,10,.7],[53,37,-22,10,-.7]];
+  s.loops.forEach((loop,i)=>{const [rx,ry,x,y,t]=specs[i],ellipse=(radX,radY,baseZ)=>Array.from({length:65},(_,n)=>{const a=n*Math.PI*2/64;return P(x+Math.cos(a)*radX,y+Math.sin(a)*radY*Math.cos(t),baseZ+Math.sin(a)*radY*Math.sin(t));}),crease=Array.from({length:33},(_,n)=>{const a=n*Math.PI/32;return [x+Math.cos(a)*(rx-5),y+Math.sin(a)*(ry-5)*Math.cos(t),z+4+Math.sin(a)*(ry-5)*Math.sin(t)];});loop.outer.setAttribute('d',closed(ellipse(rx,ry,z-4)));loop.inner.setAttribute('d',closed(ellipse(rx-8,ry-8,z+4)));loop.face.setAttribute('d',closed(ellipse(rx,ry,z))+closed(ellipse(rx-8,ry-8,z).reverse()));loop.crease.setAttribute('d',line(crease));});
+  s.star.setAttribute('d',closed(circle(22,z+18)));s.starLine.setAttribute('d',line(circle(14,z+19,0,0,.45,-Math.PI,Math.PI)));s.moon.setAttribute('d',closed(circle(7,z+12,48,-38)));s.spark.setAttribute('d',line([[-45,-35,z+15],[-45,-23,z+15]])+line([[-51,-29,z+15],[-39,-29,z+15]]));
+ }
+ function drawCloud(){const s=shapes.cloud,z=24+spread.x*.2;
+  const cloud=[[-68,24],[-69,8],[-64,-4],[-54,-12],[-41,-14],[-37,-28],[-26,-39],[-10,-44],[7,-41],[21,-33],[27,-20],[43,-20],[57,-14],[65,-3],[65,12],[58,23]];
+  s.body.setAttribute('d',closed(cloud.map(([x,y])=>P(x,y,z))));s.lower.setAttribute('d',closed([[-59,10],[56,10],[58,23],[-58,23]].map(([x,y])=>P(x,y,z+6))));
+  const swoosh=[[-82,30],[-55,36],[-20,31],[18,20],[54,4],[74,-12],[69,-22],[86,-13],[83,1],[65,17],[34,32],[-8,43],[-48,46],[-76,40]];
+  s.orbit.setAttribute('d',closed(swoosh.map(([x,y])=>P(x,y,z+18))));s.orbitLine.setAttribute('d',line([[-66,36],[-28,36],[12,27],[48,12],[70,-4]] .map(([x,y])=>[x,y,z+19])));
+  const star=[[-4,-74],[1,-55],[20,-50],[1,-45],[-4,-27],[-9,-45],[-28,-50],[-9,-55]];s.star.setAttribute('d',closed(star.map(([x,y])=>P(x,y,z+12))));s.glint.setAttribute('d',line([[-4,-69,z+13],[-4,-31,z+13]])+line([[-23,-50,z+13],[15,-50,z+13]]));
+ }
+ function drawMark(){const s=shapes.mark,z=24+spread.x*.2,angles=[-.58,.58];s.rings.forEach((ring,i)=>{const tilt=angles[i],outer=81,inner=72,depth=(i?5:-5),arc=(r,d,start,end)=>circle(r,d,0,0,tilt,start,end);ring.outer.setAttribute('d',closed([...arc(outer,depth-6,-Math.PI/2,Math.PI/2),...arc(outer,depth,Math.PI/2,-Math.PI/2)]));ring.inner.setAttribute('d',closed([...arc(inner,depth-6,-Math.PI/2,Math.PI/2),...arc(inner,depth,Math.PI/2,-Math.PI/2)]));ring.face.setAttribute('d',closed(arc(outer,depth,-Math.PI,Math.PI))+closed(arc(inner,depth,Math.PI,-Math.PI)));ring.shine.setAttribute('d',line(arc(outer-3,depth+1,-Math.PI*.45,Math.PI*.28)));});s.core.setAttribute('d',closed(circle(32,z)));s.coreLine.setAttribute('d',line(circle(21,z+2,0,0,.45,-Math.PI,Math.PI)));s.star.setAttribute('d',closed(circle(12,z+15,48,-64)));s.glint.setAttribute('d',line(circle(8,z+16,48,-64,.5,-Math.PI*.65,Math.PI*.1)));}
+ const renderers={orbit:drawOrbit,saturn:drawSaturn,comet:drawComet,rocket:drawRocket,nebula:drawNebula,cloud:drawCloud,mark:drawMark};
+ function draw(){const key=[yaw.x,pitch.x,spread.x,selected].map(v=>typeof v==='number'?v.toFixed(4):v).join(',');if(key===last)return;last=key;renderers[selected]();}
  const loop=register(stage,dt=>{const a=stepS(yaw,dt),b=stepS(pitch,dt),c=stepS(spread,dt);draw();return a||b||c;});bag.add(loop.unregister);
- function move([x,y]){
-  const u=clamp((200-x)/140,-1,1),v=clamp((y-160)/130,-1,1);
-  yaw.t=-.42+u*.38;pitch.t=.3-v*.26;spread.t=12+(1-v)*strength*.45;
-  read.textContent='explore';loop.wake();
- }
+ function move([x,y]){const u=clamp((200-x)/140,-1,1),v=clamp((y-160)/130,-1,1);yaw.t=-.42+u*.38;pitch.t=.3-v*.26;spread.t=12+(1-v)*strength*.45;read.textContent='explore';loop.wake();}
  bag.add(pointer(stage,{move,leave(){yaw.t=-.42;pitch.t=.3;spread.t=12;read.textContent='rest';loop.wake();}}));
  bag.add(()=>svg.replaceChildren());draw();
- return {set(v){strength=v;},destroy:bag.dispose};
+ function clearTransition(){transitionId++;for(const animation of transitionAnimations)animation.cancel();transitionAnimations=[];for(const [key,group] of Object.entries(groups)){group.style.display=key===selected?'':'none';for(const part of group.children){part.style.opacity='';part.style.transform='';}}}
+ function animateParts(group,direction,id){const parts=[...group.children],entering=direction==='in';for(const [index,part] of parts.entries()){const angle=(index/Math.max(parts.length,1))*Math.PI*2,dx=Math.cos(angle)*(entering?26:46),dy=Math.sin(angle)*(entering?24:40),turn=(index%2?1:-1)*(entering?10:17);const frames=entering?[{opacity:0,transform:`translate(${dx}px, ${dy}px) rotate(${turn}deg) scale(.72)`},{opacity:1,transform:'translate(0px, 0px) rotate(0deg) scale(1)'}]:[{opacity:1,transform:'translate(0px, 0px) rotate(0deg) scale(1)'},{opacity:0,transform:`translate(${dx}px, ${dy}px) rotate(${turn}deg) scale(.72)`}];const animation=part.animate(frames,{duration:entering?620:480,delay:entering?index*38:index*24,easing:'cubic-bezier(.22,.72,.2,1)',fill:'both'});transitionAnimations.push(animation);}return Promise.allSettled(transitionAnimations.map(animation=>animation.finished)).then(()=>id===transitionId);}
+ return {set(v){strength=v;loop.wake();},setModel(name){if(name!=='saturn'||name===selected)return;clearTransition();const from=selected,id=transitionId;selected=name;read.textContent=`${name} forming`;if(matchMedia('(prefers-reduced-motion: reduce)').matches){for(const [key,group] of Object.entries(groups))group.style.display=key===name?'':'none';last='';draw();return;}const outgoing=groups[from],incoming=groups[name];animateParts(outgoing,'out',id).then(done=>{if(!done)return;outgoing.style.display='none';for(const part of outgoing.children){part.style.opacity='';part.style.transform='';}incoming.style.display='';return animateParts(incoming,'in',id);}).then(done=>{if(!done)return;for(const part of incoming.children){part.style.opacity='';part.style.transform='';}transitionAnimations=[];read.textContent='rest';});last='';draw();loop.wake();},destroy:bag.dispose};
 }
-hairline({name:'zero-mark',means:'An upright ZeroApply mark: the pointer turns its solid rings and opens the space between them.',rules:[1,3,5,6,7,8,10],range:[10,20,30],tour:[[125,160],[270,145],[200,70],null],mount});
+hairline({name:'cosmic-models',means:'Five cursor-responsive cosmic forms share one stage. Choose a model, then tilt it with your pointer.',rules:[1,3,5,6,7,8,9,10],range:[10,20,30],tour:[[125,160],[270,145],[200,70],null],mount});

@@ -3,14 +3,12 @@ import { chromium } from 'playwright-core';
 import { AutoApplyOrchestrator } from '../src/agent/workflow/orchestrator';
 import type { WebviewTarget } from '../src/agent/domScanner/injectedScanner';
 import type { PersonaData } from '../src/types';
-const server = await chromium.launchServer({ channel: 'chrome', headless: true });
-const browser = await chromium.connect(server.wsEndpoint());
+const browser = await chromium.launch({ channel: 'chrome', headless: true });
 try {
   const page = await browser.newPage();
-  await page.route('https://www.linkedin.com/**', route => route.fulfill({ contentType: 'text/html', body: '<dialog open><h2>Apply to Fixture Company</h2><div role="alert" class="artdeco-inline-feedback--error">Fixture validation failed</div><button id="next">Next</button></dialog>' }));
-  await page.goto('https://www.linkedin.com/jobs/view/123456/');
+  await page.setContent('<dialog open><h2>Apply to Fixture Company</h2><div role="alert" class="artdeco-inline-feedback--error">Fixture validation failed</div><button id="next">Next</button></dialog>');
   await page.evaluate(`window.nextClicks = 0; document.querySelector('#next').addEventListener('click', () => window.nextClicks++);`);
-  const target = { executeJavaScript: <T>(script: string): Promise<T> => page.evaluate<T>(script), getURL: () => page.url() } as WebviewTarget;
+  const target = { executeJavaScript: <T>(script: string): Promise<T> => page.evaluate<T>(script), getURL: () => 'https://www.linkedin.com/jobs/view/123456/' } as WebviewTarget;
   const result = await new AutoApplyOrchestrator().runApplication(target, { fullName: 'Fixture', location: 'Hyderabad, India', employmentStatus: 'fresher', experienceYears: 0, minSalary: 0, targetRoles: ['Engineer'], techStack: [] } as unknown as PersonaData, { maxSteps: 1, stepDelayMs: 0, allowSubmit: true });
   assert.notEqual(result.outcome, 'submitted');
   assert.equal(await page.evaluate('window.nextClicks'), 0, 'Unresolved audit must not dispatch Next');
@@ -35,4 +33,4 @@ try {
   assert.equal(await page.evaluate('window.nextClicks'), 0);
   assert.notEqual(pendingRating.outcome, 'submitted');
   console.log('Audit and submission gates passed: unresolved validation and review-only runs dispatch no forward click.');
-} finally { try { await browser.close(); } finally { await server.kill(); } }
+} finally { await browser.close(); }

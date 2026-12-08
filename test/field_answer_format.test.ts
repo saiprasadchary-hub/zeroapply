@@ -40,6 +40,26 @@ assert.equal(resolveFieldScreeningFact({ label: 'Can you join within 15 days?', 
 assert.equal(formatFieldAnswer('Seven lakhs', { label: 'Expected salary', inputType: 'number' }), '');
 assert.equal(parseAnswer('2', { inputType: 'radio', options: ['1 year', '2 years'], validationError: 'Enter a whole number' }).answer, '2 years');
 
+// Range bucket joining availability verification:
+const joinBuckets = ['0-7', '7-15', '15-30', '30-45', '45-60', '60+'];
+const howSoonField = { label: 'How soon you can join?', inputType: 'radio', options: joinBuckets };
+assert.equal(resolveFieldScreeningFact(howSoonField, persona), '0-7', 'Fresher must match 0-7 joining range');
+assert.equal((await resolveQuestion(howSoonField, persona)).answer, '0-7', 'Question resolver must return 0-7 for fresher');
+assert.equal((await resolveQuestionCognitively(howSoonField, persona)).answer, '0-7', 'Cognitive resolver must return 0-7 for fresher');
+assert.equal(formatFieldAnswer('Immediately', howSoonField), '0-7', 'Immediately must format to 0-7');
+assert.equal(formatFieldAnswer('0', howSoonField), '0-7', '0 days must format to 0-7');
+assert.equal(formatFieldAnswer('30', howSoonField), '15-30', '30 days must format to 15-30');
+assert.equal(formatFieldAnswer('60', howSoonField), '45-60', '60 days must format to 45-60');
+assert.equal(formatFieldAnswer('90', howSoonField), '60+', '90 days must format to 60+');
+assert.equal(resolveFieldScreeningFact(howSoonField, { ...persona, employmentStatus: 'currently_working', noticePeriodDays: 30 }), '15-30');
+assert.equal((await resolveQuestion(howSoonField, { ...persona, employmentStatus: 'currently_working', noticePeriodDays: 30 })).answer, '15-30');
+
+// Privacy Policy & accurate information consent verification:
+const privacyConsentLabel = 'By clicking "Yes" you agree to our Privacy Policy and data processing. Providing accurate information is essential, as any dishonesty may lead to rejection of an application or termination.*';
+const privacyConsentField = { label: privacyConsentLabel, inputType: 'radio', options: ['Yes', 'No'] };
+assert.equal(resolveFieldScreeningFact(privacyConsentField, persona), 'Yes');
+assert.equal((await resolveQuestion(privacyConsentField, persona)).answer, 'Yes');
+
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
 try {
   const page = await browser.newPage();

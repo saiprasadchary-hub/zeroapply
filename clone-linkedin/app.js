@@ -88,7 +88,7 @@
   // --- State Variables ---
   let activeJobId = '4461474023';
   let currentModalStep = 1;
-  const TOTAL_STEPS = 5;
+  const TOTAL_STEPS = 6;
 
   // --- DOM References ---
   const modalOverlay = document.getElementById('easy-apply-modal-overlay');
@@ -120,10 +120,13 @@
   const inputEmail = document.getElementById('input-email-address');
   const inputPhoneCountry = document.getElementById('input-phone-country');
   const inputPhoneNumber = document.getElementById('input-phone-number');
+  const inputCityLocation = document.getElementById('input-city-location');
+  const inputPortfolioUrl = document.getElementById('input-portfolio-url');
   const resumeItems = document.querySelectorAll('.resume-item');
   const btnUploadResumeTrigger = document.getElementById('btn-upload-resume-trigger');
   const resumeFileUploadInput = document.getElementById('resume-file-upload-input');
   const btnSuccessDone = document.getElementById('btn-success-done');
+  const btnUpsellNotNow = document.getElementById('btn-upsell-not-now');
 
   // Toast Helper
   function showToast(message) {
@@ -225,21 +228,32 @@
     modalProgressBar.style.width = `${percent}%`;
     modalProgressText.textContent = `${stepNumber}/${TOTAL_STEPS} pages`;
 
-    // Footer button visibility
+    // Footer button visibility & labels
     if (stepNumber === 1) {
       modalBackBtn.style.display = 'none';
       modalNextBtn.style.display = 'inline-flex';
+      modalNextBtn.textContent = 'Next';
+      modalNextBtn.setAttribute('aria-label', 'Continue to next step');
+      modalSubmitBtn.style.display = 'none';
+    } else if (stepNumber === 5) {
+      modalBackBtn.style.display = 'inline-flex';
+      modalNextBtn.style.display = 'inline-flex';
+      modalNextBtn.textContent = 'Review';
+      modalNextBtn.setAttribute('aria-label', 'Review your application');
       modalSubmitBtn.style.display = 'none';
     } else if (stepNumber === TOTAL_STEPS) {
       modalBackBtn.style.display = 'inline-flex';
       modalNextBtn.style.display = 'none';
       modalSubmitBtn.style.display = 'inline-flex';
+      modalSubmitBtn.textContent = 'Submit application';
 
-      // Refresh Step 5 Summary
+      // Refresh Step 6 Summary
       populateReviewSummary();
     } else {
       modalBackBtn.style.display = 'inline-flex';
       modalNextBtn.style.display = 'inline-flex';
+      modalNextBtn.textContent = 'Next';
+      modalNextBtn.setAttribute('aria-label', 'Continue to next step');
       modalSubmitBtn.style.display = 'none';
     }
   }
@@ -248,35 +262,77 @@
   function populateReviewSummary() {
     const summaryContact = document.getElementById('summary-contact-info');
     const summaryResume = document.getElementById('summary-resume-info');
-    const summaryOffice = document.getElementById('summary-office-info');
-    const summaryStipend = document.getElementById('summary-stipend-info');
+    const summaryExperience = document.getElementById('summary-experience-info');
+    const summaryCompensation = document.getElementById('summary-compensation-info');
+    const summarySkills = document.getElementById('summary-skills-info');
     const summaryAgents = document.getElementById('summary-agents-info');
+    const summaryCompliance = document.getElementById('summary-compliance-info');
 
+    // 1. Contact info
     if (summaryContact) {
       const email = inputEmail && inputEmail.value ? inputEmail.value : 'Not selected';
       const country = inputPhoneCountry && inputPhoneCountry.value ? inputPhoneCountry.value : '';
       const phone = inputPhoneNumber && inputPhoneNumber.value ? inputPhoneNumber.value : 'Not provided';
-      summaryContact.textContent = `Sai Prasad Chary Kammari · ${email} · ${country} ${phone}`.trim();
+      const city = inputCityLocation && inputCityLocation.value ? inputCityLocation.value : 'Hyderabad';
+      const portfolio = inputPortfolioUrl && inputPortfolioUrl.value ? inputPortfolioUrl.value : 'https://kspchary.dev';
+      summaryContact.textContent = `Sai Prasad Chary Kammari · ${email} · ${country} ${phone} · ${city} · ${portfolio}`.trim();
     }
 
+    // 2. Resume
     const selectedResume = document.querySelector('.resume-item.selected');
     if (summaryResume) {
       summaryResume.textContent = selectedResume ? (selectedResume.getAttribute('data-resume-name') || 'Resume selected') : 'No resume selected';
     }
 
-    const officeRadio = document.querySelector('input[name="q_office_hyderabad"]:checked');
-    if (summaryOffice) {
-      summaryOffice.textContent = officeRadio ? officeRadio.value : 'Not answered';
+    // 3. Work experience & notice
+    if (summaryExperience) {
+      const title = document.getElementById('input-job-title')?.value || 'Software Engineer';
+      const company = document.getElementById('input-company-name')?.value || 'Impulsesearch';
+      const loc = document.getElementById('input-location')?.value || 'Hyderabad';
+      const exp = document.getElementById('input-total-experience')?.value || '4';
+      const noticeDays = document.getElementById('input-notice-period')?.value || '0';
+      const servingNotice = document.querySelector('input[name="q_serving_notice"]:checked')?.value || 'No';
+      const howSoon = document.querySelector('input[name="q_how_soon_join"]:checked')?.value || '0-7';
+      summaryExperience.textContent = `${title} at ${company} (${loc}) · ${exp} yrs total exp · Notice: ${noticeDays} days (Serving notice: ${servingNotice}) · Joining: ${howSoon}`;
     }
 
-    const stipendRadio = document.querySelector('input[name="q_stipend_comfort"]:checked');
-    if (summaryStipend) {
-      summaryStipend.textContent = stipendRadio ? stipendRadio.value : 'Not answered';
+    // 4. Compensation
+    if (summaryCompensation) {
+      const expected = document.getElementById('input-expected-salary')?.value || '1200000';
+      const current = document.getElementById('input-current-salary')?.value || '0';
+      summaryCompensation.textContent = `Expected: ₹${expected} · Current: ₹${current}`;
     }
 
-    const agentsRadio = document.querySelector('input[name="q_ai_agents"]:checked');
+    // 5. Technical skills & DSA rating
+    if (summarySkills) {
+      const py = document.getElementById('q_python_years')?.value || '4';
+      const react = document.getElementById('q_react_years')?.value || '4';
+      const dsa = document.getElementById('q_dsa_rating')?.value || '8 - Very proficient';
+      const framework = document.getElementById('q_ai_framework')?.value || 'LangChain';
+      const tools = document.getElementById('q_automation_tools')?.value || 'Playwright, Puppeteer, DOM Automation';
+      summarySkills.textContent = `Python: ${py} yrs · React/TS: ${react} yrs · DSA: ${dsa} · Framework: ${framework} · Tools: ${tools}`;
+    }
+
+    // 6. AI agents experience
     if (summaryAgents) {
-      summaryAgents.textContent = agentsRadio ? agentsRadio.value : 'Not answered';
+      const agentsRadio = document.querySelector('input[name="q_ai_agents"]:checked')?.value || 'Yes';
+      const desc = document.getElementById('q_ai_agents_desc')?.value || 'Autonomous tool-calling agent with local LLM';
+      summaryAgents.textContent = `Built agents: ${agentsRadio} · Description: "${desc}"`;
+    }
+
+    // 7. Compliance & Legal declarations
+    if (summaryCompliance) {
+      const auth = document.querySelector('input[name="q_work_authorization"]:checked')?.value || 'Yes';
+      const visa = document.querySelector('input[name="q_visa_sponsorship"]:checked')?.value || 'No';
+      const felony = document.querySelector('input[name="q_felony_conviction"]:checked')?.value || 'No';
+      const nonCompete = document.querySelector('input[name="q_non_compete"]:checked')?.value || 'No';
+      const discharge = document.querySelector('input[name="q_disciplinary_termination"]:checked')?.value || 'No';
+      const office = document.querySelector('input[name="q_office_hyderabad"]:checked')?.value || 'Yes';
+      const stipend = document.querySelector('input[name="q_stipend_comfort"]:checked')?.value || 'Yes';
+      const tz = document.querySelector('input[name="q_timezone_overlap"]:checked')?.value || 'Yes';
+      const bg = document.getElementById('q_background_consent')?.checked ? 'Consented' : 'Pending';
+      const topChoice = document.querySelector('input[name="q_top_choice"]:checked')?.value || 'No, continue without marking';
+      summaryCompliance.textContent = `Auth: ${auth} | Visa: ${visa} | Felony: ${felony} | Non-compete: ${nonCompete} | Discharge: ${discharge} | Office: ${office} | Stipend: ${stipend} | US TZ: ${tz} | Background check: ${bg} | Top choice: ${topChoice}`;
     }
   }
 
@@ -395,6 +451,14 @@
   // Done button after success
   if (btnSuccessDone) {
     btnSuccessDone.addEventListener('click', () => {
+      closeEasyApplyModal();
+      selectJob(activeJobId);
+    });
+  }
+
+  // Not now upsell dismissal button
+  if (btnUpsellNotNow) {
+    btnUpsellNotNow.addEventListener('click', () => {
       closeEasyApplyModal();
       selectJob(activeJobId);
     });

@@ -13,6 +13,7 @@ import {
   handleLinkedInJobSafetyReminder,
 } from '../stealth';
 import { orchestrator } from '../workflow/orchestrator';
+import { checkpointFor } from '../workflow/automationStore';
 import { ensureVisualCursor } from '../stealth/agentCursor';
 import { processTracker } from '../tracker/processTracker';
 import { waitForPageSettled, waitForJobDetailPaneSettled, waitForEasyApplyModalOpened } from '../navigation/pageSettler';
@@ -253,7 +254,12 @@ export class AutoApplyEngine {
           }
 
           const cardMeta = detectedCards[cardIndex];
-          if (cardMeta && (cardMeta.isApplied || ApplicationLogger.hasSubmitted({ jobUrl: cardMeta.url, jobTitle: cardMeta.title, companyName: cardMeta.company, portal: platformLabel }))) {
+          const isCardAlreadyApplied = cardMeta && (
+            cardMeta.isApplied
+            || ApplicationLogger.hasSubmitted({ jobUrl: cardMeta.url, jobTitle: cardMeta.title, companyName: cardMeta.company, portal: platformLabel })
+            || (Boolean(cardMeta.url) && checkpointFor(persona, cardMeta.url || '')?.phase === 'confirmed')
+          );
+          if (isCardAlreadyApplied) {
             this.notifyLog(`Job ${cardIndex + 1}/${totalCards} (${cardMeta.title}) already applied. Moving to next job...`, 'info');
             continue;
           }
@@ -662,6 +668,13 @@ export class AutoApplyEngine {
 
             await new Promise((r) => setTimeout(r, interDelay));
           } else {
+            // If skipped due to a previous submission, smoothly move to the next job in batch
+            if (appResult.outcome === 'skipped' && appResult.error?.includes('previous submission')) {
+              this.notifyLog(`Skipping "${cardMeta?.title}": ${appResult.error}`, 'info');
+              this.notifyStatus(`Skipped "${cardMeta?.title}" (previous submission protected). Moving to next job...`);
+              await ensureAllModalsClosed(view);
+              continue;
+            }
             // Unsubmitted / in-progress modal: DO NOT close, DO NOT dismiss! Keep open for user review!
             this.notifyLog(`Easy Apply for "${cardMeta?.title}" is open on screen (${appResult.outcome}). Modal kept open for user review.`, 'warning');
             this.notifyStatus(`Application paused for "${cardMeta?.title}": ${this.stopReason || appResult.error || 'Review form on screen.'}`);
@@ -687,7 +700,8 @@ export class AutoApplyEngine {
         const singleCompany = pageMeta?.company || detectedCards[0]?.company || 'Target Company';
 
         const singleJobUrl = await view.executeJavaScript<string>('window.location.href').catch(() => '');
-        if (ApplicationLogger.hasSubmitted({ jobUrl: singleJobUrl, jobTitle: singleJobTitle, companyName: singleCompany, portal: platformLabel })) {
+        if (ApplicationLogger.hasSubmitted({ jobUrl: singleJobUrl, jobTitle: singleJobTitle, companyName: singleCompany, portal: platformLabel })
+            || (Boolean(singleJobUrl) && checkpointFor(persona, singleJobUrl)?.phase === 'confirmed')) {
           this.notifyStatus('Already submitted this application. Skipping.');
           return;
         }
@@ -901,6 +915,12 @@ export class AutoApplyEngine {
           this.notifyStatus(`Application successfully submitted for ${platformLabel}!`);
           this.notifyLog(`Application submitted and confirmed for "${singleJobTitle}"!`, 'success');
         } else {
+          if (appRes.outcome === 'skipped' && appRes.error?.includes('previous submission')) {
+            this.notifyStatus(`Job "${singleJobTitle}" already has a recorded submission. Form was not repeated.`);
+            this.notifyLog(`Submission protected: ${appRes.error}`, 'info');
+            await ensureAllModalsClosed(view);
+            return;
+          }
           // Unsubmitted / in-progress modal: DO NOT close, DO NOT dismiss! Keep open for user review!
           this.notifyLog(`Easy Apply for "${singleJobTitle}" is open on screen (${appRes.outcome}). Modal kept open for user review.`, 'warning');
           this.notifyStatus(`Application paused for "${singleJobTitle}": ${this.stopReason || appRes.error || 'Review form on screen.'}`);

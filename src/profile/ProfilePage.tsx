@@ -47,6 +47,7 @@ interface ProfilePageProps {
 
 export const ProfilePage: React.FC<ProfilePageProps> = ({
   persona,
+  onUpdatePersona,
   onNavigateToTab,
   onToast,
 }) => {
@@ -489,6 +490,44 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
                 <span
                   className={`w-4 h-4 rounded-full bg-white absolute top-1 transition-transform ${
                     settings.agentControlBarVisible ? 'left-6' : 'left-1'
+                  }`}
+                />
+              </button>
+            </div>
+
+            {/* Submission Check Notice / Prompt Toggle */}
+            <div className="flex items-center justify-between p-3.5 rounded-xl bg-zinc-50/70 border border-zinc-100">
+              <div className="pr-4">
+                <div className="flex items-center gap-2">
+                  <h4 className="text-xs font-bold text-zinc-900">Submission Confirmation Check Prompt</h4>
+                  <span className={`text-[9px] font-bold px-1.5 py-0.2 rounded border uppercase font-mono ${
+                    settings.submissionCheckPromptVisible
+                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                      : 'bg-zinc-100 text-zinc-500 border-zinc-200'
+                  }`}>
+                    {settings.submissionCheckPromptVisible ? 'SHOW (ON)' : 'HIDE (OFF)'}
+                  </span>
+                </div>
+                <p className="text-[11px] text-zinc-500 mt-0.5">
+                  Show or hide the &quot;Checking a previous submission&quot; prompt. When OFF, confirmation is checked automatically without asking.
+                </p>
+              </div>
+              <button
+                type="button"
+                id="toggle-submission-check-prompt"
+                aria-label="Toggle Submission Confirmation Check Prompt"
+                onClick={() => {
+                  const nextVal = !settings.submissionCheckPromptVisible;
+                  updateSetting('submissionCheckPromptVisible', nextVal);
+                  onUpdatePersona({ ...persona, showSubmissionCheckPrompt: nextVal });
+                }}
+                className={`w-11 h-6 rounded-full transition-colors relative cursor-pointer shrink-0 ${
+                  settings.submissionCheckPromptVisible ? 'bg-zinc-900' : 'bg-zinc-300'
+                }`}
+              >
+                <span
+                  className={`w-4 h-4 rounded-full bg-white absolute top-1 transition-transform ${
+                    settings.submissionCheckPromptVisible ? 'left-6' : 'left-1'
                   }`}
                 />
               </button>

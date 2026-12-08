@@ -9,6 +9,6 @@ function run(command, args) {
 run(process.execPath, [fileURLToPath(new URL('verify.mjs', import.meta.url))]);
 run(process.platform === 'win32' ? 'npx.cmd' : 'npx', [
   '--yes', 'firebase-tools@15.34.2', 'deploy', '--only', 'hosting',
-  '--project', 'zero-apply-app', '--config', fileURLToPath(new URL('firebase.json', import.meta.url)),
+  '--project', 'zero-apply', '--config', fileURLToPath(new URL('firebase.json', import.meta.url)),
   '--non-interactive',
 ]);

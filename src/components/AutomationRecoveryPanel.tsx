@@ -3,12 +3,19 @@ import type { PersonaData } from '../types';
 import { checkpointFor, confirmRecoveryAnswers, profileRevision, subscribeAutomationStore, type WorkflowCheckpoint } from '../agent/workflow/automationStore';
 import { formatFieldAnswer } from '../agent/localLlm/fieldAnswer';
 import { isPlaceholderOption } from '../agent/formFiller/optionMatching';
+import { isSubmissionCheckPromptVisible } from '../settings/settingsManager';
 
 export function AutomationRecoveryPanel({ persona, jobUrl, onResume, running }: { persona: PersonaData; jobUrl: string; onResume: () => Promise<void>; running: boolean }): React.JSX.Element | null {
   const [, refresh] = useState(0);
   useEffect(() => subscribeAutomationStore(() => refresh(value => value + 1)), []);
   const checkpoint = checkpointFor(persona, jobUrl);
-  if (!checkpoint || !['blocked', 'uncertain', 'submitting'].includes(checkpoint.phase)) return null;
+  if (!checkpoint) return null;
+
+  const showSubmissionCheck = persona.showSubmissionCheckPrompt ?? isSubmissionCheckPromptVisible();
+  const isPendingQuestions = checkpoint.phase === 'blocked' && checkpoint.pending.length > 0;
+  const isUncertainCheck = (checkpoint.phase === 'uncertain' || checkpoint.phase === 'submitting') && showSubmissionCheck;
+
+  if (!isPendingQuestions && !isUncertainCheck) return null;
   return <RecoveryForm key={`${checkpoint.id}:${checkpoint.updatedAt}`} checkpoint={checkpoint} persona={persona} onResume={onResume} running={running} />;
 }
 

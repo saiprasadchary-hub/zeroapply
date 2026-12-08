@@ -411,7 +411,12 @@ export class WizardStepNavigator {
       );
 
       // Verify post-click validation errors
-      const errDiagnostics = await this.detectValidationErrors(webview);
+      let errDiagnostics = await this.detectValidationErrors(webview);
+      if (!transition.stepChanged && !errDiagnostics.hasErrors) {
+        // Allow client-side frameworks (React/LinkedIn) to render asynchronous error messages
+        await new Promise((r) => setTimeout(r, 350));
+        errDiagnostics = await this.detectValidationErrors(webview);
+      }
 
       return {
         success: transition.clicked && transition.stepChanged && !errDiagnostics.hasErrors,

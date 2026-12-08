@@ -27,9 +27,15 @@ export async function refreshSalaryRate(fetcher: typeof fetch = fetch): Promise<
   if (getSalaryRate()) return;
   if (pending) return pending;
   pending = (async (): Promise<void> => {
-    const response = await fetcher('https://api.frankfurter.dev/v1/latest?base=INR&symbols=USD', { signal: AbortSignal.timeout(8000), credentials: 'omit', referrerPolicy: 'no-referrer' });
-    if (!response.ok) throw new Error('INR/USD rate provider unavailable.');
-    installSalaryRate(await response.json());
+    try {
+      const response = await fetcher('https://api.frankfurter.dev/v1/latest?base=INR&symbols=USD', { signal: AbortSignal.timeout(8000), credentials: 'omit', referrerPolicy: 'no-referrer' });
+      if (!response.ok) throw new Error('INR/USD rate provider unavailable.');
+      installSalaryRate(await response.json());
+    } catch {
+      if (!rate && verifiedSnapshot?.rates?.USD) {
+        rate = { date: verifiedSnapshot.date, usdPerInr: verifiedSnapshot.rates.USD };
+      }
+    }
   })().finally(() => { pending = undefined; });
   return pending;
 }

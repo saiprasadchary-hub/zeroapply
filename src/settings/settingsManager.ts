@@ -13,6 +13,7 @@ export interface AppSettings {
   liveHudVisible: boolean;
   liveAgentActivityVisible: boolean;  // Controls in-browser "Live Agent Activity"
   agentControlBarVisible: boolean;    // Controls top cockpit toolbar in Agent Browser (Platform, In-App/Chrome, Auto-Fill, Apply buttons)
+  submissionCheckPromptVisible: boolean; // Controls showing/hiding "Checking a previous submission" notices
   reducedMotion: boolean;
   cacheAnswersInMemory: boolean;
   autoClearCookiesOnExit: boolean;
@@ -33,6 +34,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   liveHudVisible: true,
   liveAgentActivityVisible: true,
   agentControlBarVisible: true,
+  submissionCheckPromptVisible: false,
   reducedMotion: false,
   cacheAnswersInMemory: true,
   autoClearCookiesOnExit: false,
@@ -65,6 +67,7 @@ export function loadStoredSettings(): AppSettings {
             parsed.agentControlBarVisible !== undefined
               ? Boolean(parsed.agentControlBarVisible)
               : true,
+          submissionCheckPromptVisible: Boolean(parsed.submissionCheckPromptVisible),
         };
         inMemorySettings = resolved;
         return resolved;
@@ -124,4 +127,8 @@ export function isAgentControlBarEnabled(): boolean {
 
 export function isLiveAgentInspectorEnabled(): boolean {
   return loadStoredSettings().liveHudVisible !== false;
+}
+
+export function isSubmissionCheckPromptVisible(): boolean {
+  return loadStoredSettings().submissionCheckPromptVisible === true;
 }

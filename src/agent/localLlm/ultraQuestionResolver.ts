@@ -1,6 +1,6 @@
 import { resolveQuestion } from './questionResolver';
 import { resolveScreeningFact } from './screeningFacts';
-import { formatFieldAnswer, resolveFieldScreeningFact } from './fieldAnswer';
+import { formatFieldAnswer, matchNoticeRangeOption, resolveFieldScreeningFact } from './fieldAnswer';
 /** Compatibility API. Single and batch questions use the shared grounded resolver. */
 
 import type { PersonaData } from '../../types';
@@ -138,7 +138,12 @@ export function resolveNoticePeriodAnswer(label: string, persona: PersonaData, o
   if (options?.length) {
     const exactDays = options.find(option => new RegExp(`^${days}\\s*days?$`, 'i').test(option.trim()));
     if (exactDays) return exactDays;
-    if (days === 0) return options.find(option => /^(immediate|immediately|available now)$/i.test(option.trim())) || '';
+    if (days === 0) {
+      const immediate = options.find(option => /^(immediate|immediately|available now)$/i.test(option.trim()));
+      if (immediate) return immediate;
+    }
+    const range = matchNoticeRangeOption(days, options);
+    if (range) return range;
     return '';
   }
   return /days?|notice/i.test(label) ? String(days) : days === 0 ? 'Immediate' : `${days} days`;

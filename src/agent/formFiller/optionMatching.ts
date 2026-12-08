@@ -11,7 +11,13 @@ export function createOptionMatchers(): {
 
   function isPlaceholderOption(value: string): boolean {
     const text = normalizeOption(value).replace(/^[\s–—-]+|[\s–—-]+$/g, '').replace(/[.…:]+$/g, '').trim();
-    return !text || /^(select(?: an? option)?|please select|choose(?: an? option)?|pick|option auswählen|auswählen|bitte auswählen|bitte wählen|eine option|seleccionar|seleccione|elige una opción|sélectionner|choisir|choisissez|veuillez sélectionner|selecionar|escolher|selezionare|scegliere|selecteer|kies|कृपया चुनें|चुनें|विकल्प चुनें)$/i.test(text);
+    if (!text) return true;
+    if (/^(select|choose|pick|please select)\b/i.test(text)) {
+      if (/^(select|choose|pick|please select)\s*(?:an?|your|the)?\s*(?:option|email|email address|country|country code|phone|number|state|city|role|job|title|answer|value|degree|resume|document|one)?$/i.test(text)) {
+        return true;
+      }
+    }
+    return /^(select(?: an? option)?|please select|choose(?: an? option)?|pick|option auswählen|auswählen|bitte auswählen|bitte wählen|eine option|seleccionar|seleccione|elige una opción|sélectionner|choisir|choisissez|veuillez sélectionner|selecionar|escolher|selezionare|scegliere|selecteer|kies|कृपया चुनें|चुनें|विकल्प चुनें)$/i.test(text);
   }
 
   function optionPolarity(value: string): 'yes' | 'no' | null {
@@ -28,6 +34,9 @@ export function createOptionMatchers(): {
     const option = normalizeOption(candidate);
     if (!wanted || isPlaceholderOption(option)) return 0;
     if (wanted === option) return 100;
+    if (wanted.includes('@') && option.includes('@') && (wanted === option || option.includes(wanted) || wanted.includes(option))) {
+      return 100;
+    }
     const polarity = optionPolarity(wanted);
     const candidatePolarity = optionPolarity(option);
     if (polarity || candidatePolarity) return polarity && polarity === candidatePolarity ? 100 : 0;

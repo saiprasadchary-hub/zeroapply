@@ -11,7 +11,7 @@ const firebaseConfig = {
   measurementId: 'G-SQRXE9KQE2',
 };
 
-export const app = getApps().find(candidate => candidate.options.appId === firebaseConfig.appId) ?? initializeApp(firebaseConfig, 'zeroapply-download-website');
+export const app = getApps().find(candidate => candidate.options.appId === firebaseConfig.appId) ?? initializeApp(firebaseConfig, 'cosmic-apply-website');
 // Analytics is optional in browsers without the required storage or with tracking blocked.
 export const analyticsReady = isSupported()
   .then(supported => supported ? getAnalytics(app) : null)

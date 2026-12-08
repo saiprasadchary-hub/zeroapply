@@ -1,5 +1,12 @@
 const stage=document.querySelector('#stage');
 const artwork=figure.mount({stage,svg:document.querySelector('#mark'),read:document.querySelector('#read')},20);
+const modelButtons=[...document.querySelectorAll('[data-model]')];
+let currentModel='saturn';
+try{currentModel=localStorage.getItem('cosmic-apply-hero-model')||'saturn';}catch{}
+if(!modelButtons.some(button=>button.dataset.model===currentModel))currentModel='saturn';
+function selectHeroModel(model){artwork.setModel(model);currentModel=model;for(const button of modelButtons)button.setAttribute('aria-pressed',String(button.dataset.model===model));try{localStorage.setItem('cosmic-apply-hero-model',model);}catch{}}
+selectHeroModel(currentModel);
+modelButtons.forEach(button=>button.addEventListener('click',()=>selectHeroModel(button.dataset.model)));
 let tour;
 stage.addEventListener('keydown',event=>{const points={ArrowLeft:[110,160],ArrowRight:[290,160],ArrowUp:[200,60],ArrowDown:[200,260],Escape:null};if(!(event.key in points))return;event.preventDefault();tour?.stop();tour=HL.tour(stage,[points[event.key],null]);});
 window.addEventListener('pagehide',()=>{tour?.stop();artwork.destroy();},{once:true});
@@ -39,8 +46,12 @@ for(const scene of walkthrough.querySelectorAll('.how-scene')){
  const color=mono.cloneNode(true);color.className='scene-color';color.setAttribute('aria-hidden','true');
  scene.append(mono,color);
  const card=scene.closest('article');
- card.addEventListener('pointermove',event=>{if(event.pointerType==='touch')return;const bounds=scene.getBoundingClientRect();scene.style.setProperty('--cursor-x',`${event.clientX-bounds.left}px`);scene.style.setProperty('--cursor-y',`${event.clientY-bounds.top}px`);scene.classList.add('color-near');},{passive:true});
- card.addEventListener('pointerleave',()=>scene.classList.remove('color-near'));
+ const revealAt=event=>{const bounds=scene.getBoundingClientRect();scene.style.setProperty('--cursor-x',`${event.clientX-bounds.left}px`);scene.style.setProperty('--cursor-y',`${event.clientY-bounds.top}px`);scene.classList.add('color-near');};
+ card.addEventListener('pointerdown',event=>{if(event.pointerType==='mouse')return;card.setPointerCapture(event.pointerId);revealAt(event);},{passive:true});
+ card.addEventListener('pointermove',revealAt,{passive:true});
+ const clearReveal=()=>scene.classList.remove('color-near');
+ for(const type of ['pointerleave','pointercancel','lostpointercapture'])card.addEventListener(type,clearReveal,{passive:true});
+ card.addEventListener('pointerup',event=>{if(event.pointerType!=='mouse')clearReveal();},{passive:true});
 }
 syncWalkthroughMotion();
 const navToggle=document.querySelector('.nav-toggle');
@@ -65,7 +76,8 @@ for(const link of document.querySelectorAll('a[href^="#"]')){
   const id=link.getAttribute('href').slice(1);if(!id)return;
   const target=document.getElementById(id);if(!target)return;
   event.preventDefault();closeNavigation();updateNavigationHeight();
-  const top=target.getBoundingClientRect().top+window.scrollY-stickyHeader.getBoundingClientRect().height;
+  const destination=id==='agent'?target.querySelector('.agent-demo')||target:target;
+  const top=destination.getBoundingClientRect().top+window.scrollY-stickyHeader.getBoundingClientRect().height-(id==='agent'?30:0);
   if(location.hash!==`#${id}`)history.pushState(null,'',`#${id}`);
   window.scrollTo({top:Math.max(0,top),behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
  });
@@ -79,11 +91,11 @@ function animateTouchLetter(letter){
  if(!letter?.classList.contains('wordmark-letter'))return;
  letterFeedback.get(letter)?.cancel();
  const still=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
- const frames=still?[{color:'#fafaf8'},{color:'#93958f',offset:.35},{color:'#fafaf8'}]:[
-  {transform:'scale(1)',color:'#fafaf8'},
-  {transform:'scale(1.2)',color:'#93958f',offset:.3},
-  {transform:'scale(1.2)',color:'#93958f',offset:.55},
-  {transform:'scale(1)',color:'#fafaf8'},
+ const frames=still?[{color:'#858585'},{color:'#000',offset:.35},{color:'#858585'}]:[
+  {transform:'scale(1)',color:'#858585'},
+  {transform:'scale(1.2)',color:'#000',offset:.3},
+  {transform:'scale(1.2)',color:'#000',offset:.55},
+  {transform:'scale(1)',color:'#858585'},
  ];
  letterFeedback.set(letter,letter.animate(frames,{duration:1000,easing:'ease-in-out'}));
 }
@@ -116,10 +128,11 @@ const themeToggle=document.querySelector('.theme-toggle');
 function applyTheme(theme){
  document.documentElement.dataset.theme=theme;
  const dark=theme==='dark';
+ document.querySelector('meta[name="theme-color"]')?.setAttribute('content',dark?'#15151a':'#ffffff');
  themeToggle.setAttribute('aria-pressed',String(dark));
  themeToggle.setAttribute('aria-label',dark?'Switch to light mode':'Switch to dark mode');
  themeToggle.querySelector('.theme-label').textContent=dark?'Light mode':'Dark mode';
 }
 applyTheme(document.documentElement.dataset.theme||'light');
-themeToggle.addEventListener('click',()=>{const next=document.documentElement.dataset.theme==='dark'?'light':'dark';applyTheme(next);try{localStorage.setItem('zeroapply-theme',next);}catch{}});
+themeToggle.addEventListener('click',()=>{const next=document.documentElement.dataset.theme==='dark'?'light':'dark';applyTheme(next);try{localStorage.setItem('cosmic-apply-theme',next);}catch{}});
 

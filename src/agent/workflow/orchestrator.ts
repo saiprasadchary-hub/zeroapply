@@ -71,8 +71,8 @@ export class AutoApplyOrchestrator {
     persona: PersonaData,
     options: OrchestratorOptions = {}
   ): Promise<OrchestrationResult> {
-  assertSecureStorageHealthy();
-  await refreshSalaryRate().catch(() => undefined);
+    assertSecureStorageHealthy();
+    await refreshSalaryRate().catch(() => undefined);
     const { maxSteps = 12, stepDelayMs = 650, openTab, closeTabAndReturn } = options;
     const sm = new WorkflowStateMachine();
 
@@ -129,7 +129,7 @@ export class AutoApplyOrchestrator {
         checkpoint = { ...previous };
         for (const answer of previous.answers) savedAnswers.set(answer.question, answer);
         const receipt = await webview.executeJavaScript<boolean>(SUBMISSION_EVIDENCE_SCRIPT).catch(() => false);
-        if (receipt || ApplicationLogger.hasSubmitted({ jobUrl: currentUrl })) {
+        if (previous.phase === 'confirmed' || receipt || ApplicationLogger.hasSubmitted({ jobUrl: currentUrl, jobTitle: options.jobTitle, companyName: options.companyName })) {
           await preserveReceipt();
           return { outcome: 'submitted', evidenceId, evidenceError, platform: detectedPlatform, fieldsFilled: previous.answers.length, stepsExecuted: 0 };
         }
@@ -1174,6 +1174,20 @@ export class AutoApplyOrchestrator {
           })()
         `).catch(() => {});
 
+        // Re-check validation errors if step did not change
+        if (!advResult.stepChanged && !advResult.hasErrors) {
+          const freshErrors = await stepNavigator.detectValidationErrors(webview);
+          if (freshErrors.hasErrors) {
+            advResult = {
+              ...advResult,
+              hasErrors: true,
+              errorCount: freshErrors.errorCount,
+              errorMessages: freshErrors.errorMessages,
+              fieldErrors: freshErrors.fieldErrors,
+            };
+          }
+        }
+
         // Self-healing error recovery: If step did not advance due to validation errors
         let recoveryPasses = 0;
         const maxRecoveryPasses = 3;
@@ -1209,6 +1223,9 @@ export class AutoApplyOrchestrator {
             if (shouldRefill) {
               // Resolve question with explicit validationError constraint
               let answerVal = needsAvailabilityInterpretation(rf.label) ? undefined : resolveFieldScreeningFact({ ...rf, jobUrl: checkpoint?.jobUrl }, persona, screeningContext) ?? rf.mappedValue;
+              if (!answerVal && rf.inputType === 'radio' && /terms|privacy|policy|consent|agree|accurate|verify/i.test(rf.label || '')) {
+                answerVal = (rf.options && rf.options.find(o => /^(yes|agree|confirm|accept|true)$/i.test(o.trim()))) || 'Yes';
+              }
               const numericAns = answerVal ? Number(answerVal) : NaN;
               const violatesConstraint = Boolean(
                 analysis?.isNumericConstraint && (

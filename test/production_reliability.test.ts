@@ -45,8 +45,7 @@ assert.equal(validProfileDate('2026-02-30'), undefined);
 assert.equal(joiningAvailabilityDays({ ...persona, joiningDate: '2026-11-01' }, new Date('2026-10-26T08:00:00Z')), 6);
 assert.equal(resolveFieldScreeningFact({ label: 'Can you join immediately?', inputType: 'radio', options: ['Yes', 'No'] }, { ...persona, joiningDate: '2099-01-01' }), 'No', 'Fresher does not override a saved future joining date');
 
-const server = await chromium.launchServer({ channel: 'chrome', headless: true });
-const browser = await chromium.connect(server.wsEndpoint());
+const browser = await chromium.launch({ channel: 'chrome', headless: true });
 try {
   const page = await browser.newPage();
   const ui = await build({ stdin: { resolveDir: process.cwd(), contents: `
@@ -133,5 +132,5 @@ try {
   } finally { delete (globalThis as { window?: unknown }).window; }
   console.log('Production reliability passed: schema/evidence rejection, shared learned answers, employment facts, grouped recovery UI, durable reload, intercepted click prevention and uncertain-submit protection.');
 } finally {
-  try { await browser.close(); } finally { await server.kill(); stop(); }
+  try { await browser.close(); } finally { stop(); }
 }

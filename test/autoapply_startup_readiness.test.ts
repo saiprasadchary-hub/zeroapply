@@ -36,3 +36,30 @@ await assert.rejects(waitForAutoApplyPage(() => undefined, target, () => true, (
 const blockedView: WebviewTarget = { executeJavaScript: async <T>(): Promise<T> => ({ ...docState, blocked: true }) as T };
 await assert.rejects(waitForAutoApplyPage(() => blockedView, target, () => true, () => {}), /denied access/);
 console.log('Immediate readiness, correct destination, login, stop, block and timeout checks passed.');
+
+for (const accept of [true, false]) {
+  let step = 0;
+  let confirmations = 0;
+  let navigations = 0;
+  const connectionView: WebviewTarget = {
+    executeJavaScript: async <T>(): Promise<T> => {
+      step++;
+      return (step === 1
+        ? { ...docState, url: 'https://www.linkedin.com/login', loginRequired: true }
+        : { ...docState, url: navigations ? target : 'https://www.linkedin.com/feed/', linkedInAuthenticated: true }) as T;
+    },
+  };
+  const result = await waitForAutoApplyPage(() => connectionView, target, () => true, () => {}, 1000, {
+    onConnected: (): boolean => { confirmations++; return accept; },
+    returnToSearch: async (): Promise<void> => { navigations++; },
+  });
+  assert.equal(result, accept ? connectionView : null);
+  assert.equal(confirmations, 1);
+  assert.equal(navigations, accept ? 1 : 0);
+}
+let unexpectedPrompt = false;
+await waitForAutoApplyPage(() => readyView, target, () => true, () => {}, 1000, {
+  onConnected: (): boolean => { unexpectedPrompt = true; return true; },
+  returnToSearch: async (): Promise<void> => { throw new Error('Unexpected navigation'); },
+});
+assert.equal(unexpectedPrompt, false, 'Already signed-in users must not see a connection popup');

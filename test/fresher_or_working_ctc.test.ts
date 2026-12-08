@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import type { PersonaData } from '../src/types';
 import { classifySingleField, type ScannedField } from '../src/agent/domScanner/fieldClassifier';
 import { resolveQuestion } from '../src/agent/localLlm/questionResolver';
-import { resolveCompensationAnswer } from '../src/agent/localLlm/ultraQuestionResolver';
 
 console.log('=== TEST: Fresher vs Currently Working & Current CTC Verification ===\n');
 

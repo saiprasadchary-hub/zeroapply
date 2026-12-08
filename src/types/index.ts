@@ -58,6 +58,7 @@ export interface PersonaData {
   applyMode: ApplyMode;
   browserMode?: BrowserMode;
   applicationLimit?: number;
+  showSubmissionCheckPrompt?: boolean;
   verified: boolean;
   resumeText?: string;
   experienceSummary?: string;

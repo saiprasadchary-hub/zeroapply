@@ -157,7 +157,8 @@ export const FORM_AUDITOR_SCRIPT = `
 
       // A. Radio Groups
       if (el.type === 'radio' || getAttr(el, 'role') === 'radio' || getAttr(el, 'role') === 'radiogroup' || (el.tagName === 'FIELDSET' && el.querySelector('input[type="radio"]'))) {
-        const name = el.name || getAttr(el, 'data-test-form-element') || el.id || '';
+        const radioInput = el.querySelector ? (el.querySelector('input[type="radio"]') || (el.type === 'radio' ? el : null)) : null;
+        const name = (radioInput ? (radioInput.name || getAttr(radioInput, 'name')) : '') || el.name || el.id || '';
         const ariaLabel = getAttr(el, 'aria-label').toLowerCase();
         const text = (el.textContent || '').toLowerCase();
 
@@ -188,14 +189,14 @@ export const FORM_AUDITOR_SCRIPT = `
           }
         }
         fieldset = fieldset || safeClosest(el, '.jobs-easy-apply-form-section') || el.parentElement || el;
-        const groupKey = name || (fieldset.textContent || '').slice(0, 50);
+        const groupKey = (radioInput ? (radioInput.name || radioInput.id) : '') || name || el.id || (fieldset.textContent || '').slice(0, 50);
         if (groupKey && processedRadioGroups.has(groupKey)) continue;
         if (groupKey) processedRadioGroups.add(groupKey);
 
         const label = ((typeof fieldset.querySelector === 'function' ? fieldset.querySelector('legend, .fb-form-element-label, p, label, [class*="label"]')?.textContent : null) || getAttr(el, 'aria-label') || name || 'Radio Question').trim();
         // A neighboring group's selection must never satisfy this question.
         // Preserve case: native radio names are case-sensitive identifiers.
-        const nativeName = el.type === 'radio' ? el.name : '';
+        const nativeName = el.type === 'radio' ? el.name : (radioInput?.name || '');
         const groupOptions = nativeName
           ? Array.from(scope.querySelectorAll('input[type="radio"]')).filter(option => option.name === nativeName)
           : Array.from(fieldset.querySelectorAll('input[type="radio"], [role="radio"]'));
@@ -213,11 +214,11 @@ export const FORM_AUDITOR_SCRIPT = `
           if (!anyChecked && isReq) missing.push(label);
           unanswered.push({
             id: el.id,
-            name,
+            name: nativeName || name,
             label,
             inputType: 'radio',
             isRequired: isReq,
-            selector: el.id ? '#' + el.id : (name ? 'input[type="radio"][name="' + name + '"]' : undefined),
+            selector: el.id ? '#' + el.id : ((nativeName || name) ? 'input[type="radio"][name="' + (nativeName || name) + '"]' : undefined),
             hasError,
             errorText: errText,
             helperText: helpText,

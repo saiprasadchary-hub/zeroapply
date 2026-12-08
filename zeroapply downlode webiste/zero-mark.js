@@ -47,4 +47,4 @@ function mount({stage,svg,read},value){
  bag.add(()=>svg.replaceChildren());draw();
  return {set(v){strength=v;},destroy:bag.dispose};
 }
-hairline({name:'zero-mark',means:'An upright ZeroApply mark: the pointer turns its solid rings and opens the space between them.',rules:[1,3,5,6,7,8,10],range:[10,20,30],tour:[[125,160],[270,145],[200,70],null],mount});
+hairline({name:'cosmic-orbit',means:'A Cosmic Apply orbital mark: the pointer turns its solid rings and opens the space between them.',rules:[1,3,5,6,7,8,10],range:[10,20,30],tour:[[125,160],[270,145],[200,70],null],mount});

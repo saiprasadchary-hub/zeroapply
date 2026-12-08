@@ -5,7 +5,7 @@ const reduced=matchMedia('(prefers-reduced-motion: reduce)');
 const gsap=window.gsap;
 const SIZE=58,PAD=58;
 let enabled=false,layer=null,bots=[],master=null,bag=[],activityIndex=0,environmentDirty=true,environment=null,stopped=false;
-try{enabled=localStorage.getItem('zeroapply-desktop-agents')==='on';}catch{}
+try{enabled=(localStorage.getItem('cosmic-apply-desktop-agents')||localStorage.getItem('zeroapply-desktop-agents'))==='on';}catch{}
 function random(){const data=new Uint32Array(1);crypto.getRandomValues(data);return data[0]/4294967296;}
 function shuffled(){const a=ACTIVITIES.map((_,i)=>i);for(let i=a.length-1;i>0;i--){const j=Math.floor(random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;}
 function readEnvironment(){
@@ -155,7 +155,7 @@ function next(){
   speak(lead,kind==='highfive'?'Teamwork!':kind==='nudge'?'Oops. Friends again?':'Boop!');
  }else{
   solo(tl,lead,personal[0],0);solo(tl,other,personal[1],.35);solo(tl,third,personal[2],.75);
-  const tips=['Download ZeroApply for your next move.','Got a résumé? Bring it along.','Try the AI agent demo below.','A little less busywork.','Your next chapter starts with you.','Take a breath. You’ve got this.'];
+  const tips=['Download Cosmic Apply for your next move.','Got a résumé? Bring it along.','Try the AI agent demo below.','A little less busywork.','Your next chapter starts with you.','Take a breath. You’ve got this.'];
   speak(lead,kind==='nap'?'Recharging a little…':kind==='sulk'?'No snacks? Okay, back to work.':tips[activityIndex%tips.length]);
  }
  // Expressions and blinks share the activity clock, and the entire clock pauses when hidden.
@@ -184,7 +184,7 @@ function sync(){
  if(document.hidden||reduced.matches){master?.pause();return;}
  if(master&&master.progress()<1)master.play();else next();
 }
-button.addEventListener('click',()=>{enabled=!enabled;try{localStorage.setItem('zeroapply-desktop-agents',enabled?'on':'off');}catch{}sync();});
+button.addEventListener('click',()=>{enabled=!enabled;try{localStorage.setItem('cosmic-apply-desktop-agents',enabled?'on':'off');}catch{}sync();});
 const invalidate=()=>{environmentDirty=true;sync();};window.addEventListener('scroll',invalidate,{passive:true});
 window.addEventListener('resize',()=>{environmentDirty=true;if(layer){master?.kill();master=null;readEnvironment();bots.forEach(bot=>Object.assign(bot.p,safe(bot.p)));draw();}sync();},{passive:true});
 window.addEventListener('hashchange',sync);window.addEventListener('popstate',sync);

@@ -7,6 +7,7 @@ interface StartupPageState {
   ready: boolean;
   loginRequired: boolean;
   blocked: boolean;
+  linkedInAuthenticated?: boolean;
 }
 
 export const AUTO_APPLY_STARTUP_SCRIPT = `(() => {
@@ -15,7 +16,11 @@ export const AUTO_APPLY_STARTUP_SCRIPT = `(() => {
   return {
     url,
     ready: document.readyState === 'interactive' || document.readyState === 'complete',
-    loginRequired: /\\/(?:login|signin|sign-in|authwall|checkpoint)(?:[/?#]|$)/i.test(location.pathname),
+    loginRequired: /\\/(?:login|signin|sign-in|authwall|checkpoint|uas\\/login)(?:[/?#]|$)/i.test(location.pathname)
+      || (/(^|\\.)linkedin\\.com$/i.test(location.hostname || '')
+        && Boolean(document.querySelector('form.login__form, form[action*="/uas/login"], .authwall'))),
+    linkedInAuthenticated: /(^|\\.)linkedin\\.com$/i.test(location.hostname || '')
+      && Boolean(document.querySelector('.global-nav__me, .global-nav__primary-link-me-menu-trigger, [data-test-global-nav-me]')),
     blocked: /^(sorry,? you have been blocked|access denied|you have been blocked)/i.test(heading)
       || /attention required.*cloudflare/i.test(document.title || '')
   };
@@ -28,9 +33,14 @@ export async function waitForAutoApplyPage(
   isActive: () => boolean,
   onLoginRequired: () => void,
   timeoutMs = 30_000,
+  linkedInConnection?: {
+    onConnected: () => boolean;
+    returnToSearch: () => Promise<void>;
+  },
 ): Promise<WebviewTarget | null> {
-  const deadline = Date.now() + timeoutMs;
+  let deadline = Date.now() + timeoutMs;
   let notifiedLogin = false;
+  let confirmedConnection = false;
   let pendingProbe: Promise<StartupPageState> | undefined;
   let probeView: WebviewTarget | undefined;
   while (isActive() && Date.now() < deadline) {
@@ -57,8 +67,19 @@ export async function waitForAutoApplyPage(
       if (!isActive()) return null;
       if (state?.blocked && matchesStartupDestination(state.url, requestedUrl)) throw new Error('This website denied access. Resolve access in the browser before starting AutoApply.');
       if (state?.loginRequired) {
-        if (!notifiedLogin) { onLoginRequired(); notifiedLogin = true; }
-      } else if (state?.ready && matchesStartupDestination(state.url, requestedUrl)) {
+        if (!notifiedLogin) {
+          onLoginRequired();
+          notifiedLogin = true;
+          if (linkedInConnection) deadline = Date.now() + 10 * 60_000;
+        }
+      } else if (notifiedLogin && linkedInConnection && !confirmedConnection && state?.ready && state.linkedInAuthenticated) {
+        if (!linkedInConnection.onConnected() || !isActive()) return null;
+        confirmedConnection = true;
+        deadline = Date.now() + timeoutMs;
+        if (!matchesStartupDestination(state.url, requestedUrl)) await linkedInConnection.returnToSearch();
+        else return view;
+      } else if (state?.ready && matchesStartupDestination(state.url, requestedUrl)
+        && (!notifiedLogin || !linkedInConnection || confirmedConnection)) {
         return view;
       }
     }

@@ -214,26 +214,42 @@ export async function handleLinkedInTopChoiceTrap(webview: WebviewTarget): Promi
   const topChoiceScript = `
     (() => {
       try {
-        const bodyText = (document.body?.innerText || '').toLowerCase();
-        if (!/top\\s*choice|mark.*top\\s*choice|premium/.test(bodyText)) {
-          return false;
+        function isElementVisible(el) {
+          if (!el || el.disabled) return false;
+          let cur = el;
+          while (cur && cur.nodeType === 1) {
+            if (cur.hidden || cur.getAttribute('aria-hidden') === 'true') return false;
+            try {
+              const s = typeof getComputedStyle === 'function' ? getComputedStyle(cur) : cur.style;
+              if (s && (s.display === 'none' || s.visibility === 'hidden' || s.opacity === '0')) return false;
+            } catch (e) {}
+            cur = cur.parentElement || (cur.getRootNode && cur.getRootNode().host) || null;
+          }
+          return true;
         }
 
-        const buttons = Array.from(
-          document.querySelectorAll('button, [role="button"], a.artdeco-button')
-        );
+        const visibleDialogs = Array.from(
+          document.querySelectorAll('.artdeco-modal, [role="dialog"], dialog[open], #easy-apply-modal-overlay.active')
+        ).filter(isElementVisible);
+        if (visibleDialogs.length === 0) return false;
 
-        const skipBtn = buttons.find((b) => {
-          const text = (b.textContent || b.getAttribute('aria-label') || '').trim().toLowerCase();
-          return (
-            /skip|not\\s*now|no\\s*thanks|apply\\s*without|continue\\s*without/i.test(text) &&
-            !b.disabled
+        for (const dialog of visibleDialogs) {
+          const dialogText = (dialog.innerText || dialog.textContent || '').toLowerCase();
+          if (!/top\\s*choice|mark.*top\\s*choice|try\\s*premium|upgrade\\s*to\\s*premium/.test(dialogText)) {
+            continue;
+          }
+          const buttons = Array.from(
+            dialog.querySelectorAll('button, [role="button"], a.artdeco-button')
           );
-        });
-
-        if (skipBtn) {
-          skipBtn.click();
-          return true;
+          const skipBtn = buttons.find((b) => {
+            if (!isElementVisible(b)) return false;
+            const text = (b.textContent || b.getAttribute('aria-label') || '').trim().toLowerCase();
+            return /skip|not\\s*now|no\\s*thanks|apply\\s*without|continue\\s*without/i.test(text);
+          });
+          if (skipBtn) {
+            skipBtn.click();
+            return true;
+          }
         }
         return false;
       } catch {
@@ -311,6 +327,20 @@ export async function handleLinkedInJobSafetyReminder(webview: WebviewTarget): P
   const safetyReminderScript = `
     (() => {
       try {
+        function isElementVisible(el) {
+          if (!el || el.disabled) return false;
+          let cur = el;
+          while (cur && cur.nodeType === 1) {
+            if (cur.hidden || cur.getAttribute('aria-hidden') === 'true') return false;
+            try {
+              const s = typeof getComputedStyle === 'function' ? getComputedStyle(cur) : cur.style;
+              if (s && (s.display === 'none' || s.visibility === 'hidden' || s.opacity === '0')) return false;
+            } catch (e) {}
+            cur = cur.parentElement || (cur.getRootNode && cur.getRootNode().host) || null;
+          }
+          return true;
+        }
+
         const bodyText = (document.body?.innerText || '').toLowerCase();
         const hasSafetyReminder = /job\\s*search\\s*safety\\s*reminder|research\\s*the\\s*company|report\\s*suspicious\\s*jobs/i.test(bodyText);
 
@@ -319,8 +349,9 @@ export async function handleLinkedInJobSafetyReminder(webview: WebviewTarget): P
         );
 
         const continueBtn = buttons.find((b) => {
+          if (!isElementVisible(b)) return false;
           const text = (b.textContent || b.getAttribute('aria-label') || '').trim().toLowerCase();
-          return /continue\\s*applying/i.test(text) && !b.disabled;
+          return /continue\\s*applying/i.test(text);
         });
 
         if (continueBtn) {
@@ -330,10 +361,10 @@ export async function handleLinkedInJobSafetyReminder(webview: WebviewTarget): P
 
         // Fallback: If safety reminder text is detected, also look for primary action in the dialog
         if (hasSafetyReminder) {
-          const dialog = document.querySelector('.artdeco-modal, [role="dialog"], #artdeco-modal-outlet');
+          const dialog = Array.from(document.querySelectorAll('.artdeco-modal, [role="dialog"], #artdeco-modal-outlet')).find(isElementVisible);
           if (dialog) {
-            const primaryBtn = dialog.querySelector('button.artdeco-button--primary, button[data-control-name*="continue"], .artdeco-button--2');
-            if (primaryBtn && !primaryBtn.disabled) {
+            const primaryBtn = Array.from(dialog.querySelectorAll('button.artdeco-button--primary, button[data-control-name*="continue"], .artdeco-button--2')).find(isElementVisible);
+            if (primaryBtn) {
               primaryBtn.click();
               return true;
             }
