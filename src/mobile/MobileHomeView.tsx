@@ -1245,7 +1245,13 @@ export const MobileHomeView: React.FC<MobileHomeViewProps> = ({
 
               <button
                 type="button"
-                onClick={() => onLaunchBrowser('autoApply', platform)}
+                onClick={() => {
+                  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+                    onSaveToast('Offline mode: internet is needed to apply to jobs. Resume, ATS & Profile work offline.');
+                    return;
+                  }
+                  onLaunchBrowser('autoApply', platform);
+                }}
                 className="obsidian-cta w-full py-3 rounded-full text-xs font-bold cursor-pointer flex items-center justify-center gap-2"
               >
                 <Zap size={15} />

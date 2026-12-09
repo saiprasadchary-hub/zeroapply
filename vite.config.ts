@@ -3,6 +3,136 @@ import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
+
+const SW_EXCLUDED_FILES = new Set([
+  'sw.js',
+  'logo.icns',
+  'logo.ico',
+  'KSPChary_Google_APM_2027.pdf',
+]);
+
+function collectDistAssets(dir: string, rootDir: string): string[] {
+  const results: string[] = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const fullPath = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      if (entry.name === 'models') continue;
+      results.push(...collectDistAssets(fullPath, rootDir));
+      continue;
+    }
+    if (SW_EXCLUDED_FILES.has(entry.name) || entry.name.endsWith('.map')) continue;
+    const rel = path.relative(rootDir, fullPath).split(path.sep).join('/');
+    results.push(`./${rel}`);
+  }
+  return results;
+}
+
+function buildServiceWorkerSource(precacheUrls: string[], cacheVersion: string): string {
+  return `/* Auto-generated ZeroApply Offline Service Worker */
+const CACHE_NAME = 'zeroapply-offline-${cacheVersion}';
+const FONT_CACHE = 'zeroapply-fonts-v1';
+const PRECACHE_URLS = ${JSON.stringify(precacheUrls, null, 2)};
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    caches.open(CACHE_NAME).then(async (cache) => {
+      await Promise.allSettled(
+        PRECACHE_URLS.map((url) => cache.add(new Request(url, { cache: 'reload' })))
+      );
+    }).then(() => self.skipWaiting())
+  );
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches.keys().then((keys) =>
+      Promise.all(
+        keys
+          .filter((key) => key.startsWith('zeroapply-offline-') && key !== CACHE_NAME)
+          .map((key) => caches.delete(key))
+      )
+    ).then(async () => {
+      await self.clients.claim();
+      const clients = await self.clients.matchAll({ type: 'window' });
+      for (const client of clients) {
+        client.postMessage({ type: 'ZEROAPPLY_OFFLINE_READY', cacheName: CACHE_NAME });
+      }
+    })
+  );
+});
+
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') {
+    self.skipWaiting();
+  }
+});
+
+self.addEventListener('fetch', (event) => {
+  const { request } = event;
+  if (request.method !== 'GET') return;
+
+  let url;
+  try {
+    url = new URL(request.url);
+  } catch {
+    return;
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
+
+  // Navigation requests: serve cached app shell offline, update online
+  if (request.mode === 'navigate') {
+    event.respondWith(
+      fetch(request)
+        .then((response) => {
+          if (response && response.ok) {
+            const copy = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put('./index.html', copy));
+          }
+          return response;
+        })
+        .catch(async () => {
+          const cache = await caches.open(CACHE_NAME);
+          return (await cache.match('./index.html')) || (await cache.match('./'));
+        })
+    );
+    return;
+  }
+
+  // Same-origin static assets (JS chunks, CSS, icons, manifest, WASM)
+  if (url.origin === self.location.origin) {
+    event.respondWith(
+      caches.match(request).then((cached) => {
+        if (cached) return cached;
+        return fetch(request).then((response) => {
+          if (response && response.ok && response.type === 'basic') {
+            const copy = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+          }
+          return response;
+        });
+      })
+    );
+    return;
+  }
+
+  // Cache Google Fonts stylesheets & font files for offline typography
+  if (url.hostname === 'fonts.googleapis.com' || url.hostname === 'fonts.gstatic.com') {
+    event.respondWith(
+      caches.open(FONT_CACHE).then(async (cache) => {
+        const cached = await cache.match(request);
+        if (cached) return cached;
+        const response = await fetch(request);
+        if (response && response.ok) {
+          cache.put(request, response.clone());
+        }
+        return response;
+      })
+    );
+  }
+});
+`;
+}
 
 // Native model files are installer resources, not renderer assets. Avoid duplicating
 // gigabytes into dist or publishing them with the website.
@@ -14,6 +144,18 @@ const copyPublicAssets = {
       if (entry === 'models') continue;
       fs.cpSync(path.join('public', entry), path.join('dist', entry), { recursive: true });
     }
+    const assets = ['./', ...collectDistAssets('dist', 'dist')];
+    const uniqueAssets = Array.from(new Set(assets));
+    const versionHash = crypto
+      .createHash('sha1')
+      .update(uniqueAssets.join('|'))
+      .digest('hex')
+      .slice(0, 10);
+    fs.writeFileSync(
+      path.join('dist', 'sw.js'),
+      buildServiceWorkerSource(uniqueAssets, versionHash),
+      'utf-8'
+    );
   },
 };
 

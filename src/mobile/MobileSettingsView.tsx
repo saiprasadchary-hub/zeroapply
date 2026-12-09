@@ -1,24 +1,42 @@
 import React, { useEffect, useState } from 'react';
-import { RefreshCw, Cpu, ShieldCheck, LogOut, Palette, MousePointer2 } from 'lucide-react';
+import { RefreshCw, Cpu, ShieldCheck, LogOut, Palette, MousePointer2, RotateCcw, Download, Smartphone } from 'lucide-react';
 import type { PersonaData, ApplyMode } from '../types';
 import { useAuth } from '../auth/AuthContext';
 import { FirebaseCloudSync } from '../services/firebase/cloudSyncService';
-import { loadStoredSettings, saveStoredSettings, type AppSettings } from '../settings/settingsManager';
+import {
+  DEFAULT_SETTINGS,
+  loadStoredSettings,
+  saveStoredSettings,
+  type AppSettings,
+} from '../settings/settingsManager';
 import { checkOllamaHealth, ollamaClient } from '../agent/localLlm/ollamaClient';
-import { getWebLlmState } from '../agent/llm/webLlmEngine';
+import {
+  getWebLlmState,
+  initWebLlmEngine,
+  subscribeWebLlmState,
+  type WebLlmEngineState,
+} from '../agent/llm/webLlmEngine';
 import { ApplicationLogger } from '../agent/tracker/applicationLogger';
 import {
   CURSOR_THEMES,
   CURSOR_POINTER_OPTIONS,
   CURSOR_AVATAR_OPTIONS,
+  DEFAULT_CURSOR_ID,
+  MIN_AVATAR_SCALE,
+  MAX_AVATAR_SCALE,
   loadStoredCursorId,
   saveStoredCursorId,
   loadStoredPointerId,
   saveStoredPointerId,
   loadStoredAvatarId,
   saveStoredAvatarId,
+  loadStoredDisplayMode,
+  saveStoredDisplayMode,
+  loadStoredAvatarScale,
+  saveStoredAvatarScale,
   type CursorPointerId,
   type CursorAvatarId,
+  type CursorDisplayMode,
 } from '../cursors';
 
 interface MobileSettingsViewProps {
@@ -42,6 +60,22 @@ const SETTING_TOGGLES: Array<{ key: keyof AppSettings; label: string }> = [
   { key: 'reducedMotion', label: 'Reduced motion' },
 ];
 
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+}
+
+const MODEL_DOWNLOAD_URLS: Record<'qwen-0.5b' | 'qwen-1.5b', { label: string; url: string }> = {
+  'qwen-0.5b': {
+    label: 'qwen2.5-0.5b-instruct-q4_k_m.gguf',
+    url: 'https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf?download=true',
+  },
+  'qwen-1.5b': {
+    label: 'qwen2.5-1.5b-instruct-q4_k_m.gguf',
+    url: 'https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf?download=true',
+  },
+};
+
 export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
   persona,
   setPersona,
@@ -52,13 +86,40 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
   const [cursorId, setCursorId] = useState<string>(() => loadStoredCursorId());
   const [pointerId, setPointerId] = useState<CursorPointerId>(() => loadStoredPointerId());
   const [avatarId, setAvatarId] = useState<CursorAvatarId>(() => loadStoredAvatarId());
+  const [displayMode, setDisplayMode] = useState<CursorDisplayMode>(() => loadStoredDisplayMode());
+  const [avatarScale, setAvatarScale] = useState<number>(() => loadStoredAvatarScale());
   const [selectedModel, setSelectedModel] = useState<'qwen-0.5b' | 'qwen-1.5b'>('qwen-0.5b');
   const [installedOllamaModels, setInstalledOllamaModels] = useState<string[]>([]);
   const [activeOllamaModel, setActiveOllamaModel] = useState<string>(() => ollamaClient.getActiveModelName());
   const [healthText, setHealthText] = useState<string>('Ready • On-device rules + Local LLM');
   const [syncing, setSyncing] = useState(false);
+  const [llmState, setLlmState] = useState<WebLlmEngineState>(() => getWebLlmState());
+  const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
+  const [isInstalled, setIsInstalled] = useState<boolean>(() =>
+    typeof window !== 'undefined' && window.matchMedia?.('(display-mode: standalone)').matches
+  );
+  const [offlineReady, setOfflineReady] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' && Boolean(navigator.serviceWorker?.controller)
+  );
 
   useEffect(() => {
+    const unsubLlm = subscribeWebLlmState(setLlmState);
+    const handleBeforeInstall = (e: Event) => {
+      e.preventDefault();
+      setInstallPrompt(e as BeforeInstallPromptEvent);
+    };
+    const handleAppInstalled = () => {
+      setIsInstalled(true);
+      setInstallPrompt(null);
+      onSaveToast('ZeroApply Web App installed');
+    };
+    const handleOfflineReady = () => setOfflineReady(true);
+    window.addEventListener('beforeinstallprompt', handleBeforeInstall);
+    window.addEventListener('appinstalled', handleAppInstalled);
+    window.addEventListener('zeroapply_offline_ready', handleOfflineReady);
+    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+      void navigator.serviceWorker.ready.then(() => setOfflineReady(true)).catch(() => {});
+    }
     void ollamaClient
       .fetchInstalledModels()
       .then((models) => {
@@ -67,7 +128,42 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
         }
       })
       .catch(() => {});
-  }, []);
+    return () => {
+      unsubLlm();
+      window.removeEventListener('beforeinstallprompt', handleBeforeInstall);
+      window.removeEventListener('appinstalled', handleAppInstalled);
+      window.removeEventListener('zeroapply_offline_ready', handleOfflineReady);
+    };
+  }, [onSaveToast]);
+
+  const handleInstallWebApp = async () => {
+    if (installPrompt) {
+      await installPrompt.prompt();
+      const choice = await installPrompt.userChoice;
+      if (choice.outcome === 'accepted') {
+        setIsInstalled(true);
+      }
+      setInstallPrompt(null);
+      return;
+    }
+    onSaveToast('Tap Browser Menu (⋮ / Share) → Add to Home Screen to install');
+  };
+
+  const handleDownloadLocalLlm = async () => {
+    const hasElectronBridge = typeof window !== 'undefined' && Boolean(window.zeroApply?.startEmbeddedLlm);
+    if (hasElectronBridge) {
+      try {
+        await initWebLlmEngine('review-start');
+        onSaveToast('Built-in Local LLM loaded & ready');
+      } catch (err: unknown) {
+        onSaveToast(err instanceof Error ? err.message : 'Failed to load Local LLM');
+      }
+      return;
+    }
+    const target = MODEL_DOWNLOAD_URLS[selectedModel];
+    window.open(target.url, '_blank', 'noopener,noreferrer');
+    onSaveToast(`Downloading ${target.label}...`);
+  };
 
   const updateSettings = (patch: Partial<AppSettings>) => {
     const next = { ...settings, ...patch };
@@ -105,6 +201,20 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
     onSaveToast('Application logs cleared');
   };
 
+  const handleResetDefaults = () => {
+    saveStoredCursorId(DEFAULT_CURSOR_ID);
+    saveStoredSettings(DEFAULT_SETTINGS);
+    setCursorId(DEFAULT_CURSOR_ID);
+    setSettings(DEFAULT_SETTINGS);
+    onSaveToast('Preferences reset to defaults');
+  };
+
+  const initials = (user?.displayName || persona?.fullName || 'ZA')
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((p) => p[0]?.toUpperCase() || '')
+    .join('');
+
   return (
     <div className="mobile-liquid-stage min-h-full w-full overflow-y-auto pb-24">
       <header className="px-4 pt-4 pb-3 flex items-center justify-between max-w-md mx-auto">
@@ -120,11 +230,31 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
       <div className="px-4 max-w-md mx-auto flex flex-col gap-3.5">
         {/* Account & Firebase Sync */}
         <section data-glass className="liquid-crystal-card rounded-2xl p-4 flex items-center justify-between gap-2">
-          <div className="min-w-0">
-            <h2 className="text-sm font-bold text-[#09090B]">Account &amp; Firebase Sync</h2>
-            <p className="text-[11px] text-slate-600 truncate">
-              {user?.email || (isGuest ? 'Guest Mode (Local Storage)' : 'Not signed in')}
-            </p>
+          <div className="flex items-center gap-2.5 min-w-0">
+            {user?.photoURL ? (
+              <img
+                src={user.photoURL}
+                alt={user.displayName || 'User'}
+                className="w-10 h-10 rounded-xl object-cover shrink-0"
+              />
+            ) : (
+              <div className="w-10 h-10 rounded-xl bg-[#0F172A] text-white text-xs font-bold flex items-center justify-center shrink-0">
+                {initials}
+              </div>
+            )}
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
+                <h2 className="text-sm font-bold text-[#09090B] truncate">
+                  {user?.displayName || persona?.fullName || 'ZeroApply User'}
+                </h2>
+                <span className="px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[9px] font-bold shrink-0">
+                  {user?.emailVerified ? 'Verified' : isGuest ? 'Guest' : 'Signed In'}
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-600 truncate">
+                {user?.email || persona?.email || 'Stored on this device'}
+              </p>
+            </div>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
             <button
@@ -136,16 +266,14 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
               <RefreshCw size={12} className={syncing ? 'animate-spin' : ''} />
               <span>Sync</span>
             </button>
-            {user && (
-              <button
-                type="button"
-                aria-label="Sign out"
-                onClick={() => logout()}
-                className="p-1.5 rounded-full bg-rose-50 border border-rose-200 text-rose-700 cursor-pointer"
-              >
-                <LogOut size={13} />
-              </button>
-            )}
+            <button
+              type="button"
+              aria-label="Sign out"
+              onClick={() => logout()}
+              className="p-1.5 rounded-full bg-rose-50 border border-rose-200 text-rose-700 cursor-pointer"
+            >
+              <LogOut size={13} />
+            </button>
           </div>
         </section>
 
@@ -222,14 +350,79 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
             </label>
           )}
 
-          <button
-            type="button"
-            onClick={handleTestInference}
-            className="obsidian-cta w-full py-2.5 rounded-full text-xs font-bold cursor-pointer"
-          >
-            Run Live Inference Check
-          </button>
-          <p className="font-mono text-[11px] text-slate-700">{healthText}</p>
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={handleDownloadLocalLlm}
+              disabled={llmState.isLoading}
+              className="obsidian-cta py-2.5 px-3 rounded-full text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <Download size={13} />
+              <span>{llmState.isLoading ? `${llmState.progressPercent || 0}%` : llmState.isReady ? 'LLM Loaded' : 'Download LLM'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleTestInference}
+              className="py-2.5 px-3 rounded-full bg-slate-100 border border-slate-300 text-xs font-bold text-slate-900 cursor-pointer"
+            >
+              Check Status
+            </button>
+          </div>
+          {llmState.isLoading && (
+            <div className="w-full h-1.5 rounded-full bg-slate-200 overflow-hidden">
+              <div
+                className="h-full bg-[#0F172A] transition-all duration-200"
+                style={{ width: `${Math.min(100, Math.max(5, llmState.progressPercent || 10))}%` }}
+              />
+            </div>
+          )}
+          <p className="font-mono text-[11px] text-slate-700">
+            {llmState.isLoading ? llmState.progressText || 'Loading local model...' : healthText}
+          </p>
+        </section>
+
+        {/* Install Web App (PWA) & Desktop/Mobile Installer */}
+        <section data-glass className="liquid-crystal-card rounded-2xl p-4 flex flex-col gap-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-sm font-bold text-[#09090B] flex items-center gap-1.5">
+              <Smartphone size={15} />
+              <span>Download &amp; Install App</span>
+            </h2>
+            <div className="flex items-center gap-1.5">
+              {offlineReady && (
+                <span className="px-2 py-0.5 rounded-full bg-sky-100 text-sky-800 text-[10px] font-bold">
+                  Offline Ready
+                </span>
+              )}
+              {isInstalled && (
+                <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">
+                  Installed
+                </span>
+              )}
+            </div>
+          </div>
+          <p className="text-[11px] text-slate-600">
+            Install the full app for offline access (Resume Studio, ATS Check, Profile, Alerts &amp; Settings). Internet is only needed when applying to jobs.
+          </p>
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={handleInstallWebApp}
+              className="obsidian-cta py-2.5 px-3 rounded-full text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <Smartphone size={13} />
+              <span>{isInstalled ? 'Installed' : 'Install Web App'}</span>
+            </button>
+            <a
+              href="https://zero-apply.web.app"
+              target="_blank"
+              rel="noreferrer"
+              className="py-2.5 px-3 rounded-full bg-slate-100 border border-slate-300 text-xs font-bold text-slate-900 flex items-center justify-center gap-1.5"
+            >
+              <Download size={13} />
+              <span>Desktop / APK</span>
+            </a>
+          </div>
         </section>
 
         {/* Appearance & Cursor Studio */}
@@ -339,6 +532,44 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
               </select>
             </label>
           </div>
+          <div className="grid grid-cols-2 gap-2">
+            <label className="flex flex-col gap-1">
+              <span className="text-[11px] font-semibold text-slate-600">Display Mode</span>
+              <select
+                value={displayMode}
+                onChange={(e) => {
+                  const val = e.target.value as CursorDisplayMode;
+                  setDisplayMode(val);
+                  saveStoredDisplayMode(val);
+                  onSaveToast('Cursor display mode updated');
+                }}
+                className="liquid-glass-input w-full rounded-xl px-2.5 py-2 text-xs"
+              >
+                <option value="combined">Pointer + Avatar</option>
+                <option value="pointer_only">Pointer Only</option>
+                <option value="avatar_only">Avatar Only</option>
+              </select>
+            </label>
+            <label className="flex flex-col gap-1">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-semibold text-slate-600">Avatar Scale</span>
+                <span className="font-mono text-[10px] font-bold text-slate-800">{avatarScale.toFixed(1)}×</span>
+              </div>
+              <input
+                type="range"
+                min={MIN_AVATAR_SCALE}
+                max={MAX_AVATAR_SCALE}
+                step={0.1}
+                value={avatarScale}
+                onChange={(e) => {
+                  const val = Number(e.target.value);
+                  setAvatarScale(val);
+                  saveStoredAvatarScale(val);
+                }}
+                className="w-full accent-[#0F172A] mt-1.5"
+              />
+            </label>
+          </div>
         </section>
 
         {/* Automation & Stealth */}
@@ -379,17 +610,31 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
             </label>
           </div>
 
-          <div className="flex flex-col gap-2 pt-1">
-            {SETTING_TOGGLES.map((item) => (
-              <label key={item.key} className="flex items-center justify-between cursor-pointer">
-                <span className="text-xs text-slate-800">{item.label}</span>
-                <input
-                  type="checkbox"
-                  checked={Boolean(settings[item.key])}
-                  onChange={(e) => updateSettings({ [item.key]: e.target.checked })}
-                />
-              </label>
-            ))}
+          <div className="flex flex-col gap-2.5 pt-1">
+            {SETTING_TOGGLES.map((item) => {
+              const enabled = Boolean(settings[item.key]);
+              return (
+                <div key={item.key} className="flex items-center justify-between gap-3">
+                  <span className="text-xs text-slate-800">{item.label}</span>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={enabled}
+                    aria-label={item.label}
+                    onClick={() => updateSettings({ [item.key]: !enabled })}
+                    className={`relative w-11 h-6 rounded-full transition-colors duration-150 shrink-0 cursor-pointer ${
+                      enabled ? 'bg-[#0F172A]' : 'bg-slate-300'
+                    }`}
+                  >
+                    <span
+                      className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow-sm transition-transform duration-150 ${
+                        enabled ? 'left-[22px]' : 'left-0.5'
+                      }`}
+                    />
+                  </button>
+                </div>
+              );
+            })}
           </div>
         </section>
 
@@ -431,6 +676,14 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
               Clear Logs
             </button>
           </div>
+          <button
+            type="button"
+            onClick={handleResetDefaults}
+            className="w-full py-2 rounded-full bg-slate-100 border border-slate-300 text-xs font-bold text-slate-900 flex items-center justify-center gap-1.5 cursor-pointer"
+          >
+            <RotateCcw size={13} />
+            <span>Reset Preferences to Defaults</span>
+          </button>
         </section>
       </div>
     </div>
