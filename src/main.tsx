@@ -14,6 +14,16 @@ if (
     window.location.hostname === '127.0.0.1')
 ) {
   window.addEventListener('load', () => {
+    const hadController = Boolean(navigator.serviceWorker.controller);
+    let refreshing = false;
+
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (hadController && !refreshing) {
+        refreshing = true;
+        window.location.reload();
+      }
+    });
+
     navigator.serviceWorker
       .register('./sw.js', { scope: './' })
       .then((reg) => {
@@ -29,6 +39,17 @@ if (
             }
           });
         });
+
+        const checkUpdate = () => {
+          if (navigator.onLine) {
+            void reg.update().catch(() => {});
+          }
+        };
+        document.addEventListener('visibilitychange', () => {
+          if (document.visibilityState === 'visible') checkUpdate();
+        });
+        window.addEventListener('online', checkUpdate);
+        window.setInterval(checkUpdate, 60_000);
       })
       .catch(() => {
         // Ignore service worker registration errors in unsupported contexts

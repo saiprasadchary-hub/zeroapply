@@ -17,7 +17,7 @@ import type { BrowserMode } from '../browserSelect/types';
 import type { PlatformId } from '../agent/ui/AgentControlBar';
 import { ApplicationLogger, type ApplicationLogRecord } from '../agent/tracker/applicationLogger';
 import { dailyQuotaManager } from '../agent/stealth/dailyQuotaManager';
-import { getWebLlmState } from '../agent/llm/webLlmEngine';
+import { getWebLlmState, subscribeWebLlmState } from '../agent/llm/webLlmEngine';
 import { useAuth } from '../auth/AuthContext';
 import { FirebaseCloudSync } from '../services/firebase/cloudSyncService';
 import { PersonaManager, type PersonaProfile } from '../persona/personaManager';
@@ -116,13 +116,18 @@ export const MobileHomeView: React.FC<MobileHomeViewProps> = ({
   const [qaQuestion, setQaQuestion] = useState('');
   const [qaAnswer, setQaAnswer] = useState('');
   const [stealthConfig, setStealthConfig] = useState(() => stealthEngine.getConfig());
+  const [webLlmState, setWebLlmState] = useState(() => getWebLlmState());
 
   useEffect(() => {
-    const unsub = ApplicationLogger.subscribe((updated) => {
+    const unsubLogs = ApplicationLogger.subscribe((updated) => {
       setLogs(updated);
       setRemainingQuota(dailyQuotaManager.getRemainingQuota());
     });
-    return unsub;
+    const unsubLlm = subscribeWebLlmState(setWebLlmState);
+    return () => {
+      unsubLogs();
+      unsubLlm();
+    };
   }, []);
 
   const stats = useMemo(() => {
@@ -143,9 +148,9 @@ export const MobileHomeView: React.FC<MobileHomeViewProps> = ({
   }, [logs, historyFilter]);
 
   const llmLabel = useMemo(() => {
-    const webState = getWebLlmState();
-    return webState.isReady ? 'WebLLM Ready' : 'On-Device • Qwen 2.5';
-  }, []);
+    if (webLlmState.isLoading) return `Loading ${webLlmState.progressPercent || 0}%`;
+    return webLlmState.isReady ? 'WebLLM Ready' : 'On-Device • Qwen 2.5';
+  }, [webLlmState]);
 
   const resumeWordCount = useMemo(() => {
     const txt = persona.resumeText?.trim();
@@ -512,11 +517,10 @@ export const MobileHomeView: React.FC<MobileHomeViewProps> = ({
                         key={g}
                         type="button"
                         onClick={() => updateField('gender', g === 'Not provided' ? '' : g)}
-                        className={`px-2.5 py-1 rounded-full text-[11px] font-semibold cursor-pointer border ${
-                          selected
-                            ? 'bg-[#0F172A] text-white border-[#0F172A]'
-                            : 'bg-white/75 text-slate-700 border-slate-300'
-                        }`}
+                        className={`px-2.5 py-1 rounded-full text-[11px] font-semibold cursor-pointer border ${selected
+                          ? 'bg-[#0F172A] text-white border-[#0F172A]'
+                          : 'bg-white/75 text-slate-700 border-slate-300'
+                          }`}
                       >
                         {g}
                       </button>
@@ -659,11 +663,10 @@ export const MobileHomeView: React.FC<MobileHomeViewProps> = ({
                       onClick={() =>
                         updatePersona((prev) => ({ ...prev, minSalary: preset, expectedSalaryLpa: preset }))
                       }
-                      className={`px-2.5 py-1 rounded-full text-[11px] font-bold cursor-pointer border ${
-                        expectedLpa === preset
-                          ? 'bg-[#0F172A] text-white border-[#0F172A]'
-                          : 'bg-white/75 text-slate-700 border-slate-300'
-                      }`}
+                      className={`px-2.5 py-1 rounded-full text-[11px] font-bold cursor-pointer border ${expectedLpa === preset
+                        ? 'bg-[#0F172A] text-white border-[#0F172A]'
+                        : 'bg-white/75 text-slate-700 border-slate-300'
+                        }`}
                     >
                       ₹{preset} LPA
                     </button>
@@ -679,11 +682,10 @@ export const MobileHomeView: React.FC<MobileHomeViewProps> = ({
                       key={wp}
                       type="button"
                       onClick={() => updateField('workPreference', wp)}
-                      className={`py-2 rounded-full text-xs font-bold cursor-pointer border ${
-                        persona.workPreference === wp
-                          ? 'bg-[#0F172A] text-white border-[#0F172A]'
-                          : 'bg-white/75 text-slate-700 border-slate-300'
-                      }`}
+                      className={`py-2 rounded-full text-xs font-bold cursor-pointer border ${persona.workPreference === wp
+                        ? 'bg-[#0F172A] text-white border-[#0F172A]'
+                        : 'bg-white/75 text-slate-700 border-slate-300'
+                        }`}
                     >
                       {wp}
                     </button>
@@ -703,11 +705,10 @@ export const MobileHomeView: React.FC<MobileHomeViewProps> = ({
                     key={toneOpt}
                     type="button"
                     onClick={() => updateField('tone', toneOpt)}
-                    className={`py-2 rounded-full text-xs font-bold cursor-pointer border ${
-                      persona.tone === toneOpt
-                        ? 'bg-[#0F172A] text-white border-[#0F172A]'
-                        : 'bg-white/75 text-slate-700 border-slate-300'
-                    }`}
+                    className={`py-2 rounded-full text-xs font-bold cursor-pointer border ${persona.tone === toneOpt
+                      ? 'bg-[#0F172A] text-white border-[#0F172A]'
+                      : 'bg-white/75 text-slate-700 border-slate-300'
+                      }`}
                   >
                     {toneOpt}
                   </button>
@@ -831,11 +832,10 @@ export const MobileHomeView: React.FC<MobileHomeViewProps> = ({
                       noticePeriodDays: 0,
                     }))
                   }
-                  className={`rounded-xl p-3 text-left border cursor-pointer ${
-                    (persona.employmentStatus || 'fresher') === 'fresher'
-                      ? 'bg-white border-[#0F172A]'
-                      : 'bg-white/60 border-slate-300'
-                  }`}
+                  className={`rounded-xl p-3 text-left border cursor-pointer ${(persona.employmentStatus || 'fresher') === 'fresher'
+                    ? 'bg-white border-[#0F172A]'
+                    : 'bg-white/60 border-slate-300'
+                    }`}
                 >
                   <p className="text-xs font-bold text-slate-900">Fresher / Student</p>
                   <p className="text-[11px] text-slate-600">
@@ -845,11 +845,10 @@ export const MobileHomeView: React.FC<MobileHomeViewProps> = ({
                 <button
                   type="button"
                   onClick={() => updateField('employmentStatus', 'currently_working')}
-                  className={`rounded-xl p-3 text-left border cursor-pointer ${
-                    persona.employmentStatus === 'currently_working'
-                      ? 'bg-white border-[#0F172A]'
-                      : 'bg-white/60 border-slate-300'
-                  }`}
+                  className={`rounded-xl p-3 text-left border cursor-pointer ${persona.employmentStatus === 'currently_working'
+                    ? 'bg-white border-[#0F172A]'
+                    : 'bg-white/60 border-slate-300'
+                    }`}
                 >
                   <div className="flex items-center justify-between">
                     <p className="text-xs font-bold text-slate-900">Currently Working</p>
@@ -1094,11 +1093,10 @@ export const MobileHomeView: React.FC<MobileHomeViewProps> = ({
                     key={mode}
                     type="button"
                     onClick={() => updateField('applyMode', mode)}
-                    className={`py-2 rounded-full text-xs font-bold cursor-pointer border ${
-                      persona.applyMode === mode
-                        ? 'bg-[#0F172A] text-white border-[#0F172A]'
-                        : 'bg-white/75 text-slate-700 border-slate-300'
-                    }`}
+                    className={`py-2 rounded-full text-xs font-bold cursor-pointer border ${persona.applyMode === mode
+                      ? 'bg-[#0F172A] text-white border-[#0F172A]'
+                      : 'bg-white/75 text-slate-700 border-slate-300'
+                      }`}
                   >
                     {mode === 'easy' ? 'Easy Apply' : 'Normal Apply'}
                   </button>
@@ -1125,11 +1123,10 @@ export const MobileHomeView: React.FC<MobileHomeViewProps> = ({
                         key={n}
                         type="button"
                         onClick={() => updateField('applicationLimit', n)}
-                        className={`py-1.5 rounded-full text-xs font-bold cursor-pointer border ${
-                          batchLimit === n
-                            ? 'bg-[#0F172A] text-white border-[#0F172A]'
-                            : 'bg-white/75 text-slate-700 border-slate-300'
-                        }`}
+                        className={`py-1.5 rounded-full text-xs font-bold cursor-pointer border ${batchLimit === n
+                          ? 'bg-[#0F172A] text-white border-[#0F172A]'
+                          : 'bg-white/75 text-slate-700 border-slate-300'
+                          }`}
                       >
                         {n}
                       </button>
@@ -1152,11 +1149,10 @@ export const MobileHomeView: React.FC<MobileHomeViewProps> = ({
                   <button
                     type="button"
                     onClick={handleStealthToggle}
-                    className={`px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold cursor-pointer ${
-                      stealthConfig.enabled
-                        ? 'bg-emerald-100 text-emerald-800'
-                        : 'bg-slate-200 text-slate-600'
-                    }`}
+                    className={`px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold cursor-pointer ${stealthConfig.enabled
+                      ? 'bg-emerald-100 text-emerald-800'
+                      : 'bg-slate-200 text-slate-600'
+                      }`}
                   >
                     {stealthConfig.enabled ? 'ACTIVE' : 'OFF'}
                   </button>
@@ -1175,11 +1171,10 @@ export const MobileHomeView: React.FC<MobileHomeViewProps> = ({
                           key={mode}
                           type="button"
                           onClick={() => handleStealthModeChange(mode)}
-                          className={`py-1.5 rounded-full text-[11px] font-bold capitalize cursor-pointer border ${
-                            stealthConfig.mode === mode
-                              ? 'bg-[#0F172A] text-white border-[#0F172A]'
-                              : 'bg-white/75 text-slate-700 border-slate-300'
-                          }`}
+                          className={`py-1.5 rounded-full text-[11px] font-bold capitalize cursor-pointer border ${stealthConfig.mode === mode
+                            ? 'bg-[#0F172A] text-white border-[#0F172A]'
+                            : 'bg-white/75 text-slate-700 border-slate-300'
+                            }`}
                         >
                           {mode}
                         </button>
@@ -1202,11 +1197,10 @@ export const MobileHomeView: React.FC<MobileHomeViewProps> = ({
                   onClick={() =>
                     updateField('showSubmissionCheckPrompt', !persona.showSubmissionCheckPrompt)
                   }
-                  className={`shrink-0 px-3 py-1 rounded-full text-[10px] font-mono font-bold cursor-pointer ${
-                    persona.showSubmissionCheckPrompt
-                      ? 'bg-emerald-100 text-emerald-800'
-                      : 'bg-slate-200 text-slate-600'
-                  }`}
+                  className={`shrink-0 px-3 py-1 rounded-full text-[10px] font-mono font-bold cursor-pointer ${persona.showSubmissionCheckPrompt
+                    ? 'bg-emerald-100 text-emerald-800'
+                    : 'bg-slate-200 text-slate-600'
+                    }`}
                 >
                   {persona.showSubmissionCheckPrompt ? 'ON' : 'OFF'}
                 </button>
@@ -1219,11 +1213,10 @@ export const MobileHomeView: React.FC<MobileHomeViewProps> = ({
                   <button
                     type="button"
                     onClick={() => updateField('browserMode', 'own' as BrowserMode)}
-                    className={`rounded-xl p-2.5 text-left border cursor-pointer ${
-                      (persona.browserMode || 'own') === 'own'
-                        ? 'bg-white border-[#0F172A]'
-                        : 'bg-white/60 border-slate-300'
-                    }`}
+                    className={`rounded-xl p-2.5 text-left border cursor-pointer ${(persona.browserMode || 'own') === 'own'
+                      ? 'bg-white border-[#0F172A]'
+                      : 'bg-white/60 border-slate-300'
+                      }`}
                   >
                     <p className="text-xs font-bold text-slate-900">In-app browser</p>
                     <p className="text-[10px] text-slate-600">ZeroApply Agent Browser</p>
@@ -1231,11 +1224,10 @@ export const MobileHomeView: React.FC<MobileHomeViewProps> = ({
                   <button
                     type="button"
                     onClick={() => updateField('browserMode', 'agent' as BrowserMode)}
-                    className={`rounded-xl p-2.5 text-left border cursor-pointer ${
-                      persona.browserMode === 'agent'
-                        ? 'bg-white border-[#0F172A]'
-                        : 'bg-white/60 border-slate-300'
-                    }`}
+                    className={`rounded-xl p-2.5 text-left border cursor-pointer ${persona.browserMode === 'agent'
+                      ? 'bg-white border-[#0F172A]'
+                      : 'bg-white/60 border-slate-300'
+                      }`}
                   >
                     <p className="text-xs font-bold text-slate-900">Real Chrome</p>
                     <p className="text-[10px] text-slate-600">Recommended • Saved logins</p>
@@ -1411,11 +1403,10 @@ export const MobileHomeView: React.FC<MobileHomeViewProps> = ({
                   key={status}
                   type="button"
                   onClick={() => setHistoryFilter(status)}
-                  className={`py-1.5 rounded-full text-[11px] font-bold cursor-pointer ${
-                    historyFilter === status
-                      ? 'bg-[#0F172A] text-white'
-                      : 'liquid-crystal-card text-slate-700'
-                  }`}
+                  className={`py-1.5 rounded-full text-[11px] font-bold cursor-pointer ${historyFilter === status
+                    ? 'bg-[#0F172A] text-white'
+                    : 'liquid-crystal-card text-slate-700'
+                    }`}
                 >
                   {status === 'all' ? 'All' : status === 'SUCCESS' ? 'Applied' : status === 'PARTIAL' ? 'Partial' : 'Failed'}
                 </button>
