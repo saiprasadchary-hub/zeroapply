@@ -10,7 +10,14 @@ import { CheckCircle2, X, Bot } from 'lucide-react';
 import { SubmissionCheck } from './components/SubmissionCheck';
 import { ResumeStudio } from './resume';
 import { ProfilePage } from './profile';
-import { MobileBottomNav, type NavTab } from './components/MobileBottomNav';
+import { type NavTab } from './components/MobileBottomNav';
+import {
+  MobileHomeView,
+  MobileNotificationsView,
+  MobileSettingsView,
+  MobileLiquidNav,
+  LiquidGlassCanvas,
+} from './mobile';
 import type { PlatformId } from './agent/ui/AgentControlBar';
 import { AuthProvider, useAuth } from './auth/AuthContext';
 import { LoginPage } from './auth/LoginPage';
@@ -162,50 +169,41 @@ const MainDashboard: React.FC = () => {
     }, 4000);
   }, []);
 
-  const [mobileDashboardSubTab, setMobileDashboardSubTab] = useState<'persona' | 'insights'>('persona');
+  const [showFullMobileAudit, setShowFullMobileAudit] = useState(false);
 
   return (
-    <div className="flex flex-col h-screen w-screen overflow-hidden bg-[#f7f9fd] font-sans text-on-surface">
+    <div className="relative isolate flex flex-col h-screen w-screen overflow-hidden bg-transparent md:bg-[#f7f9fd] font-sans text-on-surface">
+      <LiquidGlassCanvas />
       {/* Top Navigation Header with Tab Switcher */}
       <Header activeTab={activeTab} setActiveTab={setActiveTab} />
 
-      {/* Main Content Area: Dashboard (Desktop Split vs Mobile Sub-Tabs) */}
-      {/* Main Content Area: Dashboard (Desktop Split vs Mobile Sub-Tabs) */}
-      <main className={`flex-1 flex flex-col md:flex-row overflow-hidden relative max-md:pb-mobile-nav md:!pb-0 ${activeTab === 'dashboard' ? '' : 'hidden'}`}>
-        {/* Mobile View Toggle Bar (Native Segmented Control) */}
-        <div className="md:hidden flex items-center justify-center p-2 bg-zinc-100/90 border-b border-zinc-200/80 shrink-0 backdrop-blur-xs">
-          <div className="flex items-center bg-zinc-200/70 p-1 rounded-xl w-full max-w-sm gap-1 border border-zinc-300/60 shadow-inner">
-            <button
-              type="button"
-              onClick={() => setMobileDashboardSubTab('persona')}
-              className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
-                mobileDashboardSubTab === 'persona'
-                  ? 'bg-white text-zinc-950 shadow-xs font-black'
-                  : 'text-zinc-600 hover:text-zinc-900'
-              }`}
-            >
-              <span>👤 Candidate Persona</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setMobileDashboardSubTab('insights')}
-              className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
-                mobileDashboardSubTab === 'insights'
-                  ? 'bg-white text-zinc-950 shadow-xs font-black'
-                  : 'text-zinc-600 hover:text-zinc-900'
-              }`}
-            >
-              <span>📊 Application Stats</span>
-            </button>
-          </div>
+      {/* Main Content Area: Desktop Split vs Mobile Liquid Glass Home */}
+      <main className={`flex-1 flex flex-col md:flex-row overflow-hidden relative ${activeTab === 'dashboard' ? '' : 'hidden'}`}>
+        {/* Mobile Liquid Glass Home (Persona + Stats) */}
+        <div className="md:hidden flex-1 flex flex-col overflow-hidden">
+          <MobileHomeView
+            persona={persona}
+            setPersona={setPersona}
+            onSaveToast={triggerToast}
+            onNavigateToResume={() => setActiveTab('resume')}
+            onLaunchBrowser={(action, platform) => {
+              setPendingBrowserAction({ action, platform, timestamp: Date.now() });
+              setActiveTab('browser');
+              triggerToast(
+                action === 'search'
+                  ? `Searching ${platform} for listings...`
+                  : action === 'autoApply'
+                  ? `🚀 Full Auto-Apply launched for ${platform} (Searching & Applying)!`
+                  : `Autonomous Fill & Apply started for ${platform}!`
+              );
+            }}
+          />
         </div>
 
-        {/* Persona Section */}
+        {/* Desktop Persona Section */}
         <section
           style={{ '--persona-width': `${leftWidth}%` } as React.CSSProperties}
-          className={`w-full md:w-[var(--persona-width)] bg-surface flex flex-col overflow-y-auto border-r border-outline-variant shrink-0 transition-none ${
-            mobileDashboardSubTab === 'persona' ? 'flex-1 md:flex-none' : 'hidden md:flex'
-          }`}
+          className="hidden md:flex w-full md:w-[var(--persona-width)] bg-surface flex-col overflow-y-auto border-r border-outline-variant shrink-0 transition-none"
         >
           <PersonaForm
             persona={persona}
@@ -237,10 +235,8 @@ const MainDashboard: React.FC = () => {
           title="Drag to resize panes"
         />
 
-        {/* Application Insights Section */}
-        <section className={`flex-1 bg-white flex flex-col h-full overflow-hidden ${
-          mobileDashboardSubTab === 'insights' ? 'flex' : 'hidden md:flex'
-        }`}>
+        {/* Desktop Application Insights Section */}
+        <section className="hidden md:flex flex-1 bg-white flex-col h-full overflow-hidden">
           <ApplicationDashboard />
         </section>
       </main>
@@ -254,8 +250,32 @@ const MainDashboard: React.FC = () => {
         />
       </main>
 
-      <main className={`flex-1 flex overflow-hidden relative max-md:pb-mobile-nav md:!pb-0 ${activeTab === 'qa' ? '' : 'hidden'}`}>
-        <SubmissionCheck />
+      <main className={`flex-1 flex overflow-hidden relative ${activeTab === 'qa' ? '' : 'hidden'}`}>
+        {!showFullMobileAudit && (
+          <div className="md:hidden flex-1 flex flex-col overflow-hidden">
+            <MobileNotificationsView
+              persona={persona}
+              setPersona={setPersona}
+              onSaveToast={triggerToast}
+              onOpenFullRecovery={() => setShowFullMobileAudit(true)}
+            />
+          </div>
+        )}
+        <div className={`${showFullMobileAudit ? 'flex' : 'hidden md:flex'} flex-1 flex-col overflow-hidden`}>
+          {showFullMobileAudit && (
+            <div className="md:hidden px-4 py-2 bg-white border-b border-slate-200 flex items-center justify-between">
+              <span className="text-xs font-bold text-slate-800">Full Submission Audit</span>
+              <button
+                type="button"
+                onClick={() => setShowFullMobileAudit(false)}
+                className="text-xs font-bold text-slate-700 px-2.5 py-1 rounded-full bg-slate-100"
+              >
+                Back to Liquid View
+              </button>
+            </div>
+          )}
+          <SubmissionCheck />
+        </div>
       </main>
 
       <main className={`flex-1 min-h-0 flex flex-col overflow-hidden relative max-md:pb-mobile-nav md:!pb-0 ${activeTab === 'resume' ? '' : 'hidden'}`}>
@@ -266,17 +286,26 @@ const MainDashboard: React.FC = () => {
         />
       </main>
 
-      <main className={`flex-1 flex overflow-hidden relative max-md:pb-mobile-nav md:!pb-0 ${activeTab === 'profile' ? '' : 'hidden'}`}>
-        <ProfilePage
-          persona={persona}
-          onUpdatePersona={setPersona}
-          onNavigateToTab={setActiveTab}
-          onToast={triggerToast}
-        />
+      <main className={`flex-1 flex overflow-hidden relative ${activeTab === 'profile' ? '' : 'hidden'}`}>
+        <div className="md:hidden flex-1 flex flex-col overflow-hidden">
+          <MobileSettingsView
+            persona={persona}
+            setPersona={setPersona}
+            onSaveToast={triggerToast}
+          />
+        </div>
+        <div className="hidden md:flex flex-1 overflow-hidden">
+          <ProfilePage
+            persona={persona}
+            onUpdatePersona={setPersona}
+            onNavigateToTab={setActiveTab}
+            onToast={triggerToast}
+          />
+        </div>
       </main>
 
-      {/* Native App-Style Mobile Bottom Navigation Bar */}
-      <MobileBottomNav activeTab={activeTab} setActiveTab={setActiveTab} />
+      {/* Floating Liquid Glass Mobile Bottom Navigation Bar */}
+      <MobileLiquidNav activeTab={activeTab} setActiveTab={setActiveTab} />
 
       {/* Global Toast Notification */}
       {toastMessage && (
@@ -316,6 +345,11 @@ const AppContent: React.FC = () => {
 };
 
 export const App: React.FC = () => {
+  const isMobilePreview =
+    typeof window !== 'undefined' &&
+    window.self === window.top &&
+    new URLSearchParams(window.location.search).get('mobile') === '1';
+
   // Apply/remove 'reduce-motion' class on <html> whenever Reduced Motion setting changes.
   // CSS uses this class to disable all transitions and animations globally.
   useEffect(() => {
@@ -331,6 +365,26 @@ export const App: React.FC = () => {
     window.addEventListener('zeroapply_settings_updated', applyMotionClass);
     return () => window.removeEventListener('zeroapply_settings_updated', applyMotionClass);
   }, []);
+
+  if (isMobilePreview) {
+    return (
+      <div className="min-h-screen w-screen bg-slate-900 flex flex-col items-center justify-center p-4 gap-3">
+        <div className="flex items-center gap-3 text-white text-xs">
+          <span className="font-bold">ZeroApply Mobile Liquid Glass (390×844)</span>
+          <a href="/" className="px-3 py-1 rounded-full bg-white/15 hover:bg-white/25 font-semibold">
+            Switch to Desktop
+          </a>
+        </div>
+        <div className="w-[390px] h-[844px] max-h-[calc(100vh-72px)] rounded-[40px] border-[8px] border-slate-800 shadow-2xl overflow-hidden bg-white">
+          <iframe
+            src="/"
+            title="ZeroApply Mobile Preview"
+            className="w-full h-full border-0"
+          />
+        </div>
+      </div>
+    );
+  }
 
   return (
     <StorageHealthGuard><AuthProvider>

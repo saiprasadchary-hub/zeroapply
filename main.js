@@ -1142,13 +1142,14 @@ async function checkForUpdates() {
 
 function createWindow(rendererUrl) {
   const customSession = getAuthSession();
+  const isMobileWindow = process.argv.includes('--mobile');
 
   mainWindow = new BrowserWindow({
     show: !isSmokeTest,
-    width: 1440,
-    height: 900,
-    minWidth: 1024,
-    minHeight: 700,
+    width: isMobileWindow ? 410 : 1440,
+    height: isMobileWindow ? 860 : 900,
+    minWidth: isMobileWindow ? 360 : 1024,
+    minHeight: isMobileWindow ? 640 : 700,
     title: 'ZeroApply | High-Output Persona Management',
     icon: path.join(__dirname, 'dist', 'logo.ico'),
     webPreferences: {
