@@ -21,7 +21,7 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, setActiveTab }) => {
   useEffect(() => subscribeWebLlmState(setWebState), []);
 
   return (
-    <header className="bg-white border-b border-zinc-200/90 flex justify-between items-center w-full px-4 sm:px-6 md:px-8 h-14 md:h-16 z-40 shrink-0 shadow-2xs">
+    <header className="bg-white border-b border-zinc-200/90 hidden md:flex justify-between items-center w-full px-4 sm:px-6 md:px-8 h-14 md:h-16 z-40 shrink-0 shadow-2xs">
       <div className="flex items-center gap-4 md:gap-6 min-w-0 flex-1">
         {/* Brand Logo & Name */}
         <div className="flex items-center gap-2.5 shrink-0">
