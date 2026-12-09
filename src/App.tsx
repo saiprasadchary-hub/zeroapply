@@ -178,7 +178,7 @@ const MainDashboard: React.FC = () => {
       <Header activeTab={activeTab} setActiveTab={setActiveTab} />
 
       {/* Main Content Area: Desktop Split vs Mobile Liquid Glass Home */}
-      <main className={`flex-1 flex flex-col md:flex-row overflow-hidden relative ${activeTab === 'dashboard' ? '' : 'hidden'}`}>
+      <main className={`flex-1 flex flex-col md:flex-row overflow-hidden relative ${activeTab === 'dashboard' ? 'mobile-tab-enter' : 'hidden'}`}>
         {/* Mobile Liquid Glass Home (Persona + Stats) */}
         <div className="md:hidden flex-1 flex flex-col overflow-hidden">
           <MobileHomeView
@@ -241,7 +241,7 @@ const MainDashboard: React.FC = () => {
         </section>
       </main>
 
-      <main className={`flex-1 flex overflow-hidden relative max-md:pb-mobile-nav md:!pb-0 ${activeTab === 'browser' ? '' : 'hidden'}`}>
+      <main className={`flex-1 flex overflow-hidden relative max-md:pb-mobile-nav md:!pb-0 ${activeTab === 'browser' ? 'mobile-tab-enter' : 'hidden'}`}>
         <AgentBrowser
           persona={persona}
           onSaveToast={triggerToast}
@@ -250,7 +250,7 @@ const MainDashboard: React.FC = () => {
         />
       </main>
 
-      <main className={`flex-1 flex overflow-hidden relative ${activeTab === 'qa' ? '' : 'hidden'}`}>
+      <main className={`flex-1 flex overflow-hidden relative ${activeTab === 'qa' ? 'mobile-tab-enter' : 'hidden'}`}>
         {!showFullMobileAudit && (
           <div className="md:hidden flex-1 flex flex-col overflow-hidden">
             <MobileNotificationsView
@@ -278,7 +278,7 @@ const MainDashboard: React.FC = () => {
         </div>
       </main>
 
-      <main className={`flex-1 min-h-0 flex flex-col overflow-hidden relative max-md:pb-mobile-nav md:!pb-0 ${activeTab === 'resume' ? '' : 'hidden'}`}>
+      <main className={`flex-1 min-h-0 flex flex-col overflow-hidden relative max-md:pb-mobile-nav md:!pb-0 ${activeTab === 'resume' ? 'mobile-tab-enter' : 'hidden'}`}>
         <ResumeStudio
           active={activeTab === 'resume'}
           persona={persona}
@@ -286,7 +286,7 @@ const MainDashboard: React.FC = () => {
         />
       </main>
 
-      <main className={`flex-1 flex overflow-hidden relative ${activeTab === 'profile' ? '' : 'hidden'}`}>
+      <main className={`flex-1 flex overflow-hidden relative ${activeTab === 'profile' ? 'mobile-tab-enter' : 'hidden'}`}>
         <div className="md:hidden flex-1 flex flex-col overflow-hidden">
           <MobileSettingsView
             persona={persona}
