@@ -4,15 +4,16 @@ import { auth } from '../services/firebase/firebaseConfig';
 import { getFriendlyAuthErrorMessage } from './authPolicy';
 import logo from '../assets/logo.png';
 
-function getHandoff(): { state: string; callback: string } | null {
+function getHandoff(): { state: string; callback: string; isMobile: boolean } | null {
   const params = new URLSearchParams(window.location.hash.slice(1));
   const state = params.get('state') ?? '';
+  const isMobile = params.get('mobile') === '1';
   try {
     const callback = new URL(params.get('callback') ?? '');
     if (!/^[a-f0-9]{64}$/.test(state) || callback.protocol !== 'http:' || callback.hostname !== 'localhost'
       || !callback.port || callback.pathname !== '/complete' || callback.username || callback.password
       || callback.search || callback.hash) return null;
-    return { state, callback: callback.href };
+    return { state, callback: callback.href, isMobile };
   } catch { return null; }
 }
 
@@ -43,6 +44,9 @@ export function BrowserGoogleLogin(): React.JSX.Element {
       if (!response.ok) throw new Error('This sign-in request has expired. Start again in ZeroApply.');
       history.replaceState(null, '', window.location.pathname + window.location.search);
       setComplete(true);
+      if (handoff.isMobile) {
+        window.setTimeout(() => { window.location.href = 'zeroapply://auth'; }, 250);
+      }
     } catch (cause: unknown) {
       setError(cause instanceof TypeError
         ? 'Could not reach ZeroApply. Keep the desktop app open and try signing in again.'
@@ -66,6 +70,12 @@ export function BrowserGoogleLogin(): React.JSX.Element {
               : 'This sign-in link is invalid. Start sign-in from the ZeroApply desktop app.'}
         </p>
         {error && <p role="alert" className="mt-4 text-sm text-red-700">{error}</p>}
+        {complete && handoff?.isMobile && (
+          <a href="zeroapply://auth"
+            className="mt-5 inline-block w-full rounded-xl bg-zinc-900 px-4 py-3 font-semibold text-white">
+            Return to ZeroApply App
+          </a>
+        )}
         {!complete && handoff && (
           <button type="button" onClick={() => void signIn()} disabled={busy}
             className="mt-6 w-full rounded-xl bg-zinc-900 px-4 py-3 font-semibold text-white disabled:opacity-60">

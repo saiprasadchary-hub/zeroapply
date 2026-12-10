@@ -62,7 +62,17 @@ export class AuthService {
   public static async loginWithGoogle(): Promise<User> {
     await ensurePersistentSession();
     const bridge = typeof window === 'undefined' ? undefined : window.zeroApply;
+    const nativeAuth = typeof window === 'undefined'
+      ? undefined
+      : (window as unknown as { Capacitor?: { Plugins?: { NativeAuth?: { loginWithGoogle: () => Promise<{ idToken: string }> } } } }).Capacitor?.Plugins?.NativeAuth;
     const result = await (async () => {
+      if (nativeAuth?.loginWithGoogle) {
+        const handoff = await nativeAuth.loginWithGoogle();
+        if (!handoff?.idToken) {
+          throw Object.assign(new Error('Google sign-in did not return a credential.'), { code: 'auth/browser-handoff-failed' });
+        }
+        return signInWithCredential(auth, GoogleAuthProvider.credential(handoff.idToken));
+      }
       if (!bridge?.isDesktop || !bridge.loginWithGoogleInChrome) return signInWithPopup(auth, googleProvider);
       const handoff = await bridge.loginWithGoogleInChrome();
       if (!handoff.ok) {

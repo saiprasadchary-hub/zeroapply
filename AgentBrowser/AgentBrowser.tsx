@@ -87,11 +87,29 @@ import { AgentControlBar, type PlatformId } from '../src/agent/ui/AgentControlBa
 interface EmbeddedStartTarget { tabId: string; platform: PlatformId }
 
 interface AgentBrowserProps {
+  active?: boolean;
   persona: PersonaData;
   onSaveToast: (message: string) => void;
   onGlobalLog?: (log: any) => void;
   pendingAction?: { action: 'search' | 'fillApply' | 'autoApply'; platform: PlatformId; timestamp: number } | null;
   onNavigateToTab?: (tab: 'dashboard' | 'browser' | 'qa' | 'resume' | 'profile') => void;
+}
+
+interface NativeBrowserPluginApi {
+  setBounds: (opts: { x: number; y: number; width: number; height: number; visible: boolean }) => Promise<void>;
+  loadUrl: (opts: { url: string }) => Promise<void>;
+  goBack: () => Promise<void>;
+  goForward: () => Promise<void>;
+  reload: () => Promise<void>;
+  stop: () => Promise<void>;
+  getState: () => Promise<{ url: string; title: string; loading: boolean; canGoBack: boolean; canGoForward: boolean }>;
+  executeJavaScript: (opts: { code: string }) => Promise<{ resultJson: string }>;
+  addListener?: (eventName: string, cb: (data: any) => void) => Promise<{ remove: () => Promise<void> }> | { remove: () => void };
+}
+
+function getNativeBrowserPlugin(): NativeBrowserPluginApi | undefined {
+  if (typeof window === 'undefined') return undefined;
+  return (window as unknown as { Capacitor?: { Plugins?: { NativeBrowser?: NativeBrowserPluginApi } } }).Capacitor?.Plugins?.NativeBrowser;
 }
 
 const LINKEDIN_SIGNUP_URL = 'https://www.linkedin.com/signup/cold-join';
@@ -349,13 +367,149 @@ function isInternalJobUrl(targetUrl: string, sourceUrl?: string): boolean {
   }
 }
 
-export const AgentBrowser: React.FC<AgentBrowserProps> = ({ persona, onSaveToast, onGlobalLog, pendingAction, onNavigateToTab }) => {
+const AndroidNativeWebView: React.FC<{
+  tab: BrowserTab;
+  active: boolean;
+  browserTabVisible: boolean;
+  onReady: (tabId: string, view: any | null) => void;
+  onNavigate: (tabId: string, url: string) => void;
+  onTitle: (tabId: string, title: string) => void;
+  onLoading: (tabId: string, loading: boolean) => void;
+  onError: (tabId: string, message?: string) => void;
+}> = ({ tab, active, browserTabVisible, onReady, onNavigate, onTitle, onLoading, onError }) => {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const stateRef = useRef({
+    url: tab.loadUrl,
+    canGoBack: false,
+    canGoForward: false,
+    loading: false,
+  });
+  const requestedUrlRef = useRef(tab.loadUrl);
+
+  useEffect(() => {
+    const plugin = getNativeBrowserPlugin();
+    if (!plugin) return;
+
+    const adapter = {
+      loadURL: (url: string) => plugin.loadUrl({ url }),
+      getURL: () => stateRef.current.url,
+      goBack: () => plugin.goBack(),
+      goForward: () => plugin.goForward(),
+      reload: () => plugin.reload(),
+      stop: () => plugin.stop(),
+      canGoBack: () => stateRef.current.canGoBack,
+      canGoForward: () => stateRef.current.canGoForward,
+      isLoading: () => stateRef.current.loading,
+      executeJavaScript: async (code: string) => {
+        const res = await plugin.executeJavaScript({ code });
+        if (!res?.resultJson || res.resultJson === 'null' || res.resultJson === 'undefined') return null;
+        try {
+          return JSON.parse(res.resultJson);
+        } catch {
+          return res.resultJson;
+        }
+      },
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    };
+
+    onReady(tab.id, adapter);
+    if (active) {
+      void plugin.loadUrl({ url: tab.loadUrl });
+    }
+
+    let handlePromise: Promise<{ remove: () => Promise<void> }> | { remove: () => void } | undefined;
+    if (plugin.addListener) {
+      handlePromise = plugin.addListener('state', (ev: any) => {
+        if (!ev) return;
+        if (typeof ev.url === 'string' && ev.url) {
+          stateRef.current.url = ev.url;
+          onNavigate(tab.id, ev.url);
+        }
+        if (typeof ev.title === 'string' && ev.title) onTitle(tab.id, ev.title);
+        if (typeof ev.loading === 'boolean') {
+          stateRef.current.loading = ev.loading;
+          onLoading(tab.id, ev.loading);
+        }
+        stateRef.current.canGoBack = Boolean(ev.canGoBack);
+        stateRef.current.canGoForward = Boolean(ev.canGoForward);
+        if (ev.error) onError(tab.id, String(ev.error));
+      });
+    }
+
+    return () => {
+      onReady(tab.id, null);
+      if (handlePromise && typeof (handlePromise as any).then === 'function') {
+        void (handlePromise as Promise<{ remove: () => Promise<void> }>).then((h) => h.remove()).catch(() => {});
+      } else if (handlePromise && typeof (handlePromise as any).remove === 'function') {
+        (handlePromise as { remove: () => void }).remove();
+      }
+    };
+  }, [tab.id]);
+
+  useEffect(() => {
+    const plugin = getNativeBrowserPlugin();
+    if (!plugin || !active || requestedUrlRef.current === tab.loadUrl) return;
+    requestedUrlRef.current = tab.loadUrl;
+    void plugin.loadUrl({ url: tab.loadUrl });
+  }, [active, tab.loadUrl]);
+
+  useEffect(() => {
+    const plugin = getNativeBrowserPlugin();
+    const el = containerRef.current;
+    if (!plugin || !el) return;
+
+    const syncBounds = () => {
+      const visible = active && browserTabVisible;
+      if (!visible) {
+        void plugin.setBounds({ x: 0, y: 0, width: 0, height: 0, visible: false });
+        return;
+      }
+      const rect = el.getBoundingClientRect();
+      void plugin.setBounds({
+        x: rect.left,
+        y: rect.top,
+        width: rect.width,
+        height: rect.height,
+        visible: rect.width > 4 && rect.height > 4,
+      });
+    };
+
+    syncBounds();
+    const ro = new ResizeObserver(syncBounds);
+    ro.observe(el);
+    window.addEventListener('resize', syncBounds);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', syncBounds);
+      void plugin.setBounds({ x: 0, y: 0, width: 0, height: 0, visible: false });
+    };
+  }, [active, browserTabVisible]);
+
+  return (
+    <div
+      ref={containerRef}
+      style={{
+        width: '100%',
+        height: '100%',
+        position: 'absolute',
+        inset: 0,
+        visibility: active ? 'visible' : 'hidden',
+        pointerEvents: active ? 'auto' : 'none',
+        zIndex: active ? 1 : 0,
+      }}
+    />
+  );
+};
+
+export const AgentBrowser: React.FC<AgentBrowserProps> = ({ active: browserTabVisible = true, persona, onSaveToast, onGlobalLog, pendingAction, onNavigateToTab }) => {
   const initialSession = useMemo(() => restoreBrowserSession(PLATFORMS[0].loginUrl, 'linkedin'), []);
   const initialActiveTab = initialSession.tabs.find((tab) => tab.id === initialSession.activeTabId) || initialSession.tabs[0];
   const [tabs, setTabs] = useState<BrowserTab[]>(initialSession.tabs);
   const [activeTabId, setActiveTabId] = useState(initialActiveTab.id);
   const [address, setAddress] = useState(initialActiveTab.url);
   const [isElectron] = useState(() => window.zeroApply?.isDesktop === true);
+  const [isAndroidNativeBrowser] = useState(() => Boolean(getNativeBrowserPlugin()));
   const [findOpen, setFindOpen] = useState(false);
   const [findQuery, setFindQuery] = useState('');
   const [findResult, setFindResult] = useState({ active: 0, total: 0 });
@@ -2085,6 +2239,20 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({ persona, onSaveToast
                 onNewWindow={handleNewWindow}
               />
             ))
+          ) : isAndroidNativeBrowser ? (
+            tabs.map((tab) => (
+              <AndroidNativeWebView
+                key={tab.id}
+                tab={tab}
+                active={tab.id === activeTab?.id}
+                browserTabVisible={browserTabVisible}
+                onReady={registerWebview}
+                onNavigate={handleWebviewNavigate}
+                onTitle={handleWebviewTitle}
+                onLoading={handleWebviewLoading}
+                onError={handleWebviewError}
+              />
+            ))
           ) : (
             <div className="h-full flex flex-col items-center justify-center text-center p-8 text-zinc-600 bg-zinc-50/50">
               <div className="w-14 h-14 rounded-2xl bg-cyan-100/60 text-cyan-600 flex items-center justify-center mb-4 ambient-shadow">
@@ -2140,7 +2308,7 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({ persona, onSaveToast
               </div>
             </div>
           )}
-          {isElectron && activeTab?.loading && (
+          {(isElectron || isAndroidNativeBrowser) && activeTab?.loading && (
             <div className="absolute left-0 right-0 top-0 z-20 h-0.5 overflow-hidden bg-cyan-100" aria-label="Page loading">
               <div className="h-full w-1/3 bg-cyan-500 animate-pulse" />
             </div>
@@ -2160,7 +2328,7 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({ persona, onSaveToast
               </div>
             </div>
           )}
-          {isElectron && activeTab?.error && (
+          {(isElectron || isAndroidNativeBrowser) && activeTab?.error && (
             <div className="absolute inset-0 z-10 flex items-center justify-center bg-white p-8 text-center">
               <div className="max-w-md rounded-2xl border border-amber-200 bg-amber-50 p-6 shadow-lg">
                 <AlertTriangle size={30} className="mx-auto text-amber-600" />

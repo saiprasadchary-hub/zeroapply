@@ -243,6 +243,7 @@ const MainDashboard: React.FC = () => {
 
       <main className={`flex-1 flex overflow-hidden relative max-md:pb-mobile-nav md:!pb-0 ${activeTab === 'browser' ? 'mobile-tab-enter' : 'hidden'}`}>
         <AgentBrowser
+          active={activeTab === 'browser'}
           persona={persona}
           onSaveToast={triggerToast}
           pendingAction={pendingBrowserAction}

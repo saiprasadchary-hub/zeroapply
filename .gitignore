@@ -46,6 +46,10 @@ public/models/
 *.gguf
 *.apk
 *.aab
+android/app/src/main/cpp/llama.cpp/
+android/app/build/
+android/.gradle/
+android/app/src/main/assets/public/
 *.dmg
 *.pkg
 *.exe

@@ -150,8 +150,11 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
   };
 
   const handleDownloadLocalLlm = async () => {
-    const hasElectronBridge = typeof window !== 'undefined' && Boolean(window.zeroApply?.startEmbeddedLlm);
-    if (hasElectronBridge) {
+    const hasNativeBridge =
+      typeof window !== 'undefined' &&
+      (Boolean(window.zeroApply?.startEmbeddedLlm) ||
+        Boolean((window as unknown as { Capacitor?: { Plugins?: { LocalLlm?: unknown } } }).Capacitor?.Plugins?.LocalLlm));
+    if (hasNativeBridge) {
       try {
         await initWebLlmEngine('review-start');
         onSaveToast('Built-in Local LLM loaded & ready');
