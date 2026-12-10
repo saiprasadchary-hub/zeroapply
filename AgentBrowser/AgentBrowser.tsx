@@ -385,6 +385,9 @@ const AndroidNativeWebView: React.FC<{
     loading: false,
   });
   const requestedUrlRef = useRef(tab.loadUrl);
+  const initialActiveRef = useRef(active);
+  const callbacksRef = useRef({ onReady, onNavigate, onTitle, onLoading, onError });
+  callbacksRef.current = { onReady, onNavigate, onTitle, onLoading, onError };
 
   useEffect(() => {
     const plugin = getNativeBrowserPlugin();
@@ -413,9 +416,9 @@ const AndroidNativeWebView: React.FC<{
       removeEventListener: () => {},
     };
 
-    onReady(tab.id, adapter);
-    if (active) {
-      void plugin.loadUrl({ url: tab.loadUrl });
+    callbacksRef.current.onReady(tab.id, adapter);
+    if (initialActiveRef.current) {
+      void plugin.loadUrl({ url: requestedUrlRef.current });
     }
 
     let handlePromise: Promise<{ remove: () => Promise<void> }> | { remove: () => void } | undefined;
@@ -424,21 +427,21 @@ const AndroidNativeWebView: React.FC<{
         if (!ev) return;
         if (typeof ev.url === 'string' && ev.url) {
           stateRef.current.url = ev.url;
-          onNavigate(tab.id, ev.url);
+          callbacksRef.current.onNavigate(tab.id, ev.url);
         }
-        if (typeof ev.title === 'string' && ev.title) onTitle(tab.id, ev.title);
+        if (typeof ev.title === 'string' && ev.title) callbacksRef.current.onTitle(tab.id, ev.title);
         if (typeof ev.loading === 'boolean') {
           stateRef.current.loading = ev.loading;
-          onLoading(tab.id, ev.loading);
+          callbacksRef.current.onLoading(tab.id, ev.loading);
         }
         stateRef.current.canGoBack = Boolean(ev.canGoBack);
         stateRef.current.canGoForward = Boolean(ev.canGoForward);
-        if (ev.error) onError(tab.id, String(ev.error));
+        if (ev.error) callbacksRef.current.onError(tab.id, String(ev.error));
       });
     }
 
     return () => {
-      onReady(tab.id, null);
+      callbacksRef.current.onReady(tab.id, null);
       if (handlePromise && typeof (handlePromise as any).then === 'function') {
         void (handlePromise as Promise<{ remove: () => Promise<void> }>).then((h) => h.remove()).catch(() => {});
       } else if (handlePromise && typeof (handlePromise as any).remove === 'function') {
@@ -1285,7 +1288,11 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({ active: browserTabVi
     }
     lastHandledActionTimeRef.current = pendingAction.timestamp || Date.now();
     const { action, platform } = pendingAction;
-    const effectiveMode = browserMode === 'agent' || normalizeBrowserMode(persona.browserMode) === 'agent' ? 'agent' : 'own';
+    const effectiveMode = isAndroidNativeBrowser
+      ? 'own'
+      : browserMode === 'agent' || normalizeBrowserMode(persona.browserMode) === 'agent'
+      ? 'agent'
+      : 'own';
     if (effectiveMode === 'agent') {
       void runAgentAction(action, platform);
       return;
@@ -1768,7 +1775,11 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({ active: browserTabVi
     }
 
     const requestedPlatform = startupTarget?.platform || selectedPlatform;
-    const effectiveMode = browserMode === 'agent' || normalizeBrowserMode(persona.browserMode) === 'agent' ? 'agent' : 'own';
+    const effectiveMode = isAndroidNativeBrowser
+      ? 'own'
+      : browserMode === 'agent' || normalizeBrowserMode(persona.browserMode) === 'agent'
+      ? 'agent'
+      : 'own';
     if (!startupTarget && effectiveMode === 'agent') {
       await runAgentAction('autoApply', requestedPlatform);
       return;

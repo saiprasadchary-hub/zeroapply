@@ -34,6 +34,20 @@ export function BrowserGoogleLogin(): React.JSX.Element {
       const result = await signInWithPopup(auth, provider);
       const credential = GoogleAuthProvider.credentialFromResult(result);
       if (!credential?.idToken) throw new Error('Google did not return a sign-in credential. Please try again.');
+      if (handoff.isMobile) {
+        await fetch(handoff.callback, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ state: handoff.state, idToken: credential.idToken }),
+          signal: AbortSignal.timeout(3000),
+          credentials: 'omit',
+        }).catch(() => {});
+        const deepLink = `zeroapply://auth?state=${encodeURIComponent(handoff.state)}&idToken=${encodeURIComponent(credential.idToken)}`;
+        history.replaceState(null, '', window.location.pathname + window.location.search);
+        setComplete(true);
+        window.location.href = deepLink;
+        return;
+      }
       const response = await fetch(handoff.callback, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -44,9 +58,6 @@ export function BrowserGoogleLogin(): React.JSX.Element {
       if (!response.ok) throw new Error('This sign-in request has expired. Start again in ZeroApply.');
       history.replaceState(null, '', window.location.pathname + window.location.search);
       setComplete(true);
-      if (handoff.isMobile) {
-        window.setTimeout(() => { window.location.href = 'zeroapply://auth'; }, 250);
-      }
     } catch (cause: unknown) {
       setError(cause instanceof TypeError
         ? 'Could not reach ZeroApply. Keep the desktop app open and try signing in again.'

@@ -1,6 +1,7 @@
 package com.zeroapply.app;
 
 import android.Manifest;
+import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Bundle;
@@ -19,7 +20,15 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(NativeAuthPlugin.class);
         registerPlugin(NativeBrowserPlugin.class);
         super.onCreate(savedInstanceState);
+        NativeAuthPlugin.handleDeepLinkIntent(getIntent());
         requestAllAppPermissions();
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        NativeAuthPlugin.handleDeepLinkIntent(intent);
     }
 
     private void requestAllAppPermissions() {

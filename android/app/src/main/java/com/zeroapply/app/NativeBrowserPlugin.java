@@ -5,6 +5,7 @@ import android.graphics.Bitmap;
 import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.CookieManager;
+import android.webkit.JavascriptInterface;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
@@ -17,6 +18,9 @@ import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 
 @CapacitorPlugin(name = "NativeBrowser")
 public class NativeBrowserPlugin extends Plugin {
@@ -24,6 +28,26 @@ public class NativeBrowserPlugin extends Plugin {
     private volatile String currentUrl = "https://www.linkedin.com/jobs";
     private volatile String currentTitle = "";
     private volatile boolean isLoading = false;
+    private final Map<String, PluginCall> pendingJsCalls = new ConcurrentHashMap<>();
+    private final AtomicInteger jsCallSeq = new AtomicInteger(1);
+
+    private class AsyncJsBridge {
+        @JavascriptInterface
+        public void onResult(String id, String resultJson) {
+            PluginCall call = pendingJsCalls.remove(id);
+            if (call == null) return;
+            JSObject ret = new JSObject();
+            ret.put("resultJson", resultJson != null ? resultJson : "null");
+            call.resolve(ret);
+        }
+
+        @JavascriptInterface
+        public void onError(String id, String message) {
+            PluginCall call = pendingJsCalls.remove(id);
+            if (call == null) return;
+            call.reject(message != null ? message : "JavaScript execution failed");
+        }
+    }
 
     @SuppressLint("SetJavaScriptEnabled")
     private WebView ensureWebView() {
@@ -41,6 +65,7 @@ public class NativeBrowserPlugin extends Plugin {
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
         settings.setJavaScriptCanOpenWindowsAutomatically(true);
         settings.setSupportMultipleWindows(false);
+        wv.addJavascriptInterface(new AsyncJsBridge(), "__zaNativeBridge");
 
         String ua = settings.getUserAgentString();
         if (ua != null) {
@@ -241,16 +266,24 @@ public class NativeBrowserPlugin extends Plugin {
             call.resolve(ret);
             return;
         }
+        String callId = "js_" + jsCallSeq.getAndIncrement();
+        pendingJsCalls.put(callId, call);
+        String quotedCode = org.json.JSONObject.quote(code);
+        String quotedId = org.json.JSONObject.quote(callId);
+        String runner = "(function(){ var __id = " + quotedId + "; "
+            + "try { "
+            + "var __res = (0, eval)(" + quotedCode + "); "
+            + "Promise.resolve(__res).then(function(val){ "
+            + "  try { window.__zaNativeBridge.onResult(__id, JSON.stringify(val === undefined ? null : val)); } "
+            + "  catch(e) { window.__zaNativeBridge.onResult(__id, 'null'); } "
+            + "}).catch(function(err){ "
+            + "  window.__zaNativeBridge.onError(__id, String(err && err.message ? err.message : err)); "
+            + "}); "
+            + "} catch(e) { window.__zaNativeBridge.onError(__id, String(e && e.message ? e.message : e)); } "
+            + "})();";
         getActivity().runOnUiThread(() -> {
             WebView wv = ensureWebView();
-            String wrapped = "(function(){ try { var __r = (function(){ return " + code + "; })(); return JSON.stringify(__r === undefined ? null : __r); } catch(e) { return JSON.stringify({ __error: String(e) }); } })()";
-            // If caller passed a multi-statement IIFE or block, fall back to direct eval
-            String direct = "Promise.resolve().then(function(){ return eval(" + org.json.JSONObject.quote(code) + "); }).then(function(r){ return JSON.stringify(r === undefined ? null : r); })";
-            wv.evaluateJavascript(code, value -> {
-                JSObject ret = new JSObject();
-                ret.put("resultJson", value != null ? value : "null");
-                call.resolve(ret);
-            });
+            wv.evaluateJavascript(runner, null);
         });
     }
 }

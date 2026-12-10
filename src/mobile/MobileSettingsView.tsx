@@ -188,6 +188,35 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
 
   const handleTestInference = async () => {
     setHealthText('Checking local inference...');
+    const androidLlm = (
+      window as unknown as {
+        Capacitor?: {
+          Plugins?: {
+            LocalLlm?: {
+              initModel: () => Promise<{ ready: boolean }>;
+              isReady: () => Promise<{ ready: boolean }>;
+              generate: (opts: { prompt: string; maxTokens?: number }) => Promise<{ text: string }>;
+            };
+          };
+        };
+      }
+    ).Capacitor?.Plugins?.LocalLlm;
+    if (androidLlm) {
+      try {
+        const status = await androidLlm.isReady();
+        if (!status?.ready) {
+          setHealthText('Loading bundled Qwen2.5 0.5B GGUF...');
+          await initWebLlmEngine('review-start');
+        }
+        const reply = await androidLlm.generate({ prompt: 'Reply with only the word OK.', maxTokens: 8 });
+        const sample = (reply?.text || '').trim() || 'ready';
+        setHealthText(`Android On-Device Qwen2.5 0.5B: Running ("${sample}")`);
+        return;
+      } catch (err: unknown) {
+        setHealthText(err instanceof Error ? `Local LLM error: ${err.message}` : 'Local LLM failed to initialize');
+        return;
+      }
+    }
     const ollamaOk = await checkOllamaHealth(2000).catch(() => false);
     const webState = getWebLlmState();
     if (ollamaOk) {

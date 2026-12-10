@@ -80,8 +80,12 @@ Java_com_zeroapply_app_LocalLlmPlugin_nativeGenerate(
 
     const char* rawPrompt = env->GetStringUTFChars(jPrompt, nullptr);
     if (!rawPrompt) return env->NewStringUTF("");
-    std::string prompt(rawPrompt);
+    std::string raw(rawPrompt);
     env->ReleaseStringUTFChars(jPrompt, rawPrompt);
+
+    std::string prompt = raw.find("<|im_start|>") != std::string::npos
+        ? raw
+        : "<|im_start|>user\n" + raw + "<|im_end|>\n<|im_start|>assistant\n";
 
     const llama_vocab* vocab = llama_model_get_vocab(g_model);
     const int n_prompt_max = 768;

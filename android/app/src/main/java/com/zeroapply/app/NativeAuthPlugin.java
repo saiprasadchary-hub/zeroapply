@@ -24,6 +24,8 @@ public class NativeAuthPlugin extends Plugin {
     private static final String LOGIN_PAGE_URL = "https://zero-apply.web.app/?desktop-google-login=1";
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private volatile ServerSocket activeServer;
+    private static volatile PluginCall pendingAuthCall;
+    private static volatile String pendingState;
 
     private static String randomHex64() {
         byte[] bytes = new byte[32];
@@ -35,8 +37,29 @@ public class NativeAuthPlugin extends Plugin {
         return sb.toString();
     }
 
+    public static void handleDeepLinkIntent(Intent intent) {
+        if (intent == null) return;
+        Uri data = intent.getData();
+        if (data == null || !"zeroapply".equals(data.getScheme()) || !"auth".equals(data.getHost())) {
+            return;
+        }
+        String state = data.getQueryParameter("state");
+        String idToken = data.getQueryParameter("idToken");
+        PluginCall call = pendingAuthCall;
+        String expectedState = pendingState;
+        if (call != null && idToken != null && !idToken.isEmpty() && expectedState != null && expectedState.equals(state)) {
+            pendingAuthCall = null;
+            pendingState = null;
+            JSObject ret = new JSObject();
+            ret.put("idToken", idToken);
+            call.resolve(ret);
+        }
+    }
+
     @PluginMethod
     public void cancelGoogleLogin(PluginCall call) {
+        pendingAuthCall = null;
+        pendingState = null;
         closeActiveServer();
         call.resolve();
     }
@@ -52,10 +75,13 @@ public class NativeAuthPlugin extends Plugin {
     @PluginMethod
     public void loginWithGoogle(PluginCall call) {
         closeActiveServer();
+        String state = randomHex64();
+        pendingAuthCall = call;
+        pendingState = state;
+
         executor.execute(() -> {
             ServerSocket server = null;
             try {
-                String state = randomHex64();
                 server = new ServerSocket(0, 4, InetAddress.getByName("127.0.0.1"));
                 server.setSoTimeout(180_000);
                 activeServer = server;
@@ -73,7 +99,7 @@ public class NativeAuthPlugin extends Plugin {
                     getActivity().startActivity(browserIntent);
                 });
 
-                while (activeServer == server && !server.isClosed()) {
+                while (activeServer == server && !server.isClosed() && pendingAuthCall == call) {
                     try (Socket client = server.accept()) {
                         client.setSoTimeout(10_000);
                         BufferedReader reader = new BufferedReader(
@@ -119,25 +145,31 @@ public class NativeAuthPlugin extends Plugin {
                             writeHttpResponse(client, 200, "{\"ok\":true}");
                             closeActiveServer();
 
-                            getActivity().runOnUiThread(() -> {
-                                Intent bringBack = new Intent(getContext(), MainActivity.class);
-                                bringBack.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-                                getActivity().startActivity(bringBack);
-                            });
-
-                            JSObject ret = new JSObject();
-                            ret.put("idToken", idToken);
-                            call.resolve(ret);
+                            if (pendingAuthCall == call) {
+                                pendingAuthCall = null;
+                                pendingState = null;
+                                getActivity().runOnUiThread(() -> {
+                                    Intent bringBack = new Intent(getContext(), MainActivity.class);
+                                    bringBack.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                                    getActivity().startActivity(bringBack);
+                                });
+                                JSObject ret = new JSObject();
+                                ret.put("idToken", idToken);
+                                call.resolve(ret);
+                            }
                             return;
                         } else {
                             writeHttpResponse(client, 404, "{\"ok\":false}");
                         }
                     }
                 }
-                call.reject("Google sign-in was cancelled.");
             } catch (Exception e) {
                 closeActiveServer();
-                call.reject("Google sign-in failed: " + e.getMessage(), e);
+                if (pendingAuthCall == call) {
+                    pendingAuthCall = null;
+                    pendingState = null;
+                    call.reject("Google sign-in failed: " + e.getMessage(), e);
+                }
             }
         });
     }
