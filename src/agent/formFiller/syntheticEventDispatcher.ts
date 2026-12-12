@@ -94,9 +94,11 @@ export function buildSyntheticEventScript(
       el.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
 
-    // Pointerdown & Mousedown & Focus
-    el.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true }));
-    el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    // Pointerdown & Mousedown & Focus (skip pointer/mouse clicks on native <select> so Android WebView never opens a blocking native picker dialog)
+    if (el.tagName !== 'SELECT') {
+      el.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true }));
+      el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+    }
     if (typeof el.focus === 'function') el.focus();
 
     const typeStr = String(${JSON.stringify(inputType)} || '').toLowerCase();

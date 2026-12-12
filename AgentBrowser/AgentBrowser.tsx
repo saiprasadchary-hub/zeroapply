@@ -93,6 +93,8 @@ interface AgentBrowserProps {
   onGlobalLog?: (log: any) => void;
   pendingAction?: { action: 'search' | 'fillApply' | 'autoApply'; platform: PlatformId; timestamp: number } | null;
   onNavigateToTab?: (tab: 'dashboard' | 'browser' | 'qa' | 'resume' | 'profile') => void;
+  onAutoApplyingChange?: (running: boolean) => void;
+  stopSignal?: number;
 }
 
 interface NativeBrowserPluginApi {
@@ -405,6 +407,14 @@ const AndroidNativeWebView: React.FC<{
       goBack: () => plugin.goBack({ tabId: tab.id }),
       goForward: () => plugin.goForward({ tabId: tab.id }),
       reload: () => plugin.reload({ tabId: tab.id }),
+      reloadIgnoringCache: () => plugin.reload({ tabId: tab.id }),
+      setZoomFactor: (factor: number) => {
+        const clamped = Math.min(2, Math.max(0.5, Number(factor) || 1));
+        void plugin.executeJavaScript({
+          tabId: tab.id,
+          code: `document.documentElement.style.zoom = ${JSON.stringify(String(clamped))};`,
+        }).catch(() => {});
+      },
       stop: () => plugin.stop({ tabId: tab.id }),
       canGoBack: () => stateRef.current.canGoBack,
       canGoForward: () => stateRef.current.canGoForward,
@@ -525,7 +535,16 @@ const AndroidNativeWebView: React.FC<{
   );
 };
 
-export const AgentBrowser: React.FC<AgentBrowserProps> = ({ active: browserTabVisible = true, persona, onSaveToast, onGlobalLog, pendingAction, onNavigateToTab }) => {
+export const AgentBrowser: React.FC<AgentBrowserProps> = ({
+  active: browserTabVisible = true,
+  persona,
+  onSaveToast,
+  onGlobalLog,
+  pendingAction,
+  onNavigateToTab,
+  onAutoApplyingChange,
+  stopSignal = 0,
+}) => {
   const initialSession = useMemo(() => restoreBrowserSession(PLATFORMS[0].loginUrl, 'linkedin'), []);
   const initialActiveTab = initialSession.tabs.find((tab) => tab.id === initialSession.activeTabId) || initialSession.tabs[0];
   const [tabs, setTabs] = useState<BrowserTab[]>(initialSession.tabs);
@@ -1370,7 +1389,8 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({ active: browserTabVi
                 returnToSearch: async (): Promise<void> => {
                   const view = webviewRefs.current.get(startupTabId);
                   if (!view) throw new Error('The LinkedIn browser tab was closed. Please start AutoApply again.');
-                  view.src = searchUrl;
+                  if (typeof view.loadURL === 'function') await view.loadURL(searchUrl);
+                  else view.src = searchUrl;
                 },
               } : undefined,
             );
@@ -1784,18 +1804,43 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({ active: browserTabVi
     }
   };
 
+  const autoApplyRunIdRef = useRef(0);
+  const stopAutoApplySession = useCallback(async (showToast = true): Promise<void> => {
+    ++autoApplyRunIdRef.current;
+    lastHandledActionTimeRef.current = 0;
+    autoApplyEngineRef.current.stop('Stopped by user');
+    standardFormsEngineRef.current.stop();
+    isAutoApplyingRef.current = false;
+    agentActionInFlightRef.current = false;
+    setIsAutoApplying(false);
+    await stopEmbeddedModel().catch(() => {});
+    if (showToast) onSaveToast('Auto-Apply stopped.');
+  }, [onSaveToast]);
+
+  const stopAutoApplyRef = useRef(stopAutoApplySession);
+  stopAutoApplyRef.current = stopAutoApplySession;
+  const lastStopSignalRef = useRef(stopSignal);
+
+  useEffect(() => {
+    onAutoApplyingChange?.(isAutoApplying);
+  }, [isAutoApplying, onAutoApplyingChange]);
+
+  useEffect(() => {
+    if (stopSignal === lastStopSignalRef.current) return;
+    lastStopSignalRef.current = stopSignal;
+    if (isAutoApplyingRef.current || agentActionInFlightRef.current) {
+      void stopAutoApplyRef.current(true);
+    }
+  }, [stopSignal]);
+
   const handleAutoFillAndApply = async (forceStart = false, startupTarget?: EmbeddedStartTarget): Promise<void> => {
     if (manualStepInFlightRef.current) return;
-    if (isAutoApplying && !forceStart) {
-      autoApplyEngineRef.current.stop();
-      standardFormsEngineRef.current.stop();
-      isAutoApplyingRef.current = false;
-      setIsAutoApplying(false);
-      await stopEmbeddedModel().catch(() => {});
-      onSaveToast('Stopping Auto-Apply...');
+    if ((isAutoApplyingRef.current || isAutoApplying) && !forceStart) {
+      await stopAutoApplySession(true);
       return;
     }
 
+    const runId = ++autoApplyRunIdRef.current;
     const requestedPlatform = startupTarget?.platform || selectedPlatform;
     const effectiveMode = isAndroidNativeBrowser
       ? 'own'
@@ -1887,9 +1932,11 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({ active: browserTabVi
       });
       onSaveToast(`Auto-Apply stopped safely: ${message.slice(0, 160)}. Review the page before retrying.`);
     } finally {
-      await stopEmbeddedModel().catch(() => {});
-      isAutoApplyingRef.current = false;
-      setIsAutoApplying(false);
+      if (autoApplyRunIdRef.current === runId) {
+        await stopEmbeddedModel().catch(() => {});
+        isAutoApplyingRef.current = false;
+        setIsAutoApplying(false);
+      }
     }
   };
 
@@ -2172,8 +2219,8 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({ active: browserTabVi
             filledCount={agentContext.filledFieldsCount || 0}
             selectedPlatform={selectedPlatform}
             onSelectPlatform={(p) => selectPlatform(p)}
-            browserMode={browserMode}
-            onSelectBrowserMode={handleSelectBrowserMode}
+            browserMode={isAndroidNativeBrowser ? 'own' : browserMode}
+            onSelectBrowserMode={!isAndroidNativeBrowser ? handleSelectBrowserMode : undefined}
             onRunAutofill={handleRunAutofill}
             onRunStep={handleRunStep}
             onSearchAndApply={handleSearchAndApply}

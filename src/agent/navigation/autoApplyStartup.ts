@@ -12,15 +12,26 @@ interface StartupPageState {
 
 export const AUTO_APPLY_STARTUP_SCRIPT = `(() => {
   const url = location.href;
+  const host = location.hostname || '';
+  const path = location.pathname || '';
+  const cookieStr = typeof document.cookie === 'string' ? document.cookie : '';
   const heading = (document.querySelector('h1')?.textContent || '').trim();
+  const isLinkedIn = /(^|\\.)linkedin\\.com$/i.test(host);
+  const loginRequired = /\\/(?:login|signin|sign-in|authwall|checkpoint|uas\\/login)(?:[/?#]|$)/i.test(path)
+    || (isLinkedIn && Boolean(document.querySelector('form.login__form, form[action*="/uas/login"], .authwall')));
+  const linkedInAuthenticated = isLinkedIn && !loginRequired && (
+    Boolean(document.querySelector(
+      '.global-nav__me, .global-nav__primary-link-me-menu-trigger, [data-test-global-nav-me], ' +
+      'nav a[href*="/mynetwork"], nav a[href*="/notifications"], nav button[aria-label^="Messaging" i]'
+    ))
+    || /(?:^|;\\s*)liap=true(?:;|$)/i.test(cookieStr)
+    || /^\\/(?:feed|mynetwork|messaging|notifications)(?:\\/|$)/i.test(path)
+  );
   return {
     url,
     ready: document.readyState === 'interactive' || document.readyState === 'complete',
-    loginRequired: /\\/(?:login|signin|sign-in|authwall|checkpoint|uas\\/login)(?:[/?#]|$)/i.test(location.pathname)
-      || (/(^|\\.)linkedin\\.com$/i.test(location.hostname || '')
-        && Boolean(document.querySelector('form.login__form, form[action*="/uas/login"], .authwall'))),
-    linkedInAuthenticated: /(^|\\.)linkedin\\.com$/i.test(location.hostname || '')
-      && Boolean(document.querySelector('.global-nav__me, .global-nav__primary-link-me-menu-trigger, [data-test-global-nav-me]')),
+    loginRequired,
+    linkedInAuthenticated,
     blocked: /^(sorry,? you have been blocked|access denied|you have been blocked)/i.test(heading)
       || /attention required.*cloudflare/i.test(document.title || '')
   };

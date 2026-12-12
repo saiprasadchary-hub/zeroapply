@@ -5,14 +5,17 @@ import android.app.Dialog;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.os.Message;
+import android.util.Log;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.webkit.ConsoleMessage;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -25,9 +28,20 @@ import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import java.io.FilterInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.zip.GZIPInputStream;
+import java.util.zip.InflaterInputStream;
+import org.brotli.dec.BrotliInputStream;
 
 @CapacitorPlugin(name = "NativeBrowser")
 public class NativeBrowserPlugin extends Plugin {
@@ -79,15 +93,26 @@ public class NativeBrowserPlugin extends Plugin {
         settings.setJavaScriptCanOpenWindowsAutomatically(true);
         settings.setSupportMultipleWindows(true);
 
-        String ua = settings.getUserAgentString();
-        if (ua != null) {
-            settings.setUserAgentString(ua.replace("; wv", ""));
-        }
+        // Use a Desktop Chrome UA so job boards (LinkedIn, Indeed, Naukri, Glassdoor, Unstop)
+        // serve the desktop split-pane layout & Easy Apply buttons used by AutoApply, matching Electron.
+        settings.setUserAgentString(
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/113.0.0.0 Safari/537.36"
+        );
 
         CookieManager cookieManager = CookieManager.getInstance();
         cookieManager.setAcceptCookie(true);
         cookieManager.setAcceptThirdPartyCookies(wv, true);
     }
+
+    private static final String EXTERNAL_PAGE_POLYFILLS =
+        "(function(){try{var g=globalThis;"
+        + "if(typeof g.Iterator==='undefined'){var I=function(){};I.prototype=Object.getPrototypeOf(Object.getPrototypeOf([][Symbol.iterator]()))||{};I.from=function(x){return x&&x[Symbol.iterator]?x[Symbol.iterator]():x;};g.Iterator=I;}"
+        + "if(typeof Promise.withResolvers!=='function'){Promise.withResolvers=function(){var r,j,p=new Promise(function(a,b){r=a;j=b;});return{promise:p,resolve:r,reject:j};};}"
+        + "if(typeof Promise.try!=='function'){Promise.try=function(f){var a=Array.prototype.slice.call(arguments,1);return new Promise(function(r){r(f.apply(void 0,a));});};}"
+        + "if(typeof URL!=='undefined'&&typeof URL.canParse!=='function'){URL.canParse=function(u,b){try{new URL(u,b);return true;}catch(e){return false;}};}"
+        + "if(typeof Map.prototype.getOrInsert!=='function'){Map.prototype.getOrInsert=function(k,v){if(this.has(k))return this.get(k);this.set(k,v);return v;};}"
+        + "if(typeof Map.prototype.getOrInsertComputed!=='function'){Map.prototype.getOrInsertComputed=function(k,f){if(this.has(k))return this.get(k);var v=f(k);this.set(k,v);return v;};}"
+        + "}catch(e){}})();";
 
     private static boolean isOAuthUrl(String url) {
         if (url == null) return false;
@@ -143,6 +168,11 @@ public class NativeBrowserPlugin extends Plugin {
 
         popupWv.setWebViewClient(new WebViewClient() {
             @Override
+            public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                return interceptCompressedAsset(request);
+            }
+
+            @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 String url = request != null && request.getUrl() != null ? request.getUrl().toString() : "";
                 return !(url.startsWith("http://") || url.startsWith("https://"));
@@ -179,6 +209,114 @@ public class NativeBrowserPlugin extends Plugin {
         }
     }
 
+    /**
+     * Decodes Brotli-compressed CDN assets (notably static*.licdn.com) in Java because Android System
+     * WebView 113 advertises "gzip, deflate" while LinkedIn CDN ignores Accept-Encoding and returns "br".
+     */
+    private WebResourceResponse interceptCompressedAsset(WebResourceRequest request) {
+        if (request == null || request.getUrl() == null) return null;
+        if (!"GET".equalsIgnoreCase(request.getMethod())) return null;
+
+        String scheme = request.getUrl().getScheme();
+        String host = request.getUrl().getHost();
+        if (!"https".equalsIgnoreCase(scheme) || host == null) return null;
+        String lowerHost = host.toLowerCase(Locale.US);
+        boolean isStaticCdn = "static.licdn.com".equals(lowerHost)
+            || (lowerHost.startsWith("static") && lowerHost.endsWith(".licdn.com"));
+        if (!isStaticCdn) return null;
+
+        HttpURLConnection conn = null;
+        try {
+            URL url = new URL(request.getUrl().toString());
+            conn = (HttpURLConnection) url.openConnection();
+            conn.setRequestMethod("GET");
+            conn.setInstanceFollowRedirects(true);
+            conn.setConnectTimeout(10000);
+            conn.setReadTimeout(15000);
+
+            Map<String, String> reqHeaders = request.getRequestHeaders();
+            if (reqHeaders != null) {
+                for (Map.Entry<String, String> entry : reqHeaders.entrySet()) {
+                    String key = entry.getKey();
+                    if (key == null || entry.getValue() == null) continue;
+                    String lk = key.toLowerCase(Locale.US);
+                    if (lk.equals("accept-encoding") || lk.equals("if-none-match") || lk.equals("if-modified-since")) {
+                        continue;
+                    }
+                    conn.setRequestProperty(key, entry.getValue());
+                }
+            }
+            conn.setRequestProperty("Accept-Encoding", "gzip, deflate, br");
+
+            int status = conn.getResponseCode();
+            if (status < 200 || status >= 300) {
+                conn.disconnect();
+                return null;
+            }
+
+            String contentType = conn.getContentType();
+            String mimeType = "application/octet-stream";
+            String charset = null;
+            if (contentType != null && !contentType.isEmpty()) {
+                String[] parts = contentType.split(";");
+                mimeType = parts[0].trim();
+                for (int i = 1; i < parts.length; i++) {
+                    String p = parts[i].trim();
+                    if (p.toLowerCase(Locale.US).startsWith("charset=")) {
+                        charset = p.substring(8).trim().replace("\"", "");
+                    }
+                }
+            }
+
+            Map<String, String> respHeaders = new HashMap<>();
+            for (Map.Entry<String, List<String>> h : conn.getHeaderFields().entrySet()) {
+                String key = h.getKey();
+                if (key == null || h.getValue() == null || h.getValue().isEmpty()) continue;
+                String lk = key.toLowerCase(Locale.US);
+                if (lk.equals("content-encoding") || lk.equals("content-length") || lk.equals("transfer-encoding")) {
+                    continue;
+                }
+                respHeaders.put(key, h.getValue().get(0));
+            }
+            if (!respHeaders.containsKey("Access-Control-Allow-Origin") && !respHeaders.containsKey("access-control-allow-origin")) {
+                respHeaders.put("Access-Control-Allow-Origin", "*");
+            }
+
+            String encoding = conn.getContentEncoding();
+            InputStream raw = conn.getInputStream();
+            InputStream decoded;
+            if (encoding != null && encoding.toLowerCase(Locale.US).contains("br")) {
+                decoded = new BrotliInputStream(raw);
+            } else if (encoding != null && encoding.toLowerCase(Locale.US).contains("gzip")) {
+                decoded = new GZIPInputStream(raw);
+            } else if (encoding != null && encoding.toLowerCase(Locale.US).contains("deflate")) {
+                decoded = new InflaterInputStream(raw);
+            } else {
+                decoded = raw;
+            }
+
+            final HttpURLConnection connRef = conn;
+            InputStream managedStream = new FilterInputStream(decoded) {
+                @Override
+                public void close() throws IOException {
+                    try {
+                        super.close();
+                    } finally {
+                        connRef.disconnect();
+                    }
+                }
+            };
+
+            String reason = conn.getResponseMessage();
+            if (reason == null || reason.isEmpty()) reason = "OK";
+            return new WebResourceResponse(mimeType, charset, status, reason, respHeaders, managedStream);
+        } catch (Exception e) {
+            Log.w("NativeBrowser", "Asset intercept fallback for " + request.getUrl() + ": " + e.getMessage());
+            if (conn != null) conn.disconnect();
+            return null;
+        }
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     private TabState ensureTab(String tabId) {
         TabState existing = tabs.get(tabId);
@@ -191,6 +329,11 @@ public class NativeBrowserPlugin extends Plugin {
 
         wv.setWebViewClient(new WebViewClient() {
             @Override
+            public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                return interceptCompressedAsset(request);
+            }
+
+            @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 String url = request != null && request.getUrl() != null ? request.getUrl().toString() : "";
                 return !(url.startsWith("http://") || url.startsWith("https://"));
@@ -200,7 +343,13 @@ public class NativeBrowserPlugin extends Plugin {
             public void onPageStarted(WebView view, String url, Bitmap favicon) {
                 state.loading = true;
                 if (url != null) state.url = url;
+                view.evaluateJavascript(EXTERNAL_PAGE_POLYFILLS, null);
                 emitState(tabId, state, null);
+            }
+
+            @Override
+            public void onPageCommitVisible(WebView view, String url) {
+                view.evaluateJavascript(EXTERNAL_PAGE_POLYFILLS, null);
             }
 
             @Override
@@ -208,6 +357,10 @@ public class NativeBrowserPlugin extends Plugin {
                 state.loading = false;
                 if (url != null) state.url = url;
                 if (view.getTitle() != null) state.title = view.getTitle();
+                view.evaluateJavascript(
+                    "(function(){var h=location.hostname||'';if(h.includes('accounts.google.')||h.includes('appleid.'))return;var vp=document.querySelector('meta[name=\"viewport\"]');var c='width=1180, initial-scale=0.35';if(vp){vp.setAttribute('content',c);}else if(document.head){var m=document.createElement('meta');m.name='viewport';m.content=c;document.head.appendChild(m);}})()",
+                    null
+                );
                 CookieManager.getInstance().flush();
                 emitState(tabId, state, null);
             }
@@ -231,6 +384,14 @@ public class NativeBrowserPlugin extends Plugin {
         });
 
         wv.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onConsoleMessage(ConsoleMessage consoleMessage) {
+                if (consoleMessage != null && consoleMessage.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
+                    Log.e("NativeBrowserJS", consoleMessage.message() + " (" + consoleMessage.sourceId() + ":" + consoleMessage.lineNumber() + ")");
+                }
+                return false;
+            }
+
             @Override
             public void onReceivedTitle(WebView view, String title) {
                 if (title != null) state.title = title;

@@ -24,6 +24,7 @@ import {
   HelpCircle,
   Briefcase,
   GraduationCap,
+  Square,
 } from 'lucide-react';
 import { autoFillPersonaFromResume } from '../resume-autofill';
 import { chunkResumeText } from '../agent/rag/resumeChunker';
@@ -52,6 +53,8 @@ interface PersonaFormProps {
   onSaveToast: (msg: string) => void;
   onLaunchBrowser?: (action: 'search' | 'fillApply' | 'autoApply', platform: PlatformId) => void;
   onNavigateToResume?: () => void;
+  isAutoApplying?: boolean;
+  onStopAutoApply?: () => void;
 }
 
 function readFileAsBase64(file: File): Promise<string> {
@@ -74,6 +77,8 @@ export const PersonaForm: React.FC<PersonaFormProps> = ({
   onSaveToast,
   onLaunchBrowser,
   onNavigateToResume,
+  isAutoApplying = false,
+  onStopAutoApply,
 }) => {
   const [newSkill, setNewSkill] = useState('');
   const [newTargetRole, setNewTargetRole] = useState('');
@@ -150,6 +155,10 @@ export const PersonaForm: React.FC<PersonaFormProps> = ({
   };
 
   const handleAutoApplyClick = () => {
+    if (isAutoApplying) {
+      onStopAutoApply?.();
+      return;
+    }
     void initWebLlmEngine('review-start')
       .catch((error: unknown) => onSaveToast(error instanceof Error ? error.message : 'Built-in AI could not start.'));
     const missing = getMissingAutoApplySections();
@@ -1423,15 +1432,28 @@ export const PersonaForm: React.FC<PersonaFormProps> = ({
             <div className="pt-2">
               <button
                 type="button"
+                aria-pressed={isAutoApplying}
                 onClick={handleAutoApplyClick}
-                className="w-full py-3 px-4 bg-white hover:bg-zinc-50 active:bg-zinc-100 text-zinc-900 border border-zinc-300 hover:border-zinc-400 rounded-xl text-xs sm:text-sm font-black flex items-center justify-center gap-2 transition-all shadow-2xs hover:shadow-xs active:scale-[0.98] cursor-pointer"
+                className={isAutoApplying
+                  ? 'w-full py-3 px-4 bg-red-600 hover:bg-red-700 active:bg-red-800 text-white border border-red-700 rounded-xl text-xs sm:text-sm font-black flex items-center justify-center gap-2 transition-all shadow-md shadow-red-600/25 active:scale-[0.98] cursor-pointer'
+                  : 'w-full py-3 px-4 bg-white hover:bg-zinc-50 active:bg-zinc-100 text-zinc-900 border border-zinc-300 hover:border-zinc-400 rounded-xl text-xs sm:text-sm font-black flex items-center justify-center gap-2 transition-all shadow-2xs hover:shadow-xs active:scale-[0.98] cursor-pointer'
+                }
               >
-                <img
-                  src="/zeroapply-logo.png"
-                  alt="ZeroApply"
-                  className="w-4 h-4 object-contain shrink-0"
-                />
-                <span>Review &amp; start AutoApply</span>
+                {isAutoApplying ? (
+                  <>
+                    <Square size={14} className="fill-current shrink-0" />
+                    <span>Stop Auto-Apply</span>
+                  </>
+                ) : (
+                  <>
+                    <img
+                      src="/zeroapply-logo.png"
+                      alt="ZeroApply"
+                      className="w-4 h-4 object-contain shrink-0"
+                    />
+                    <span>Review &amp; start AutoApply</span>
+                  </>
+                )}
               </button>
             </div>
           </div>

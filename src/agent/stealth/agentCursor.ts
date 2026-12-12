@@ -3297,6 +3297,7 @@ export function getVisualCursorScript(
         ripple(curX, curY);
         try {
           el.focus({ preventScroll: true });
+          if (el.tagName === 'SELECT') return true;
           const hotspot = getActiveTheme().hotspot || { x: 28, y: 28 };
           const eventOptions = { bubbles: true, cancelable: true, composed: true, view: window,
             clientX: curX + hotspot.x, clientY: curY + hotspot.y };

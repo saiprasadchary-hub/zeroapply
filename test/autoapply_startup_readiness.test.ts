@@ -63,3 +63,27 @@ await waitForAutoApplyPage(() => readyView, target, () => true, () => {}, 1000, 
   returnToSearch: async (): Promise<void> => { throw new Error('Unexpected navigation'); },
 });
 assert.equal(unexpectedPrompt, false, 'Already signed-in users must not see a connection popup');
+
+const sduiFeedState = vm.runInNewContext(AUTO_APPLY_STARTUP_SCRIPT, {
+  location: { href: 'https://www.linkedin.com/feed/', hostname: 'www.linkedin.com', pathname: '/feed/' },
+  document: { readyState: 'complete', title: 'Feed | LinkedIn', cookie: 'liap=true', querySelector: () => null },
+});
+assert.equal(sduiFeedState.linkedInAuthenticated, true, 'LinkedIn 2026 SDUI /feed/ + liap=true must register as authenticated');
+
+const sduiNavState = vm.runInNewContext(AUTO_APPLY_STARTUP_SCRIPT, {
+  location: { href: target, hostname: 'www.linkedin.com', pathname: '/jobs/search/' },
+  document: {
+    readyState: 'complete',
+    title: 'Jobs',
+    cookie: '',
+    querySelector: (sel: string) => (sel.includes('/mynetwork') ? {} : null),
+  },
+});
+assert.equal(sduiNavState.linkedInAuthenticated, true, 'LinkedIn 2026 SDUI nav links must register as authenticated');
+
+const loggedOutLoginState = vm.runInNewContext(AUTO_APPLY_STARTUP_SCRIPT, {
+  location: { href: 'https://www.linkedin.com/login', hostname: 'www.linkedin.com', pathname: '/login' },
+  document: { readyState: 'complete', title: 'Login', cookie: 'liap=true', querySelector: () => null },
+});
+assert.equal(loggedOutLoginState.loginRequired, true);
+assert.equal(loggedOutLoginState.linkedInAuthenticated, false, 'Login routes must never report linkedInAuthenticated');

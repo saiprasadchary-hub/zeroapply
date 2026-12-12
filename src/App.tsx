@@ -62,6 +62,8 @@ const MainDashboard: React.FC = () => {
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [leftWidth, setLeftWidth] = useState(30); // percentage for PersonaForm on desktop
   const [pendingBrowserAction, setPendingBrowserAction] = useState<{ action: 'search' | 'fillApply' | 'autoApply'; platform: PlatformId; timestamp: number } | null>(null);
+  const [isAutoApplying, setIsAutoApplying] = useState(false);
+  const [stopAutoApplySignal, setStopAutoApplySignal] = useState(0);
   const isResizingRef = useRef(false);
   const toastTimerRef = useRef<NodeJS.Timeout | null>(null);
   const cloudProfilesLoadedRef = useRef(false);
@@ -169,6 +171,11 @@ const MainDashboard: React.FC = () => {
     }, 4000);
   }, []);
 
+  const handleStopAutoApply = useCallback(() => {
+    setStopAutoApplySignal((prev) => prev + 1);
+    triggerToast('Stopping Auto-Apply...');
+  }, [triggerToast]);
+
   const [showFullMobileAudit, setShowFullMobileAudit] = useState(false);
 
   return (
@@ -186,6 +193,8 @@ const MainDashboard: React.FC = () => {
             setPersona={setPersona}
             onSaveToast={triggerToast}
             onNavigateToResume={() => setActiveTab('resume')}
+            isAutoApplying={isAutoApplying}
+            onStopAutoApply={handleStopAutoApply}
             onLaunchBrowser={(action, platform) => {
               setPendingBrowserAction({ action, platform, timestamp: Date.now() });
               setActiveTab('browser');
@@ -210,6 +219,8 @@ const MainDashboard: React.FC = () => {
             setPersona={setPersona}
             onSaveToast={triggerToast}
             onNavigateToResume={() => setActiveTab('resume')}
+            isAutoApplying={isAutoApplying}
+            onStopAutoApply={handleStopAutoApply}
             onLaunchBrowser={(action, platform) => {
               setPendingBrowserAction({ action, platform, timestamp: Date.now() });
               setActiveTab('browser');
@@ -248,6 +259,8 @@ const MainDashboard: React.FC = () => {
           onSaveToast={triggerToast}
           pendingAction={pendingBrowserAction}
           onNavigateToTab={setActiveTab}
+          onAutoApplyingChange={setIsAutoApplying}
+          stopSignal={stopAutoApplySignal}
         />
       </main>
 

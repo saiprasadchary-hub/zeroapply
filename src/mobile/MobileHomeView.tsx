@@ -11,13 +11,14 @@ import {
   Plus,
   Trash2,
   ExternalLink,
+  Square,
 } from 'lucide-react';
 import type { PersonaData, WorkLocation, PersonaTone, ApplyMode } from '../types';
 import type { BrowserMode } from '../browserSelect/types';
 import type { PlatformId } from '../agent/ui/AgentControlBar';
 import { ApplicationLogger, type ApplicationLogRecord } from '../agent/tracker/applicationLogger';
 import { dailyQuotaManager } from '../agent/stealth/dailyQuotaManager';
-import { getWebLlmState, subscribeWebLlmState } from '../agent/llm/webLlmEngine';
+import { getWebLlmState, initWebLlmEngine, subscribeWebLlmState } from '../agent/llm/webLlmEngine';
 import { useAuth } from '../auth/AuthContext';
 import { FirebaseCloudSync } from '../services/firebase/cloudSyncService';
 import { PersonaManager, type PersonaProfile } from '../persona/personaManager';
@@ -34,6 +35,8 @@ interface MobileHomeViewProps {
   onSaveToast: (msg: string) => void;
   onNavigateToResume: () => void;
   onLaunchBrowser: (action: 'search' | 'fillApply' | 'autoApply', platform: PlatformId) => void;
+  isAutoApplying?: boolean;
+  onStopAutoApply?: () => void;
 }
 
 const PLATFORMS: Array<{ id: PlatformId; label: string }> = [
@@ -98,6 +101,8 @@ export const MobileHomeView: React.FC<MobileHomeViewProps> = ({
   onSaveToast,
   onNavigateToResume,
   onLaunchBrowser,
+  isAutoApplying = false,
+  onStopAutoApply,
 }) => {
   const { user } = useAuth();
   const resumeInputRef = useRef<HTMLInputElement>(null);
@@ -366,11 +371,22 @@ export const MobileHomeView: React.FC<MobileHomeViewProps> = ({
               </div>
               <button
                 type="button"
-                onClick={() => onLaunchBrowser('autoApply', platform)}
-                className="obsidian-cta w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-full text-xs font-bold cursor-pointer"
+                aria-pressed={isAutoApplying}
+                onClick={() => {
+                  if (isAutoApplying) {
+                    onStopAutoApply?.();
+                    return;
+                  }
+                  void initWebLlmEngine('review-start').catch(() => {});
+                  onLaunchBrowser('autoApply', platform);
+                }}
+                className={isAutoApplying
+                  ? 'w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-full text-xs font-bold cursor-pointer bg-red-600 hover:bg-red-700 active:bg-red-800 text-white shadow-md shadow-red-600/30 transition-all active:scale-95'
+                  : 'obsidian-cta w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-full text-xs font-bold cursor-pointer'
+                }
               >
-                <Zap size={15} />
-                <span>Start Auto-Apply</span>
+                {isAutoApplying ? <Square size={14} className="fill-current" /> : <Zap size={15} />}
+                <span>{isAutoApplying ? 'Stop Auto-Apply' : 'Start Auto-Apply'}</span>
               </button>
             </section>
 
@@ -1237,17 +1253,26 @@ export const MobileHomeView: React.FC<MobileHomeViewProps> = ({
 
               <button
                 type="button"
+                aria-pressed={isAutoApplying}
                 onClick={() => {
+                  if (isAutoApplying) {
+                    onStopAutoApply?.();
+                    return;
+                  }
                   if (typeof navigator !== 'undefined' && !navigator.onLine) {
                     onSaveToast('Offline mode: internet is needed to apply to jobs. Resume, ATS & Profile work offline.');
                     return;
                   }
+                  void initWebLlmEngine('review-start').catch(() => {});
                   onLaunchBrowser('autoApply', platform);
                 }}
-                className="obsidian-cta w-full py-3 rounded-full text-xs font-bold cursor-pointer flex items-center justify-center gap-2"
+                className={isAutoApplying
+                  ? 'w-full py-3 rounded-full text-xs font-bold cursor-pointer flex items-center justify-center gap-2 bg-red-600 hover:bg-red-700 active:bg-red-800 text-white shadow-md shadow-red-600/30 transition-all active:scale-95'
+                  : 'obsidian-cta w-full py-3 rounded-full text-xs font-bold cursor-pointer flex items-center justify-center gap-2'
+                }
               >
-                <Zap size={15} />
-                <span>Review &amp; start AutoApply</span>
+                {isAutoApplying ? <Square size={14} className="fill-current" /> : <Zap size={15} />}
+                <span>{isAutoApplying ? 'Stop Auto-Apply' : 'Review & start AutoApply'}</span>
               </button>
             </section>
 

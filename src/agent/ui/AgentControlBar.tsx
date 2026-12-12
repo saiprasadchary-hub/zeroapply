@@ -1,6 +1,6 @@
 import React from 'react';
 import { OllamaStatusIndicator } from './OllamaStatusIndicator';
-import { Play, Sparkles, RefreshCw, CheckCircle, Layers, Search, Globe } from 'lucide-react';
+import { Play, Sparkles, RefreshCw, CheckCircle, Layers, Search, Globe, Square } from 'lucide-react';
 import type { AgentState } from '../stateMachine/appStateMachine';
 
 export const SUPPORTED_PLATFORMS = [
@@ -65,7 +65,7 @@ export const AgentControlBar: React.FC<AgentControlBarProps> = React.memo(({
   const isBusy = isAdvancing || Boolean(isAutoApplying) || BUSY_AGENT_STATES.has(agentState);
 
   return (
-    <div className="bg-gradient-to-r from-zinc-900 via-zinc-800 to-zinc-900 text-white px-2.5 sm:px-3 py-1.5 flex items-center justify-between gap-2.5 shadow-md shrink-0 text-xs border-b border-zinc-700/50 overflow-x-auto no-scrollbar">
+    <div className="bg-gradient-to-r from-zinc-900 via-zinc-800 to-zinc-900 text-white px-2.5 sm:px-3 py-1.5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-1.5 sm:gap-2.5 shadow-md shrink-0 text-xs border-b border-zinc-700/50 sm:overflow-x-auto no-scrollbar">
       <div className="flex items-center gap-2 shrink-0">
         <div className="flex items-center gap-1.5 text-cyan-400 font-bold tracking-tight font-mono text-[11px] uppercase">
           <Sparkles size={14} className="animate-spin-slow" />
@@ -75,7 +75,7 @@ export const AgentControlBar: React.FC<AgentControlBarProps> = React.memo(({
         <OllamaStatusIndicator />
       </div>
 
-      <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+      <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 sm:gap-2">
         {/* Platform Selection */}
         <div className="flex items-center gap-1 bg-zinc-800 border border-zinc-700/80 rounded-md px-2 py-0.5 text-[11px] font-mono">
           <Globe size={11} className="text-cyan-400 shrink-0" />
@@ -174,15 +174,16 @@ export const AgentControlBar: React.FC<AgentControlBarProps> = React.memo(({
           type="button"
           onClick={onAutoFillAndApply}
           disabled={isBusy && !isAutoApplying}
+          aria-pressed={Boolean(isAutoApplying)}
           className={`px-3 py-1 text-white font-bold rounded-lg flex items-center gap-1.5 transition-all shadow text-[11px] cursor-pointer ${
             isAutoApplying
-              ? 'bg-rose-600 hover:bg-rose-500 animate-pulse shadow-rose-500/30 shadow-md'
-              : 'bg-fuchsia-600 hover:bg-fuchsia-500 hover:shadow-fuchsia-500/25 hover:shadow-md'
+              ? 'bg-red-600 hover:bg-red-700 shadow-red-600/30 shadow-md ring-2 ring-red-400/50'
+              : 'bg-blue-600 hover:bg-blue-500 hover:shadow-blue-500/25 hover:shadow-md'
           }`}
-          title={isAutoApplying ? 'Stop the autonomous batch run safely' : `Start autonomous batch application on this portal (Batch Limit: ${batchLimit ?? 5} jobs max)`}
+          title={isAutoApplying ? 'Stop Auto-Apply safely' : `Start autonomous batch application on this portal (Batch Limit: ${batchLimit ?? 5} jobs max)`}
         >
-          {isAutoApplying ? <RefreshCw size={12} className="animate-spin" /> : <Sparkles size={12} />}
-          <span>{isAutoApplying ? 'Stop Applying' : 'Fill & Apply'}</span>
+          {isAutoApplying ? <Square size={12} className="fill-current" /> : <Sparkles size={12} />}
+          <span>{isAutoApplying ? 'Stop Auto-Apply' : 'Fill & Apply'}</span>
           {batchLimit !== undefined && !isAutoApplying && (
             <span className="text-[9px] bg-white/20 text-white font-mono font-semibold px-1.5 py-0.5 rounded ml-0.5" title={`Batch Limit: up to ${batchLimit} job(s) per run`}>
               {batchLimit} max
