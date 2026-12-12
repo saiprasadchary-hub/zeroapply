@@ -117,6 +117,79 @@ function getNativeBrowserPlugin(): NativeBrowserPluginApi | undefined {
 
 const LINKEDIN_SIGNUP_URL = 'https://www.linkedin.com/signup/cold-join';
 
+const WEBVIEW_LIGHT_DARK_CSS_POLYFILL = `(() => {
+  try {
+    if (typeof CSS !== 'undefined' && typeof CSS.supports === 'function' && CSS.supports('color', 'light-dark(#000, #fff)')) {
+      return false;
+    }
+    const unwrapLightDark = (s, depth = 0) => {
+      if (depth > 8 || !s.includes('light-dark(')) return s;
+      let out = '', i = 0;
+      const needle = 'light-dark(';
+      while (i < s.length) {
+        const idx = s.indexOf(needle, i);
+        if (idx === -1) { out += s.slice(i); break; }
+        out += s.slice(i, idx);
+        let j = idx + needle.length, d = 1, comma = -1;
+        while (j < s.length && d > 0) {
+          const ch = s[j];
+          if (ch === '(') d++;
+          else if (ch === ')') d--;
+          else if (ch === ',' && d === 1 && comma === -1) comma = j;
+          j++;
+        }
+        if (d === 0 && comma > 0) {
+          const lightArg = s.slice(idx + needle.length, comma).trim();
+          out += unwrapLightDark(lightArg, depth + 1);
+          i = j;
+        } else {
+          out += needle;
+          i = idx + needle.length;
+        }
+      }
+      return out;
+    };
+    const rewriteCss = (css) => {
+      let out = unwrapLightDark(css);
+      if (out.includes('rgb(from ')) {
+        out = out.replace(/rgb\\(\\s*from\\s+(var\\([^)]+\\)|#[0-9a-fA-F]{3,8})\\s+r\\s+g\\s+b\\s*\\/\\s*calc\\(alpha\\s*\\*\\s*0\\.?0*\\)\\s*\\)/g, 'transparent');
+        out = out.replace(/rgb\\(\\s*from\\s+(var\\([^)]+\\)|#[0-9a-fA-F]{3,8})\\s+r\\s+g\\s+b\\s*\\/\\s*[^)]+\\)/g, '$1');
+      }
+      return out;
+    };
+    const patchLink = async (link) => {
+      if (!link || link.dataset?.zaCssPatched || !link.href) return;
+      link.dataset.zaCssPatched = '1';
+      try {
+        const resp = await fetch(link.href);
+        if (!resp.ok) return;
+        const raw = await resp.text();
+        if (!raw.includes('light-dark(') && !raw.includes('rgb(from ')) return;
+        const styleEl = document.createElement('style');
+        styleEl.dataset.zaCssCompat = '1';
+        styleEl.textContent = rewriteCss(raw);
+        link.parentNode?.insertBefore(styleEl, link.nextSibling);
+      } catch {}
+    };
+    document.querySelectorAll('link[rel="stylesheet"]').forEach((el) => { void patchLink(el); });
+    if (!window.__zaCssObs && document.head && typeof MutationObserver !== 'undefined') {
+      window.__zaCssObs = new MutationObserver((muts) => {
+        for (const m of muts) {
+          for (const node of m.addedNodes) {
+            if (node && node.tagName === 'LINK' && node.rel === 'stylesheet') {
+              void patchLink(node);
+            }
+          }
+        }
+      });
+      window.__zaCssObs.observe(document.head, { childList: true });
+    }
+    return true;
+  } catch {
+    return false;
+  }
+})()`;
+
 const PLATFORMS: Array<{ id: PlatformId; label: string; loginUrl: string }> = [
   { id: 'linkedin', label: 'LinkedIn', loginUrl: 'https://www.linkedin.com/login' },
   { id: 'unstop', label: 'Unstop', loginUrl: 'https://unstop.com/auth/login' },
@@ -1118,7 +1191,10 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
       if (webviewRefs.current.get(tabId) !== view || view.getURL?.() !== checkedUrl) return;
       updateTab(tabId, { accessBlocked: blocked === true });
     }).catch((): void => {});
-  }, [updateTab]);
+    if (isAndroidNativeBrowser) {
+      void view.executeJavaScript(WEBVIEW_LIGHT_DARK_CSS_POLYFILL).catch((): void => {});
+    }
+  }, [updateTab, isAndroidNativeBrowser]);
 
   const handleWebviewError = useCallback((tabId: string, message?: string) => {
     const safeMessage = message || 'The page stopped responding.';

@@ -28,11 +28,14 @@ import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -295,6 +298,24 @@ public class NativeBrowserPlugin extends Plugin {
                 decoded = raw;
             }
 
+            if ("text/css".equalsIgnoreCase(mimeType)) {
+                ByteArrayOutputStream baos = new ByteArrayOutputStream();
+                byte[] buf = new byte[16384];
+                int n;
+                while ((n = decoded.read(buf)) != -1) {
+                    baos.write(buf, 0, n);
+                }
+                try { decoded.close(); } catch (Exception ignored) {}
+                conn.disconnect();
+                String cssCharset = (charset != null && !charset.isEmpty()) ? charset : "UTF-8";
+                String rawCss = baos.toString(cssCharset);
+                String compatCss = rewriteCssForWebView113(rawCss);
+                byte[] outBytes = compatCss.getBytes(StandardCharsets.UTF_8);
+                String reason = conn.getResponseMessage();
+                if (reason == null || reason.isEmpty()) reason = "OK";
+                return new WebResourceResponse(mimeType, "UTF-8", status, reason, respHeaders, new ByteArrayInputStream(outBytes));
+            }
+
             final HttpURLConnection connRef = conn;
             InputStream managedStream = new FilterInputStream(decoded) {
                 @Override
@@ -315,6 +336,65 @@ public class NativeBrowserPlugin extends Plugin {
             if (conn != null) conn.disconnect();
             return null;
         }
+    }
+
+    /**
+     * Android System WebView 113 predates CSS light-dark() (Chrome 123) and CSS relative colors
+     * (Chrome 119). Rewriting light-dark(a, b) -> a resolves Light-mode UI surfaces, dialog cards,
+     * and input borders instead of dropping them to transparent rgba(0, 0, 0, 0).
+     */
+    private static String rewriteCssForWebView113(String css) {
+        if (css == null || css.isEmpty()) return css;
+        String out = css;
+        if (out.contains("light-dark(")) {
+            out = unwrapLightDark(out, 0);
+        }
+        if (out.contains("rgb(from ")) {
+            out = out.replaceAll(
+                "rgb\\(\\s*from\\s+(var\\([^)]+\\)|#[0-9a-fA-F]{3,8})\\s+r\\s+g\\s+b\\s*/\\s*calc\\(alpha\\s*\\*\\s*0\\.?0*\\)\\s*\\)",
+                "transparent"
+            );
+            out = out.replaceAll(
+                "rgb\\(\\s*from\\s+(var\\([^)]+\\)|#[0-9a-fA-F]{3,8})\\s+r\\s+g\\s+b\\s*/\\s*[^)]+\\)",
+                "$1"
+            );
+        }
+        return out;
+    }
+
+    private static String unwrapLightDark(String s, int depthGuard) {
+        if (depthGuard > 8) return s;
+        StringBuilder sb = new StringBuilder(s.length());
+        int i = 0;
+        int len = s.length();
+        final String needle = "light-dark(";
+        while (i < len) {
+            int idx = s.indexOf(needle, i);
+            if (idx < 0) {
+                sb.append(s, i, len);
+                break;
+            }
+            sb.append(s, i, idx);
+            int j = idx + needle.length();
+            int parenDepth = 1;
+            int commaIdx = -1;
+            while (j < len && parenDepth > 0) {
+                char c = s.charAt(j);
+                if (c == '(') parenDepth++;
+                else if (c == ')') parenDepth--;
+                else if (c == ',' && parenDepth == 1 && commaIdx < 0) commaIdx = j;
+                j++;
+            }
+            if (parenDepth == 0 && commaIdx > 0) {
+                String lightArg = s.substring(idx + needle.length(), commaIdx).trim();
+                sb.append(lightArg.contains(needle) ? unwrapLightDark(lightArg, depthGuard + 1) : lightArg);
+                i = j;
+            } else {
+                sb.append(needle);
+                i = idx + needle.length();
+            }
+        }
+        return sb.toString();
     }
 
     @SuppressLint("SetJavaScriptEnabled")
