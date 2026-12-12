@@ -40,11 +40,17 @@ export async function extractRawTextFromFile(file: File): Promise<string> {
 export async function extractTextFromPdfBuffer(buffer: ArrayBuffer): Promise<string> {
   // Keep a safe copy for the fallback before pdfjs potentially detaches the buffer
   const fallbackBuffer = buffer.slice(0);
+  let loadingTask: ReturnType<typeof pdfjsLib.getDocument> | null = null;
 
   try {
     const uint8Array = new Uint8Array(buffer);
-    const loadingTask = pdfjsLib.getDocument({ data: uint8Array });
-    const pdf = await loadingTask.promise;
+    loadingTask = pdfjsLib.getDocument({ data: uint8Array });
+    const pdf = await Promise.race([
+      loadingTask.promise,
+      new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new Error('PDF worker timed out; switching to fallback extractor.')), 6500)
+      ),
+    ]);
     let fullText = '';
 
     for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
@@ -92,6 +98,7 @@ export async function extractTextFromPdfBuffer(buffer: ArrayBuffer): Promise<str
       return fullText.trim();
     }
   } catch (err) {
+    try { await loadingTask?.destroy(); } catch {}
     console.warn('pdfjs-dist extraction fallback required:', err);
   }
 
