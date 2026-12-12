@@ -4,6 +4,11 @@
     <meta charset="UTF-8" />
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'self'; object-src 'none'; script-src 'self' 'wasm-unsafe-eval' https://apis.google.com https://www.googletagmanager.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' http://localhost:* https: data: blob: http://localhost:5173 ws://localhost:5173 http://localhost:11434 ws://localhost:11434 http://127.0.0.1:11434 https://*.googleapis.com https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com; frame-src 'self' blob: https:; worker-src 'self' blob:;" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/logo_square.png" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="theme-color" content="#f5faff" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
     <title>ZeroApply | High-Output Persona Management</title>
     <meta name="description" content="ZeroApply automates job applications by extracting your resume data, managing your professional persona, and auto-filling applications at scale." />
@@ -14,6 +19,7 @@
   </head>
   <body class="bg-[#f7f9fd] text-[#191c1f] antialiased overflow-hidden select-none">
     <div id="root"></div>
+    <script src="./polyfills.js"></script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

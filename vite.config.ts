@@ -144,6 +144,18 @@ const copyPublicAssets = {
       if (entry === 'models') continue;
       fs.cpSync(path.join('public', entry), path.join('dist', entry), { recursive: true });
     }
+    // Prepend polyfills into PDF Web Worker bundle so pdfjs works on Android WebView < 122
+    const polyfillPath = path.join('public', 'polyfills.js');
+    const assetsDir = path.join('dist', 'assets');
+    if (fs.existsSync(polyfillPath) && fs.existsSync(assetsDir)) {
+      const polyfillCode = fs.readFileSync(polyfillPath, 'utf-8') + '\n';
+      for (const file of fs.readdirSync(assetsDir)) {
+        if (file.startsWith('pdf.worker') && file.endsWith('.mjs')) {
+          const full = path.join(assetsDir, file);
+          fs.writeFileSync(full, polyfillCode + fs.readFileSync(full, 'utf-8'), 'utf-8');
+        }
+      }
+    }
     const assets = ['./', ...collectDistAssets('dist', 'dist')];
     const uniqueAssets = Array.from(new Set(assets));
     const versionHash = crypto

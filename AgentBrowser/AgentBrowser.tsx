@@ -497,10 +497,12 @@ const AndroidNativeWebView: React.FC<{
     };
 
     syncBounds();
+    const animTimer = window.setTimeout(syncBounds, 290);
     const ro = new ResizeObserver(syncBounds);
     ro.observe(el);
     window.addEventListener('resize', syncBounds);
     return () => {
+      window.clearTimeout(animTimer);
       ro.disconnect();
       window.removeEventListener('resize', syncBounds);
       void plugin.setBounds({ tabId: tab.id, x: 0, y: 0, width: 0, height: 0, visible: false });

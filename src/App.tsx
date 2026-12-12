@@ -241,7 +241,7 @@ const MainDashboard: React.FC = () => {
         </section>
       </main>
 
-      <main className={`flex-1 flex overflow-hidden relative max-md:pb-mobile-nav md:!pb-0 ${activeTab === 'browser' ? 'mobile-tab-enter' : 'hidden'}`}>
+      <main className={`flex-1 flex overflow-hidden relative max-md:pb-[86px] md:pb-0 ${activeTab === 'browser' ? 'mobile-tab-enter' : 'hidden'}`}>
         <AgentBrowser
           active={activeTab === 'browser'}
           persona={persona}
@@ -279,7 +279,7 @@ const MainDashboard: React.FC = () => {
         </div>
       </main>
 
-      <main className={`flex-1 min-h-0 flex flex-col overflow-hidden relative max-md:pb-mobile-nav md:!pb-0 ${activeTab === 'resume' ? 'mobile-tab-enter' : 'hidden'}`}>
+      <main className={`flex-1 min-h-0 flex flex-col overflow-hidden relative max-md:pb-[86px] md:pb-0 ${activeTab === 'resume' ? 'mobile-tab-enter' : 'hidden'}`}>
         <ResumeStudio
           active={activeTab === 'resume'}
           persona={persona}
