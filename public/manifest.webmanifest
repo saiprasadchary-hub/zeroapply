@@ -1,0 +1,23 @@
+{
+  "name": "ZeroApply — AI Job Auto-Apply",
+  "short_name": "ZeroApply",
+  "description": "Local-first AI job application assistant with on-device resume parsing and Liquid Glass mobile UI.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f5faff",
+  "theme_color": "#f5faff",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/logo_square.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

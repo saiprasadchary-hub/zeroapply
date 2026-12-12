@@ -182,6 +182,7 @@ public class NativeAuthPlugin extends Plugin {
             "Access-Control-Allow-Origin: https://zero-apply.web.app\r\n" +
             "Access-Control-Allow-Methods: POST, OPTIONS\r\n" +
             "Access-Control-Allow-Headers: Content-Type\r\n" +
+            "Access-Control-Allow-Private-Network: true\r\n" +
             "Content-Type: application/json\r\n" +
             "Content-Length: " + bytes.length + "\r\n" +
             "Connection: close\r\n\r\n";

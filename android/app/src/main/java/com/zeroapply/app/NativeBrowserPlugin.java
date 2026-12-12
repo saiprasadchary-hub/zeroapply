@@ -1,8 +1,11 @@
 package com.zeroapply.app;
 
 import android.annotation.SuppressLint;
+import android.app.Dialog;
 import android.graphics.Bitmap;
+import android.graphics.Color;
 import android.os.Message;
+import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.CookieManager;
@@ -13,7 +16,10 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.Button;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -60,12 +66,7 @@ public class NativeBrowserPlugin extends Plugin {
     }
 
     @SuppressLint("SetJavaScriptEnabled")
-    private TabState ensureTab(String tabId) {
-        TabState existing = tabs.get(tabId);
-        if (existing != null && existing.webView != null) return existing;
-
-        TabState state = existing != null ? existing : new TabState();
-        WebView wv = new WebView(getContext());
+    private void configureWebViewSettings(WebView wv) {
         WebSettings settings = wv.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
@@ -86,7 +87,106 @@ public class NativeBrowserPlugin extends Plugin {
         CookieManager cookieManager = CookieManager.getInstance();
         cookieManager.setAcceptCookie(true);
         cookieManager.setAcceptThirdPartyCookies(wv, true);
+    }
 
+    private static boolean isOAuthUrl(String url) {
+        if (url == null) return false;
+        String lower = url.toLowerCase();
+        return lower.contains("accounts.google.com")
+            || lower.contains("appleid.apple.com")
+            || lower.contains("login.microsoftonline.com")
+            || lower.contains("github.com/login")
+            || lower.contains("oauth")
+            || lower.contains("/auth/");
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private void openPopupDialog(Message resultMsg) {
+        if (getActivity() == null || getActivity().isFinishing()) return;
+        Dialog dialog = new Dialog(getActivity(), android.R.style.Theme_DeviceDefault_Light_NoActionBar);
+        LinearLayout root = new LinearLayout(getContext());
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(Color.WHITE);
+
+        LinearLayout header = new LinearLayout(getContext());
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setBackgroundColor(Color.parseColor("#F1F5F9"));
+        int pad = Math.round(10 * getContext().getResources().getDisplayMetrics().density);
+        header.setPadding(pad, pad, pad, pad);
+
+        TextView titleView = new TextView(getContext());
+        titleView.setText("Sign in");
+        titleView.setTextSize(14f);
+        titleView.setTextColor(Color.parseColor("#0F172A"));
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        header.addView(titleView, tp);
+
+        WebView popupWv = new WebView(getContext());
+        configureWebViewSettings(popupWv);
+
+        Button closeBtn = new Button(getContext());
+        closeBtn.setText("Close");
+        closeBtn.setTextSize(12f);
+        closeBtn.setOnClickListener(v -> {
+            popupWv.destroy();
+            dialog.dismiss();
+        });
+        header.addView(closeBtn);
+
+        root.addView(header, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ));
+        root.addView(popupWv, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
+        ));
+
+        popupWv.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                String url = request != null && request.getUrl() != null ? request.getUrl().toString() : "";
+                return !(url.startsWith("http://") || url.startsWith("https://"));
+            }
+
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                CookieManager.getInstance().flush();
+                if (view.getTitle() != null && !view.getTitle().isEmpty()) {
+                    titleView.setText(view.getTitle());
+                }
+            }
+        });
+
+        popupWv.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public void onCloseWindow(WebView window) {
+                CookieManager.getInstance().flush();
+                try { dialog.dismiss(); } catch (Exception ignored) {}
+                try { window.destroy(); } catch (Exception ignored) {}
+            }
+        });
+
+        dialog.setContentView(root);
+        dialog.setOnDismissListener(d -> {
+            CookieManager.getInstance().flush();
+            try { popupWv.destroy(); } catch (Exception ignored) {}
+        });
+        dialog.show();
+
+        if (resultMsg != null && resultMsg.obj instanceof WebView.WebViewTransport) {
+            ((WebView.WebViewTransport) resultMsg.obj).setWebView(popupWv);
+            resultMsg.sendToTarget();
+        }
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private TabState ensureTab(String tabId) {
+        TabState existing = tabs.get(tabId);
+        if (existing != null && existing.webView != null) return existing;
+
+        TabState state = existing != null ? existing : new TabState();
+        WebView wv = new WebView(getContext());
+        configureWebViewSettings(wv);
         wv.addJavascriptInterface(new AsyncJsBridge(), "__zaNativeBridge");
 
         wv.setWebViewClient(new WebViewClient() {
@@ -141,30 +241,17 @@ public class NativeBrowserPlugin extends Plugin {
             public boolean onCreateWindow(WebView view, boolean isDialog, boolean isUserGesture, Message resultMsg) {
                 WebView.HitTestResult hit = view.getHitTestResult();
                 String extra = hit != null ? hit.getExtra() : null;
-                if (extra != null && (extra.startsWith("http://") || extra.startsWith("https://"))) {
+                int type = hit != null ? hit.getType() : WebView.HitTestResult.UNKNOWN_TYPE;
+                // Open ordinary non-OAuth anchor links as a clean new Browser tab; keep OAuth popups (window.opener) in Dialog!
+                if ((type == WebView.HitTestResult.SRC_ANCHOR_TYPE || type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE)
+                    && extra != null
+                    && (extra.startsWith("http://") || extra.startsWith("https://"))
+                    && !isOAuthUrl(extra)) {
                     emitNewWindow(tabId, extra);
                     return false;
                 }
-                // Resolve JS-triggered window.open URL via temporary headless WebView
-                WebView temp = new WebView(getContext());
-                temp.setWebViewClient(new WebViewClient() {
-                    @Override
-                    public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest req) {
-                        String u = req != null && req.getUrl() != null ? req.getUrl().toString() : "";
-                        if (u.startsWith("http://") || u.startsWith("https://")) {
-                            emitNewWindow(tabId, u);
-                        }
-                        v.destroy();
-                        return true;
-                    }
-                });
-                if (resultMsg != null && resultMsg.obj instanceof WebView.WebViewTransport) {
-                    ((WebView.WebViewTransport) resultMsg.obj).setWebView(temp);
-                    resultMsg.sendToTarget();
-                    return true;
-                }
-                temp.destroy();
-                return false;
+                openPopupDialog(resultMsg);
+                return true;
             }
         });
 
@@ -232,7 +319,6 @@ public class NativeBrowserPlugin extends Plugin {
                 lp.height = ph;
                 wv.setLayoutParams(lp);
             }
-            // Hide other tabs cleanly when activating this one
             for (Map.Entry<String, TabState> entry : tabs.entrySet()) {
                 if (!entry.getKey().equals(tabId) && entry.getValue().webView != null) {
                     entry.getValue().webView.setVisibility(View.GONE);
@@ -342,19 +428,29 @@ public class NativeBrowserPlugin extends Plugin {
     public void executeJavaScript(PluginCall call) {
         String tabId = tabIdFrom(call);
         String code = call.getString("code", "");
-        if (code == null || code.isEmpty()) {
+        if (code == null || code.trim().isEmpty()) {
             JSObject ret = new JSObject();
             ret.put("resultJson", "null");
             call.resolve(ret);
             return;
         }
+        String trimmed = code.trim();
+        while (trimmed.endsWith(";")) {
+            trimmed = trimmed.substring(0, trimmed.length() - 1).trim();
+        }
+        boolean isExpr = trimmed.startsWith("(") || trimmed.startsWith("[") || trimmed.startsWith("{");
+        String evalExpr = isExpr
+            ? "(" + trimmed + ")"
+            : "(function(){\n" + code + "\n})()";
+
         String callId = "js_" + jsCallSeq.getAndIncrement();
         pendingJsCalls.put(callId, call);
-        String quotedCode = org.json.JSONObject.quote(code);
         String quotedId = org.json.JSONObject.quote(callId);
+
+        // Execute directly without eval() so page Content-Security-Policy (no unsafe-eval) never blocks AutoApply!
         String runner = "(function(){ var __id = " + quotedId + "; "
             + "try { "
-            + "var __res = (0, eval)(" + quotedCode + "); "
+            + "var __res = " + evalExpr + "; "
             + "Promise.resolve(__res).then(function(val){ "
             + "  try { window.__zaNativeBridge.onResult(__id, JSON.stringify(val === undefined ? null : val)); } "
             + "  catch(e) { window.__zaNativeBridge.onResult(__id, 'null'); } "
@@ -363,6 +459,7 @@ public class NativeBrowserPlugin extends Plugin {
             + "}); "
             + "} catch(e) { window.__zaNativeBridge.onError(__id, String(e && e.message ? e.message : e)); } "
             + "})();";
+
         getActivity().runOnUiThread(() -> {
             TabState state = ensureTab(tabId);
             state.webView.evaluateJavascript(runner, null);

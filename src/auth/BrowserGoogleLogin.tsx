@@ -21,6 +21,7 @@ export function BrowserGoogleLogin(): React.JSX.Element {
   const [handoff] = useState(getHandoff);
   const [busy, setBusy] = useState(false);
   const [complete, setComplete] = useState(false);
+  const [mobileReturnUrl, setMobileReturnUrl] = useState('zeroapply://auth');
   const [error, setError] = useState('');
 
   const signIn = async (): Promise<void> => {
@@ -35,17 +36,22 @@ export function BrowserGoogleLogin(): React.JSX.Element {
       const credential = GoogleAuthProvider.credentialFromResult(result);
       if (!credential?.idToken) throw new Error('Google did not return a sign-in credential. Please try again.');
       if (handoff.isMobile) {
-        await fetch(handoff.callback, {
+        const deepLink = `zeroapply://auth?state=${encodeURIComponent(handoff.state)}&idToken=${encodeURIComponent(credential.idToken)}`;
+        setMobileReturnUrl(deepLink);
+        const resp = await fetch(handoff.callback, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ state: handoff.state, idToken: credential.idToken }),
-          signal: AbortSignal.timeout(3000),
+          signal: AbortSignal.timeout(2500),
           credentials: 'omit',
-        }).catch(() => {});
-        const deepLink = `zeroapply://auth?state=${encodeURIComponent(handoff.state)}&idToken=${encodeURIComponent(credential.idToken)}`;
+        }).catch(() => null);
         history.replaceState(null, '', window.location.pathname + window.location.search);
         setComplete(true);
-        window.location.href = deepLink;
+        if (!resp?.ok) {
+          window.location.href = deepLink;
+        } else {
+          window.setTimeout(() => { window.location.href = deepLink; }, 150);
+        }
         return;
       }
       const response = await fetch(handoff.callback, {
@@ -82,7 +88,7 @@ export function BrowserGoogleLogin(): React.JSX.Element {
         </p>
         {error && <p role="alert" className="mt-4 text-sm text-red-700">{error}</p>}
         {complete && handoff?.isMobile && (
-          <a href="zeroapply://auth"
+          <a href={mobileReturnUrl}
             className="mt-5 inline-block w-full rounded-xl bg-zinc-900 px-4 py-3 font-semibold text-white">
             Return to ZeroApply App
           </a>

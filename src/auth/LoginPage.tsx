@@ -26,13 +26,17 @@ export const LoginPage: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [googlePending, setGooglePending] = useState(false);
   const chromeLogin = Boolean(window.zeroApply?.isDesktop && window.zeroApply.loginWithGoogleInChrome);
+  const androidNativeAuth = typeof window !== 'undefined'
+    ? (window as unknown as { Capacitor?: { Plugins?: { NativeAuth?: { cancelGoogleLogin?: () => Promise<void> } } } }).Capacitor?.Plugins?.NativeAuth
+    : undefined;
+  const externalBrowserLogin = chromeLogin || Boolean(androidNativeAuth);
   const [resetSent, setResetSent] = useState(false);
   const [verificationSent, setVerificationSent] = useState(false);
 
   const handleGoogleSignIn = async () => {
     try {
       setLoading(true);
-      setGooglePending(chromeLogin);
+      setGooglePending(externalBrowserLogin);
       await loginWithGoogle();
     } catch {
       // Handled in AuthContext
@@ -75,7 +79,7 @@ export const LoginPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen w-full flex flex-col items-center justify-center bg-white text-zinc-900 p-4 sm:p-6 lg:p-12 font-sans select-none antialiased">
+    <div className="h-full w-full overflow-y-auto flex flex-col items-center justify-start lg:justify-center bg-white text-zinc-900 p-4 sm:p-6 lg:p-12 font-sans select-none antialiased">
       {/* Main Grid Container */}
       <div className="relative z-10 w-full max-w-5xl grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-16 items-center my-auto">
         
@@ -217,8 +221,18 @@ export const LoginPage: React.FC = () => {
             {googlePending && (
               <div role="status" className="mb-4 text-center text-xs text-zinc-600">
                 Complete sign-in in Chrome. You’ll return here automatically.
-                <button type="button" onClick={() => void window.zeroApply?.cancelGoogleLogin?.()}
-                  className="ml-2 font-semibold underline">Cancel</button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setGooglePending(false);
+                    setLoading(false);
+                    void window.zeroApply?.cancelGoogleLogin?.();
+                    void androidNativeAuth?.cancelGoogleLogin?.();
+                  }}
+                  className="ml-2 font-semibold underline"
+                >
+                  Cancel
+                </button>
               </div>
             )}
 
