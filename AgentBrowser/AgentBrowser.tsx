@@ -96,14 +96,15 @@ interface AgentBrowserProps {
 }
 
 interface NativeBrowserPluginApi {
-  setBounds: (opts: { x: number; y: number; width: number; height: number; visible: boolean }) => Promise<void>;
-  loadUrl: (opts: { url: string }) => Promise<void>;
-  goBack: () => Promise<void>;
-  goForward: () => Promise<void>;
-  reload: () => Promise<void>;
-  stop: () => Promise<void>;
-  getState: () => Promise<{ url: string; title: string; loading: boolean; canGoBack: boolean; canGoForward: boolean }>;
-  executeJavaScript: (opts: { code: string }) => Promise<{ resultJson: string }>;
+  setBounds: (opts: { tabId: string; x: number; y: number; width: number; height: number; visible: boolean }) => Promise<void>;
+  loadUrl: (opts: { tabId: string; url: string }) => Promise<void>;
+  goBack: (opts: { tabId: string }) => Promise<void>;
+  goForward: (opts: { tabId: string }) => Promise<void>;
+  reload: (opts: { tabId: string }) => Promise<void>;
+  stop: (opts: { tabId: string }) => Promise<void>;
+  destroyTab?: (opts: { tabId: string }) => Promise<void>;
+  getState: (opts: { tabId: string }) => Promise<{ url: string; title: string; loading: boolean; canGoBack: boolean; canGoForward: boolean }>;
+  executeJavaScript: (opts: { tabId: string; code: string }) => Promise<{ resultJson: string }>;
   addListener?: (eventName: string, cb: (data: any) => void) => Promise<{ remove: () => Promise<void> }> | { remove: () => void };
 }
 
@@ -376,7 +377,8 @@ const AndroidNativeWebView: React.FC<{
   onTitle: (tabId: string, title: string) => void;
   onLoading: (tabId: string, loading: boolean) => void;
   onError: (tabId: string, message?: string) => void;
-}> = ({ tab, active, browserTabVisible, onReady, onNavigate, onTitle, onLoading, onError }) => {
+  onNewWindow?: (tabId: string, url: string) => void;
+}> = ({ tab, active, browserTabVisible, onReady, onNavigate, onTitle, onLoading, onError, onNewWindow }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const stateRef = useRef({
     url: tab.loadUrl,
@@ -385,26 +387,30 @@ const AndroidNativeWebView: React.FC<{
     loading: false,
   });
   const requestedUrlRef = useRef(tab.loadUrl);
-  const initialActiveRef = useRef(active);
-  const callbacksRef = useRef({ onReady, onNavigate, onTitle, onLoading, onError });
-  callbacksRef.current = { onReady, onNavigate, onTitle, onLoading, onError };
+  const callbacksRef = useRef({ onReady, onNavigate, onTitle, onLoading, onError, onNewWindow });
+  callbacksRef.current = { onReady, onNavigate, onTitle, onLoading, onError, onNewWindow };
 
   useEffect(() => {
     const plugin = getNativeBrowserPlugin();
     if (!plugin) return;
 
     const adapter = {
-      loadURL: (url: string) => plugin.loadUrl({ url }),
+      loadURL: (url: string) => {
+        stateRef.current.url = url;
+        requestedUrlRef.current = url;
+        return plugin.loadUrl({ tabId: tab.id, url });
+      },
       getURL: () => stateRef.current.url,
-      goBack: () => plugin.goBack(),
-      goForward: () => plugin.goForward(),
-      reload: () => plugin.reload(),
-      stop: () => plugin.stop(),
+      getAttribute: (attr: string) => (attr === 'src' ? stateRef.current.url : undefined),
+      goBack: () => plugin.goBack({ tabId: tab.id }),
+      goForward: () => plugin.goForward({ tabId: tab.id }),
+      reload: () => plugin.reload({ tabId: tab.id }),
+      stop: () => plugin.stop({ tabId: tab.id }),
       canGoBack: () => stateRef.current.canGoBack,
       canGoForward: () => stateRef.current.canGoForward,
       isLoading: () => stateRef.current.loading,
       executeJavaScript: async (code: string) => {
-        const res = await plugin.executeJavaScript({ code });
+        const res = await plugin.executeJavaScript({ tabId: tab.id, code });
         if (!res?.resultJson || res.resultJson === 'null' || res.resultJson === 'undefined') return null;
         try {
           return JSON.parse(res.resultJson);
@@ -417,45 +423,56 @@ const AndroidNativeWebView: React.FC<{
     };
 
     callbacksRef.current.onReady(tab.id, adapter);
-    if (initialActiveRef.current) {
-      void plugin.loadUrl({ url: requestedUrlRef.current });
-    }
+    void plugin.loadUrl({ tabId: tab.id, url: requestedUrlRef.current });
 
-    let handlePromise: Promise<{ remove: () => Promise<void> }> | { remove: () => void } | undefined;
+    const handles: Array<Promise<{ remove: () => Promise<void> }> | { remove: () => void }> = [];
     if (plugin.addListener) {
-      handlePromise = plugin.addListener('state', (ev: any) => {
-        if (!ev) return;
-        if (typeof ev.url === 'string' && ev.url) {
-          stateRef.current.url = ev.url;
-          callbacksRef.current.onNavigate(tab.id, ev.url);
-        }
-        if (typeof ev.title === 'string' && ev.title) callbacksRef.current.onTitle(tab.id, ev.title);
-        if (typeof ev.loading === 'boolean') {
-          stateRef.current.loading = ev.loading;
-          callbacksRef.current.onLoading(tab.id, ev.loading);
-        }
-        stateRef.current.canGoBack = Boolean(ev.canGoBack);
-        stateRef.current.canGoForward = Boolean(ev.canGoForward);
-        if (ev.error) callbacksRef.current.onError(tab.id, String(ev.error));
-      });
+      handles.push(
+        plugin.addListener('state', (ev: any) => {
+          if (!ev || (ev.tabId && ev.tabId !== tab.id)) return;
+          if (typeof ev.url === 'string' && ev.url) {
+            stateRef.current.url = ev.url;
+            callbacksRef.current.onNavigate(tab.id, ev.url);
+          }
+          if (typeof ev.title === 'string' && ev.title) callbacksRef.current.onTitle(tab.id, ev.title);
+          if (typeof ev.loading === 'boolean') {
+            stateRef.current.loading = ev.loading;
+            callbacksRef.current.onLoading(tab.id, ev.loading);
+          }
+          stateRef.current.canGoBack = Boolean(ev.canGoBack);
+          stateRef.current.canGoForward = Boolean(ev.canGoForward);
+          if (ev.error) callbacksRef.current.onError(tab.id, String(ev.error));
+        })
+      );
+      handles.push(
+        plugin.addListener('newWindow', (ev: any) => {
+          if (!ev || (ev.tabId && ev.tabId !== tab.id)) return;
+          if (typeof ev.url === 'string' && ev.url) {
+            callbacksRef.current.onNewWindow?.(tab.id, ev.url);
+          }
+        })
+      );
     }
 
     return () => {
       callbacksRef.current.onReady(tab.id, null);
-      if (handlePromise && typeof (handlePromise as any).then === 'function') {
-        void (handlePromise as Promise<{ remove: () => Promise<void> }>).then((h) => h.remove()).catch(() => {});
-      } else if (handlePromise && typeof (handlePromise as any).remove === 'function') {
-        (handlePromise as { remove: () => void }).remove();
+      void plugin.destroyTab?.({ tabId: tab.id }).catch(() => {});
+      for (const h of handles) {
+        if (typeof (h as any).then === 'function') {
+          void (h as Promise<{ remove: () => Promise<void> }>).then((resolved) => resolved.remove()).catch(() => {});
+        } else if (typeof (h as any).remove === 'function') {
+          (h as { remove: () => void }).remove();
+        }
       }
     };
   }, [tab.id]);
 
   useEffect(() => {
     const plugin = getNativeBrowserPlugin();
-    if (!plugin || !active || requestedUrlRef.current === tab.loadUrl) return;
+    if (!plugin || requestedUrlRef.current === tab.loadUrl) return;
     requestedUrlRef.current = tab.loadUrl;
-    void plugin.loadUrl({ url: tab.loadUrl });
-  }, [active, tab.loadUrl]);
+    void plugin.loadUrl({ tabId: tab.id, url: tab.loadUrl });
+  }, [tab.id, tab.loadUrl]);
 
   useEffect(() => {
     const plugin = getNativeBrowserPlugin();
@@ -465,11 +482,12 @@ const AndroidNativeWebView: React.FC<{
     const syncBounds = () => {
       const visible = active && browserTabVisible;
       if (!visible) {
-        void plugin.setBounds({ x: 0, y: 0, width: 0, height: 0, visible: false });
+        void plugin.setBounds({ tabId: tab.id, x: 0, y: 0, width: 0, height: 0, visible: false });
         return;
       }
       const rect = el.getBoundingClientRect();
       void plugin.setBounds({
+        tabId: tab.id,
         x: rect.left,
         y: rect.top,
         width: rect.width,
@@ -485,9 +503,9 @@ const AndroidNativeWebView: React.FC<{
     return () => {
       ro.disconnect();
       window.removeEventListener('resize', syncBounds);
-      void plugin.setBounds({ x: 0, y: 0, width: 0, height: 0, visible: false });
+      void plugin.setBounds({ tabId: tab.id, x: 0, y: 0, width: 0, height: 0, visible: false });
     };
-  }, [active, browserTabVisible]);
+  }, [tab.id, active, browserTabVisible]);
 
   return (
     <div
@@ -1671,7 +1689,7 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({ active: browserTabVi
 
   const handleRunAutofill = async () => {
     if (manualStepInFlightRef.current || isAutoApplyingRef.current || agentActionInFlightRef.current) return;
-    const isRealChrome = browserMode === 'agent';
+    const isRealChrome = !isAndroidNativeBrowser && browserMode === 'agent';
     const view = isRealChrome ? agentPageRef.current : webviewRefs.current.get(activeTabId);
     if (!view) {
       if (isRealChrome) {
@@ -1683,6 +1701,7 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({ active: browserTabVi
     }
     const platformLabel = PLATFORMS.find((p) => p.id === selectedPlatform)?.label || selectedPlatform;
     try {
+      await initWebLlmEngine('browser-start').catch(() => {});
       onSaveToast(`⚡ Scanning page and auto-filling fields on ${isRealChrome ? 'Real Chrome' : 'In-App Browser'} with local Qwen 2.5 LLM...`);
       const result = await agentEngineRef.current.autoFillCurrentPage(view, persona, platformLabel);
       if (result.success) {
@@ -1698,7 +1717,7 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({ active: browserTabVi
 
   const handleRunStep = async (): Promise<void> => {
     if (manualStepInFlightRef.current || isAutoApplyingRef.current || agentActionInFlightRef.current) return;
-    const isRealChrome = browserMode === 'agent';
+    const isRealChrome = !isAndroidNativeBrowser && browserMode === 'agent';
     const view = isRealChrome ? agentPageRef.current : webviewRefs.current.get(activeTabId);
     if (!view) {
       if (isRealChrome) {
@@ -1711,6 +1730,7 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({ active: browserTabVi
     manualStepInFlightRef.current = true;
     setIsAdvancing(true);
     try {
+      await initWebLlmEngine('browser-start').catch(() => {});
       onSaveToast(`Advancing to next application step on ${isRealChrome ? 'Real Chrome' : 'In-App Browser'}...`);
       await agentEngineRef.current.advanceNextStep(view, persona);
       onSaveToast(agentEngineRef.current.getStateMachine().getContext().thought);
@@ -1733,7 +1753,7 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({ active: browserTabVi
       return;
     }
 
-    if (browserMode === 'agent') {
+    if (!isAndroidNativeBrowser && browserMode === 'agent') {
       await runAgentAction('search', selectedPlatform);
       return;
     }
@@ -2262,6 +2282,7 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({ active: browserTabVi
                 onTitle={handleWebviewTitle}
                 onLoading={handleWebviewLoading}
                 onError={handleWebviewError}
+                onNewWindow={handleNewWindow}
               />
             ))
           ) : (

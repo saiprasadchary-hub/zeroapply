@@ -10,6 +10,9 @@ std::mutex g_llm_mutex;
 llama_model* g_model = nullptr;
 llama_context* g_ctx = nullptr;
 bool g_backend_inited = false;
+constexpr int kContextSize = 2048;
+constexpr int kBatchSize = 512;
+constexpr int kMaxPromptTokens = 1600;
 }
 
 extern "C" {
@@ -45,7 +48,8 @@ Java_com_zeroapply_app_LocalLlmPlugin_nativeInitModel(
     if (!g_model) return JNI_FALSE;
 
     llama_context_params cparams = llama_context_default_params();
-    cparams.n_ctx = 1024;
+    cparams.n_ctx = kContextSize;
+    cparams.n_batch = kBatchSize;
     cparams.n_threads = 4;
     cparams.n_threads_batch = 4;
     g_ctx = llama_init_from_model(g_model, cparams);
@@ -88,8 +92,7 @@ Java_com_zeroapply_app_LocalLlmPlugin_nativeGenerate(
         : "<|im_start|>user\n" + raw + "<|im_end|>\n<|im_start|>assistant\n";
 
     const llama_vocab* vocab = llama_model_get_vocab(g_model);
-    const int n_prompt_max = 768;
-    std::vector<llama_token> tokens(n_prompt_max);
+    std::vector<llama_token> tokens(kMaxPromptTokens);
     int n_prompt = llama_tokenize(vocab, prompt.c_str(), (int)prompt.size(), tokens.data(), (int)tokens.size(), true, true);
     if (n_prompt < 0) {
         tokens.resize(-n_prompt);
@@ -98,11 +101,19 @@ Java_com_zeroapply_app_LocalLlmPlugin_nativeGenerate(
     if (n_prompt <= 0) return env->NewStringUTF("");
     tokens.resize(n_prompt);
 
+    if ((int)tokens.size() > kMaxPromptTokens) {
+        // Keep the latest tail of long prompts so screening question & options stay intact
+        tokens.erase(tokens.begin(), tokens.end() - kMaxPromptTokens);
+    }
+
     llama_memory_clear(llama_get_memory(g_ctx), true);
 
-    llama_batch batch = llama_batch_get_one(tokens.data(), n_prompt);
-    if (llama_decode(g_ctx, batch) != 0) {
-        return env->NewStringUTF("");
+    for (int offset = 0; offset < (int)tokens.size(); offset += kBatchSize) {
+        int chunkLen = std::min(kBatchSize, (int)tokens.size() - offset);
+        llama_batch batch = llama_batch_get_one(tokens.data() + offset, chunkLen);
+        if (llama_decode(g_ctx, batch) != 0) {
+            return env->NewStringUTF("");
+        }
     }
 
     llama_sampler* smpl = llama_sampler_chain_init(llama_sampler_chain_default_params());
@@ -110,7 +121,8 @@ Java_com_zeroapply_app_LocalLlmPlugin_nativeGenerate(
     llama_sampler_chain_add(smpl, llama_sampler_init_dist(42));
 
     std::string output;
-    const int limit = std::max(1, std::min((int)maxTokens, 256));
+    const int availCtx = std::max(1, kContextSize - (int)tokens.size() - 8);
+    const int limit = std::min(availCtx, std::max(1, std::min((int)maxTokens, 256)));
     for (int i = 0; i < limit; ++i) {
         llama_token new_token = llama_sampler_sample(smpl, g_ctx, -1);
         if (llama_vocab_is_eog(vocab, new_token)) break;

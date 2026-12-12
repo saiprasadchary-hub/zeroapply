@@ -118,6 +118,11 @@ export async function ensureEmbeddedModelReady(): Promise<void> {
 }
 
 export async function stopEmbeddedModel(): Promise<void> {
+  const androidLlm = getNativeAndroidLlmPlugin();
+  if (androidLlm && (typeof window === 'undefined' || !window.zeroApply?.stopEmbeddedLlm)) {
+    // Keep the bundled Android GGUF model warm across AutoFill / AutoApply runs on device.
+    return;
+  }
   ++sessionVersion;
   startup = null;
   updateState({ ...currentState, isReady: false, isLoading: false, progressPercent: 0, progressText: 'AI standby', error: undefined });
