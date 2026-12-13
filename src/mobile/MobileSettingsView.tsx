@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { RefreshCw, Cpu, ShieldCheck, LogOut, Palette, MousePointer2, Bot, ChevronDown, Check, RotateCcw, Download, Smartphone, Sparkles } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { RefreshCw, Cpu, ShieldCheck, LogOut, Palette, MousePointer2, Bot, ChevronDown, Check, RotateCcw, Download, Smartphone, Sparkles, MessageSquare, Send, X, LoaderCircle, Trash2 } from 'lucide-react';
 import type { PersonaData, ApplyMode } from '../types';
 import { useAuth } from '../auth/AuthContext';
 import { FirebaseCloudSync } from '../services/firebase/cloudSyncService';
@@ -11,6 +11,7 @@ import {
 } from '../settings/settingsManager';
 import { checkOllamaHealth, ollamaClient } from '../agent/localLlm/ollamaClient';
 import {
+  generateWebLlmResponse,
   getWebLlmState,
   initWebLlmEngine,
   subscribeWebLlmState,
@@ -187,6 +188,17 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
   const [installedOllamaModels, setInstalledOllamaModels] = useState<string[]>([]);
   const [activeOllamaModel, setActiveOllamaModel] = useState<string>(() => ollamaClient.getActiveModelName());
   const [healthText, setHealthText] = useState<string>('Ready • On-device rules + Local LLM');
+  const [chatOpen, setChatOpen] = useState(false);
+  const [chatInput, setChatInput] = useState('');
+  const [chatSending, setChatSending] = useState(false);
+  const [chatMessages, setChatMessages] = useState<Array<{ id: string; role: 'user' | 'assistant'; text: string }>>([
+    {
+      id: 'welcome',
+      role: 'assistant',
+      text: 'Hi! I am your on-device Local AI. Ask me anything or test a job application answer.',
+    },
+  ]);
+  const chatEndRef = useRef<HTMLDivElement | null>(null);
   const [syncing, setSyncing] = useState(false);
   const [llmState, setLlmState] = useState<WebLlmEngineState>(() => getWebLlmState());
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
@@ -330,6 +342,50 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
   const handleClearLogs = () => {
     ApplicationLogger.clearLogs();
     onSaveToast('Application logs cleared');
+  };
+
+  useEffect(() => {
+    if (chatOpen) {
+      chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }
+  }, [chatMessages, chatOpen]);
+
+  const handleSendChat = async (event?: React.FormEvent) => {
+    event?.preventDefault();
+    const prompt = chatInput.trim();
+    if (!prompt || chatSending) return;
+    const userMsg = { id: `u-${Date.now()}`, role: 'user' as const, text: prompt };
+    setChatMessages((prev) => [...prev, userMsg]);
+    setChatInput('');
+    setChatSending(true);
+    try {
+      let reply = '';
+      try {
+        reply = await generateWebLlmResponse(
+          prompt,
+          'You are ZeroApply Local AI, a helpful and concise on-device assistant.',
+          0.4,
+          256
+        );
+      } catch (err) {
+        const ollamaOnline = await checkOllamaHealth(1500).catch(() => false);
+        if (ollamaOnline) {
+          reply = await ollamaClient.generate(prompt);
+        } else {
+          throw err;
+        }
+      }
+      const clean = (reply || '').trim() || 'I could not generate a response. Try loading the local model first.';
+      setChatMessages((prev) => [...prev, { id: `a-${Date.now()}`, role: 'assistant', text: clean }]);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to reach local AI.';
+      setChatMessages((prev) => [
+        ...prev,
+        { id: `e-${Date.now()}`, role: 'assistant', text: `Error: ${msg}` },
+      ]);
+    } finally {
+      setChatSending(false);
+    }
   };
 
   const handleResetDefaults = () => {
@@ -499,6 +555,97 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
               Check Status
             </button>
           </div>
+          <button
+            type="button"
+            onClick={() => setChatOpen((open) => !open)}
+            className="w-full py-2.5 px-3 rounded-full bg-cyan-50 border border-cyan-300/80 text-xs font-bold text-cyan-950 flex items-center justify-center gap-1.5 cursor-pointer hover:bg-cyan-100/70 transition-colors"
+          >
+            <MessageSquare size={14} className="text-cyan-700" />
+            <span>{chatOpen ? 'Hide AI Chat' : 'Chat with AI'}</span>
+          </button>
+
+          {chatOpen && (
+            <div className="mt-1 rounded-2xl border border-slate-200/90 bg-white/90 p-3 flex flex-col gap-2.5 shadow-inner">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                <div className="flex items-center gap-1.5">
+                  <Sparkles size={13} className="text-cyan-600" />
+                  <span className="text-xs font-bold text-slate-900">Local AI Chat</span>
+                  <span className="text-[10px] font-mono text-slate-500">
+                    ({selectedModel === 'qwen-0.5b' ? 'Qwen 2.5 0.5B' : 'Qwen 2.5 1.5B'})
+                  </span>
+                </div>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setChatMessages([
+                        {
+                          id: 'welcome',
+                          role: 'assistant',
+                          text: 'Chat cleared. Ask me anything!',
+                        },
+                      ])
+                    }
+                    className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100"
+                    title="Clear chat"
+                    aria-label="Clear chat"
+                  >
+                    <Trash2 size={13} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setChatOpen(false)}
+                    className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100"
+                    title="Close chat"
+                    aria-label="Close chat"
+                  >
+                    <X size={14} />
+                  </button>
+                </div>
+              </div>
+
+              <div className="max-h-60 overflow-y-auto flex flex-col gap-2 pr-1">
+                {chatMessages.map((m) => (
+                  <div
+                    key={m.id}
+                    className={`max-w-[88%] rounded-2xl px-3 py-2 text-xs leading-relaxed whitespace-pre-wrap ${
+                      m.role === 'user'
+                        ? 'self-end bg-[#0F172A] text-white rounded-br-sm'
+                        : 'self-start bg-slate-100 text-slate-900 rounded-bl-sm'
+                    }`}
+                  >
+                    {m.text}
+                  </div>
+                ))}
+                {chatSending && (
+                  <div className="self-start rounded-2xl rounded-bl-sm bg-slate-100 px-3 py-2 text-xs text-slate-600 flex items-center gap-1.5">
+                    <LoaderCircle size={13} className="animate-spin text-cyan-600" />
+                    <span>Thinking locally...</span>
+                  </div>
+                )}
+                <div ref={chatEndRef} />
+              </div>
+
+              <form onSubmit={(e) => void handleSendChat(e)} className="flex items-center gap-1.5 pt-1">
+                <input
+                  type="text"
+                  value={chatInput}
+                  onChange={(e) => setChatInput(e.target.value)}
+                  placeholder="Ask local AI anything..."
+                  className="liquid-glass-input flex-1 min-w-0 rounded-full px-3.5 py-2 text-xs text-slate-900 outline-none"
+                  disabled={chatSending}
+                />
+                <button
+                  type="submit"
+                  disabled={chatSending || !chatInput.trim()}
+                  className="obsidian-cta h-8 w-8 shrink-0 rounded-full flex items-center justify-center disabled:opacity-40 cursor-pointer"
+                  aria-label="Send message"
+                >
+                  <Send size={13} />
+                </button>
+              </form>
+            </div>
+          )}
           {llmState.isLoading && (
             <div className="w-full h-1.5 rounded-full bg-slate-200 overflow-hidden">
               <div
