@@ -161,13 +161,23 @@ const WEBVIEW_LIGHT_DARK_CSS_POLYFILL = `(() => {
       if (!link || link.dataset?.zaCssPatched || !link.href) return;
       link.dataset.zaCssPatched = '1';
       try {
-        const resp = await fetch(link.href);
-        if (!resp.ok) return;
-        const raw = await resp.text();
-        if (!raw.includes('light-dark(') && !raw.includes('rgb(from ')) return;
+        const cache = (window.__zaCssCache = window.__zaCssCache || new Map());
+        let compatCss = cache.get(link.href);
+        if (compatCss === undefined) {
+          const resp = await fetch(link.href);
+          if (!resp.ok) return;
+          const raw = await resp.text();
+          if (!raw.includes('light-dark(') && !raw.includes('rgb(from ')) {
+            cache.set(link.href, '');
+            return;
+          }
+          compatCss = rewriteCss(raw);
+          cache.set(link.href, compatCss);
+        }
+        if (!compatCss) return;
         const styleEl = document.createElement('style');
         styleEl.dataset.zaCssCompat = '1';
-        styleEl.textContent = rewriteCss(raw);
+        styleEl.textContent = compatCss;
         link.parentNode?.insertBefore(styleEl, link.nextSibling);
       } catch {}
     };
@@ -562,20 +572,31 @@ const AndroidNativeWebView: React.FC<{
     const el = containerRef.current;
     if (!plugin || !el) return;
 
+    let lastBoundsKey = '';
     const syncBounds = () => {
       const visible = active && browserTabVisible;
       if (!visible) {
+        if (lastBoundsKey === 'hidden') return;
+        lastBoundsKey = 'hidden';
         void plugin.setBounds({ tabId: tab.id, x: 0, y: 0, width: 0, height: 0, visible: false });
         return;
       }
       const rect = el.getBoundingClientRect();
+      const nx = Math.round(rect.left);
+      const ny = Math.round(rect.top);
+      const nw = Math.round(rect.width);
+      const nh = Math.round(rect.height);
+      const vis = nw > 4 && nh > 4;
+      const nextKey = vis ? `${nx},${ny},${nw},${nh}` : 'hidden';
+      if (lastBoundsKey === nextKey) return;
+      lastBoundsKey = nextKey;
       void plugin.setBounds({
         tabId: tab.id,
         x: rect.left,
         y: rect.top,
         width: rect.width,
         height: rect.height,
-        visible: rect.width > 4 && rect.height > 4,
+        visible: vis,
       });
     };
 

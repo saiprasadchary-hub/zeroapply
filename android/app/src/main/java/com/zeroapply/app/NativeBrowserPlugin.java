@@ -6,6 +6,7 @@ import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.os.Message;
 import android.util.Log;
+import android.util.LruCache;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -58,6 +59,12 @@ public class NativeBrowserPlugin extends Plugin {
     private final Map<String, TabState> tabs = new ConcurrentHashMap<>();
     private final Map<String, PluginCall> pendingJsCalls = new ConcurrentHashMap<>();
     private final AtomicInteger jsCallSeq = new AtomicInteger(1);
+    private final LruCache<String, byte[]> cssCompatCache = new LruCache<String, byte[]>(8 * 1024 * 1024) {
+        @Override
+        protected int sizeOf(String key, byte[] value) {
+            return value.length;
+        }
+    };
 
     private class AsyncJsBridge {
         @JavascriptInterface
@@ -228,6 +235,15 @@ public class NativeBrowserPlugin extends Plugin {
             || (lowerHost.startsWith("static") && lowerHost.endsWith(".licdn.com"));
         if (!isStaticCdn) return null;
 
+        String urlStr = request.getUrl().toString();
+        byte[] cachedCss = cssCompatCache.get(urlStr);
+        if (cachedCss != null) {
+            Map<String, String> hitHeaders = new HashMap<>();
+            hitHeaders.put("Access-Control-Allow-Origin", "*");
+            hitHeaders.put("Cache-Control", "max-age=604800, immutable");
+            return new WebResourceResponse("text/css", "UTF-8", 200, "OK", hitHeaders, new ByteArrayInputStream(cachedCss));
+        }
+
         HttpURLConnection conn = null;
         try {
             URL url = new URL(request.getUrl().toString());
@@ -311,6 +327,9 @@ public class NativeBrowserPlugin extends Plugin {
                 String rawCss = baos.toString(cssCharset);
                 String compatCss = rewriteCssForWebView113(rawCss);
                 byte[] outBytes = compatCss.getBytes(StandardCharsets.UTF_8);
+                if (outBytes.length <= 2 * 1024 * 1024) {
+                    cssCompatCache.put(urlStr, outBytes);
+                }
                 String reason = conn.getResponseMessage();
                 if (reason == null || reason.isEmpty()) reason = "OK";
                 return new WebResourceResponse(mimeType, "UTF-8", status, reason, respHeaders, new ByteArrayInputStream(outBytes));

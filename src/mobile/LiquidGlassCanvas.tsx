@@ -193,12 +193,22 @@ function createProgram(gl: WebGL2RenderingContext): WebGLProgram | null {
   return program;
 }
 
+interface LiquidGlassCanvasProps {
+  paused?: boolean;
+}
+
 /**
  * Viewport-fixed WebGL2 Liquid Glass & Caustics renderer for mobile viewports.
  * Automatically tracks up to 12 visible [data-glass] elements and falls back to CSS backdrop-filter.
  */
-export const LiquidGlassCanvas: React.FC = () => {
+export const LiquidGlassCanvas: React.FC<LiquidGlassCanvasProps> = ({ paused = false }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const pausedRef = useRef(paused);
+  pausedRef.current = paused;
+
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent('zeroapply_glass_pause', { detail: paused }));
+  }, [paused]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -242,8 +252,11 @@ export const LiquidGlassCanvas: React.FC = () => {
     const radiiBuf = new Float32Array(MAX_GLASS_RECTS);
 
     let trackedElements: HTMLElement[] = [];
+    const radiusCache = new WeakMap<HTMLElement, number>();
+    let cachedStageEl: HTMLElement | null = null;
     let rectCount = 0;
     let dirty = true;
+    let rectsDirty = true;
     let rafId = 0;
     let isHidden = document.hidden;
 
@@ -271,6 +284,13 @@ export const LiquidGlassCanvas: React.FC = () => {
 
     const collectTrackedElements = () => {
       trackedElements = Array.from(document.querySelectorAll<HTMLElement>('[data-glass]'));
+      cachedStageEl = document.querySelector<HTMLElement>('.mobile-liquid-stage');
+      for (const el of trackedElements) {
+        if (!radiusCache.has(el)) {
+          radiusCache.set(el, parseFloat(getComputedStyle(el).borderTopLeftRadius) || 24);
+        }
+      }
+      rectsDirty = true;
       dirty = true;
     };
 
@@ -280,15 +300,12 @@ export const LiquidGlassCanvas: React.FC = () => {
       const vh = window.innerHeight;
       for (const el of trackedElements) {
         if (count >= MAX_GLASS_RECTS) break;
+        if (!el.isConnected || el.offsetParent === null) continue;
         const r = el.getBoundingClientRect();
         if (r.width <= 1 || r.height <= 1 || r.bottom < 0 || r.top > vh || r.right < 0 || r.left > vw) {
           continue;
         }
-        const style = getComputedStyle(el);
-        if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') {
-          continue;
-        }
-        const rad = parseFloat(style.borderTopLeftRadius) || 24;
+        const rad = radiusCache.get(el) ?? 24;
         const idx = count * 4;
         rectsBuf[idx] = r.left + r.width * 0.5;
         rectsBuf[idx + 1] = r.top + r.height * 0.5;
@@ -298,22 +315,32 @@ export const LiquidGlassCanvas: React.FC = () => {
         count++;
       }
       rectCount = count;
+      rectsDirty = false;
     };
 
     const getScrollOffset = (): number => {
-      const stage = document.querySelector<HTMLElement>('.mobile-liquid-stage');
-      return stage ? stage.scrollTop : window.scrollY;
+      if (!cachedStageEl || !cachedStageEl.isConnected) {
+        cachedStageEl = document.querySelector<HTMLElement>('.mobile-liquid-stage');
+      }
+      return cachedStageEl ? cachedStageEl.scrollTop : window.scrollY;
     };
 
     const resizeObserver = new ResizeObserver(() => {
+      rectsDirty = true;
       dirty = true;
     });
 
+    let mutationQueued = false;
     const mutationObserver = new MutationObserver(() => {
-      collectTrackedElements();
-      for (const el of trackedElements) {
-        resizeObserver.observe(el);
-      }
+      if (mutationQueued) return;
+      mutationQueued = true;
+      requestAnimationFrame(() => {
+        mutationQueued = false;
+        collectTrackedElements();
+        for (const el of trackedElements) {
+          resizeObserver.observe(el);
+        }
+      });
     });
 
     collectTrackedElements();
@@ -324,7 +351,7 @@ export const LiquidGlassCanvas: React.FC = () => {
       childList: true,
       subtree: true,
       attributes: true,
-      attributeFilter: ['class', 'style', 'data-glass', 'hidden'],
+      attributeFilter: ['data-glass', 'hidden'],
     });
 
     const onPointerMove = (e: PointerEvent) => {
@@ -347,7 +374,16 @@ export const LiquidGlassCanvas: React.FC = () => {
     };
 
     const onScroll = () => {
+      rectsDirty = true;
       dirty = true;
+    };
+
+    const onPauseToggle = () => {
+      if (!pausedRef.current && !isHidden) {
+        rectsDirty = true;
+        dirty = true;
+        scheduleFrame();
+      }
     };
 
     const onVisibilityChange = () => {
@@ -368,6 +404,7 @@ export const LiquidGlassCanvas: React.FC = () => {
     window.addEventListener('pointermove', onPointerMove, { passive: true });
     document.addEventListener('pointerleave', onPointerLeave, { passive: true });
     document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('zeroapply_glass_pause', onPauseToggle);
     reducedMotionMq.addEventListener('change', onMotionChange);
 
     resizeCanvas();
@@ -377,7 +414,7 @@ export const LiquidGlassCanvas: React.FC = () => {
 
     const renderFrame = (now: number) => {
       rafId = 0;
-      if (isHidden || !isMobileViewport()) return;
+      if (isHidden || pausedRef.current || !isMobileViewport()) return;
 
       const dt = Math.min((now - lastTime) / 1000, 0.1);
       lastTime = now;
@@ -399,7 +436,7 @@ export const LiquidGlassCanvas: React.FC = () => {
         Math.abs(targetPtrActive - ptrActive) > 0.01;
 
       if (dirty || stillAnimating) {
-        syncRects();
+        if (rectsDirty) syncRects();
         gl.uniform2f(uResolution, window.innerWidth, window.innerHeight);
         gl.uniform1f(uTime, elapsed);
         gl.uniform1f(uScrollY, getScrollOffset());
@@ -418,7 +455,7 @@ export const LiquidGlassCanvas: React.FC = () => {
     };
 
     const scheduleFrame = () => {
-      if (!rafId && !isHidden) {
+      if (!rafId && !isHidden && !pausedRef.current) {
         rafId = requestAnimationFrame(renderFrame);
       }
     };
@@ -432,6 +469,7 @@ export const LiquidGlassCanvas: React.FC = () => {
       window.removeEventListener('pointermove', onPointerMove);
       document.removeEventListener('pointerleave', onPointerLeave);
       document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('zeroapply_glass_pause', onPauseToggle);
       reducedMotionMq.removeEventListener('change', onMotionChange);
       resizeObserver.disconnect();
       mutationObserver.disconnect();

@@ -1,20 +1,14 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { Suspense, lazy, useState, useEffect, useRef, useCallback } from 'react';
 import type { PersonaData } from './types';
 import { Header } from './components/Header';
 import { StorageHealthGuard } from './components/StorageHealthGuard';
 import { hasSecureStorageFailure } from './services/secureStorage';
 import { PersonaForm } from './components/PersonaForm';
 import { AgentBrowser } from '../AgentBrowser';
-import { ApplicationDashboard } from './components/ApplicationDashboard';
 import { CheckCircle2, X, Bot } from 'lucide-react';
-import { SubmissionCheck } from './components/SubmissionCheck';
-import { ResumeStudio } from './resume';
-import { ProfilePage } from './profile';
 import { type NavTab } from './components/MobileBottomNav';
 import {
   MobileHomeView,
-  MobileNotificationsView,
-  MobileSettingsView,
   MobileLiquidNav,
   LiquidGlassCanvas,
 } from './mobile';
@@ -24,6 +18,25 @@ import { LoginPage } from './auth/LoginPage';
 import { FirebaseCloudSync } from './services/firebase/cloudSyncService';
 import { PersonaManager } from './persona/personaManager';
 import { isReducedMotionEnabled } from './settings/settingsManager';
+
+const ApplicationDashboard = lazy(() =>
+  import('./components/ApplicationDashboard').then((m) => ({ default: m.ApplicationDashboard }))
+);
+const SubmissionCheck = lazy(() =>
+  import('./components/SubmissionCheck').then((m) => ({ default: m.SubmissionCheck }))
+);
+const ResumeStudio = lazy(() =>
+  import('./resume').then((m) => ({ default: m.ResumeStudio }))
+);
+const ProfilePage = lazy(() =>
+  import('./profile').then((m) => ({ default: m.ProfilePage }))
+);
+const MobileNotificationsView = lazy(() =>
+  import('./mobile/MobileNotificationsView').then((m) => ({ default: m.MobileNotificationsView }))
+);
+const MobileSettingsView = lazy(() =>
+  import('./mobile/MobileSettingsView').then((m) => ({ default: m.MobileSettingsView }))
+);
 
 const DEFAULT_PERSONA: PersonaData = {
   fullName: 'Sai Prasad Chary',
@@ -180,7 +193,7 @@ const MainDashboard: React.FC = () => {
 
   return (
     <div className="relative isolate flex flex-col h-[100dvh] w-screen overflow-hidden bg-transparent md:bg-[#f7f9fd] max-md:pt-[env(safe-area-inset-top,0px)] font-sans text-on-surface">
-      <LiquidGlassCanvas />
+      <LiquidGlassCanvas paused={activeTab === 'browser'} />
       {/* Top Navigation Header with Tab Switcher */}
       <Header activeTab={activeTab} setActiveTab={setActiveTab} />
 
@@ -248,7 +261,9 @@ const MainDashboard: React.FC = () => {
 
         {/* Desktop Application Insights Section */}
         <section className="hidden md:flex flex-1 bg-white flex-col h-full overflow-hidden">
-          <ApplicationDashboard />
+          <Suspense fallback={null}>
+            <ApplicationDashboard />
+          </Suspense>
         </section>
       </main>
 
@@ -265,57 +280,63 @@ const MainDashboard: React.FC = () => {
       </main>
 
       <main className={`flex-1 flex overflow-hidden relative ${activeTab === 'qa' ? 'mobile-tab-enter' : 'hidden'}`}>
-        {!showFullMobileAudit && (
-          <div className="md:hidden flex-1 flex flex-col overflow-hidden">
-            <MobileNotificationsView
-              persona={persona}
-              setPersona={setPersona}
-              onSaveToast={triggerToast}
-              onOpenFullRecovery={() => setShowFullMobileAudit(true)}
-            />
-          </div>
-        )}
-        <div className={`${showFullMobileAudit ? 'flex' : 'hidden md:flex'} flex-1 flex-col overflow-hidden`}>
-          {showFullMobileAudit && (
-            <div className="md:hidden px-4 py-2 bg-white border-b border-slate-200 flex items-center justify-between">
-              <span className="text-xs font-bold text-slate-800">Full Submission Audit</span>
-              <button
-                type="button"
-                onClick={() => setShowFullMobileAudit(false)}
-                className="text-xs font-bold text-slate-700 px-2.5 py-1 rounded-full bg-slate-100"
-              >
-                Back to Liquid View
-              </button>
+        <Suspense fallback={null}>
+          {!showFullMobileAudit && (
+            <div className="md:hidden flex-1 flex flex-col overflow-hidden">
+              <MobileNotificationsView
+                persona={persona}
+                setPersona={setPersona}
+                onSaveToast={triggerToast}
+                onOpenFullRecovery={() => setShowFullMobileAudit(true)}
+              />
             </div>
           )}
-          <SubmissionCheck />
-        </div>
+          <div className={`${showFullMobileAudit ? 'flex' : 'hidden md:flex'} flex-1 flex-col overflow-hidden`}>
+            {showFullMobileAudit && (
+              <div className="md:hidden px-4 py-2 bg-white border-b border-slate-200 flex items-center justify-between">
+                <span className="text-xs font-bold text-slate-800">Full Submission Audit</span>
+                <button
+                  type="button"
+                  onClick={() => setShowFullMobileAudit(false)}
+                  className="text-xs font-bold text-slate-700 px-2.5 py-1 rounded-full bg-slate-100"
+                >
+                  Back to Liquid View
+                </button>
+              </div>
+            )}
+            <SubmissionCheck />
+          </div>
+        </Suspense>
       </main>
 
       <main className={`flex-1 min-h-0 flex flex-col overflow-hidden relative max-md:pb-[86px] md:pb-0 ${activeTab === 'resume' ? 'mobile-tab-enter' : 'hidden'}`}>
-        <ResumeStudio
-          active={activeTab === 'resume'}
-          persona={persona}
-          onSaveToast={triggerToast}
-        />
+        <Suspense fallback={null}>
+          <ResumeStudio
+            active={activeTab === 'resume'}
+            persona={persona}
+            onSaveToast={triggerToast}
+          />
+        </Suspense>
       </main>
 
       <main className={`flex-1 flex overflow-hidden relative ${activeTab === 'profile' ? 'mobile-tab-enter' : 'hidden'}`}>
-        <div className="md:hidden flex-1 flex flex-col overflow-hidden">
-          <MobileSettingsView
-            persona={persona}
-            setPersona={setPersona}
-            onSaveToast={triggerToast}
-          />
-        </div>
-        <div className="hidden md:flex flex-1 overflow-hidden">
-          <ProfilePage
-            persona={persona}
-            onUpdatePersona={setPersona}
-            onNavigateToTab={setActiveTab}
-            onToast={triggerToast}
-          />
-        </div>
+        <Suspense fallback={null}>
+          <div className="md:hidden flex-1 flex flex-col overflow-hidden">
+            <MobileSettingsView
+              persona={persona}
+              setPersona={setPersona}
+              onSaveToast={triggerToast}
+            />
+          </div>
+          <div className="hidden md:flex flex-1 overflow-hidden">
+            <ProfilePage
+              persona={persona}
+              onUpdatePersona={setPersona}
+              onNavigateToTab={setActiveTab}
+              onToast={triggerToast}
+            />
+          </div>
+        </Suspense>
       </main>
 
       {/* Floating Liquid Glass Mobile Bottom Navigation Bar */}
