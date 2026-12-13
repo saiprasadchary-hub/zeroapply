@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "./mobile/mobileGlass.css";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
   --font-sans: 'Inter', sans-serif;
@@ -770,4 +771,110 @@ html.reduce-motion *::after {
   transition-duration: 0.001ms !important;
   transition-delay: 0.001ms !important;
   scroll-behavior: auto !important;
+}
+
+/* ─── Global Dark Theme & Font Scale Overrides ─────────────────────────────── */
+html[data-text-size="small"] {
+  font-size: 14px;
+}
+
+html[data-text-size="medium"] {
+  font-size: 16px;
+}
+
+html[data-text-size="large"] {
+  font-size: 18px;
+}
+
+html.dark body {
+  background-color: #070b14;
+  color: #f1f5f9;
+}
+
+html.dark header,
+html.dark .bg-surface {
+  background-color: #0d1320 !important;
+  color: #f1f5f9 !important;
+  border-color: rgba(148, 163, 184, 0.2) !important;
+}
+
+html.dark .bg-white,
+html.dark .bg-white\/95,
+html.dark .bg-white\/90,
+html.dark .bg-white\/80,
+html.dark .bg-\[\#FAFAFA\],
+html.dark .bg-\[\#fbfbfd\] {
+  background-color: #111827 !important;
+}
+
+html.dark .bg-slate-50,
+html.dark .bg-slate-100,
+html.dark .bg-zinc-50,
+html.dark .bg-zinc-100,
+html.dark .bg-zinc-200\/60 {
+  background-color: rgba(30, 41, 59, 0.72) !important;
+}
+
+html.dark .text-\[\#09090B\],
+html.dark .text-slate-900,
+html.dark .text-slate-800,
+html.dark .text-zinc-950,
+html.dark .text-zinc-900,
+html.dark .text-zinc-800 {
+  color: #f8fafc !important;
+}
+
+html.dark .text-slate-700,
+html.dark .text-slate-600,
+html.dark .text-zinc-700,
+html.dark .text-zinc-600 {
+  color: #cbd5e1 !important;
+}
+
+html.dark .text-slate-500,
+html.dark .text-slate-400,
+html.dark .text-zinc-500,
+html.dark .text-zinc-400 {
+  color: #94a3b8 !important;
+}
+
+html.dark .border-slate-200,
+html.dark .border-slate-200\/80,
+html.dark .border-slate-300,
+html.dark .border-zinc-200,
+html.dark .border-zinc-200\/80,
+html.dark .border-zinc-200\/90,
+html.dark .border-zinc-100 {
+  border-color: rgba(148, 163, 184, 0.22) !important;
+}
+
+/* Keep toggle switch thumb knobs crisp white in dark mode */
+html.dark button[role="switch"] > span.bg-white,
+html.dark span.rounded-full.bg-white {
+  background-color: #ffffff !important;
+}
+
+/* Preserve printable A4 resume paper as white sheet in dark mode */
+html.dark #ats-resume-canvas {
+  background-color: #ffffff !important;
+  color: #0f172a !important;
+}
+
+html.dark #ats-resume-canvas .text-zinc-900,
+html.dark #ats-resume-canvas .text-slate-900,
+html.dark #ats-resume-canvas .text-zinc-800 {
+  color: #0f172a !important;
+}
+
+html.dark #ats-resume-canvas .text-zinc-700,
+html.dark #ats-resume-canvas .text-slate-700,
+html.dark #ats-resume-canvas .text-zinc-600,
+html.dark #ats-resume-canvas .text-slate-600 {
+  color: #334155 !important;
+}
+
+html.dark #ats-resume-canvas .bg-white,
+html.dark #ats-resume-canvas .bg-zinc-50,
+html.dark #ats-resume-canvas .bg-slate-50 {
+  background-color: #ffffff !important;
 }

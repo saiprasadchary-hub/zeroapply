@@ -82,6 +82,27 @@ export function loadStoredSettings(): AppSettings {
   return { ...DEFAULT_SETTINGS, cursorTheme: initialCursor };
 }
 
+export function isDarkThemeEnabled(settings: AppSettings = loadStoredSettings()): boolean {
+  if (settings.theme === 'dark') return true;
+  if (settings.theme === 'light') return false;
+  return typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-color-scheme: dark)').matches);
+}
+
+/**
+ * Applies theme (.dark + color-scheme), text size, accent color, and reduced-motion classes onto <html>.
+ */
+export function applyDocumentDisplaySettings(settings: AppSettings = loadStoredSettings()): void {
+  if (typeof document === 'undefined') return;
+  const root = document.documentElement;
+  const dark = isDarkThemeEnabled(settings);
+  root.classList.toggle('dark', dark);
+  root.classList.toggle('reduce-motion', settings.reducedMotion === true);
+  root.style.colorScheme = dark ? 'dark' : 'light';
+  root.dataset.theme = dark ? 'dark' : 'light';
+  root.dataset.textSize = settings.textSize || 'medium';
+  root.dataset.accentColor = settings.accentColor || 'cyan';
+}
+
 export function saveStoredSettings(settings: AppSettings): void {
   inMemorySettings = { ...settings };
   if (settings.cursorTheme) {
@@ -92,6 +113,7 @@ export function saveStoredSettings(settings: AppSettings): void {
       localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings));
     } catch {}
   }
+  applyDocumentDisplaySettings(settings);
   if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
     try {
       setTimeout(() => {

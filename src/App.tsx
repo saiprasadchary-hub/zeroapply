@@ -17,7 +17,7 @@ import { AuthProvider, useAuth } from './auth/AuthContext';
 import { LoginPage } from './auth/LoginPage';
 import { FirebaseCloudSync } from './services/firebase/cloudSyncService';
 import { PersonaManager } from './persona/personaManager';
-import { isReducedMotionEnabled } from './settings/settingsManager';
+import { applyDocumentDisplaySettings, loadStoredSettings } from './settings/settingsManager';
 import { unansweredQuestionsStore, type UnansweredQuestionItem } from './agent/tracker/unansweredQuestionsStore';
 import { QuestionMemoryBank } from './agent/memory/questionMemoryBank';
 
@@ -232,7 +232,7 @@ const MainDashboard: React.FC = () => {
   const [showFullMobileAudit, setShowFullMobileAudit] = useState(false);
 
   return (
-    <div className="relative isolate flex flex-col h-[100dvh] w-screen overflow-hidden bg-transparent md:bg-[#f7f9fd] max-md:pt-[env(safe-area-inset-top,0px)] font-sans text-on-surface">
+    <div className="relative isolate flex flex-col h-[100dvh] w-screen overflow-hidden bg-transparent md:bg-[#f7f9fd] md:dark:bg-[#090d16] max-md:pt-[env(safe-area-inset-top,0px)] font-sans text-on-surface dark:text-slate-100">
       <LiquidGlassCanvas paused={activeTab === 'browser'} />
       {/* Top Navigation Header with Tab Switcher */}
       <Header activeTab={activeTab} setActiveTab={setActiveTab} attentionCount={unansweredCount} />
@@ -425,20 +425,20 @@ export const App: React.FC = () => {
     window.self === window.top &&
     new URLSearchParams(window.location.search).get('mobile') === '1';
 
-  // Apply/remove 'reduce-motion' class on <html> whenever Reduced Motion setting changes.
-  // CSS uses this class to disable all transitions and animations globally.
+  // Apply theme (.dark), textSize, accentColor, and reduce-motion classes on <html> whenever settings or system color scheme change.
   useEffect(() => {
-    const applyMotionClass = () => {
+    const applyDisplaySettings = () => {
       if (hasSecureStorageFailure()) return;
-      if (isReducedMotionEnabled()) {
-        document.documentElement.classList.add('reduce-motion');
-      } else {
-        document.documentElement.classList.remove('reduce-motion');
-      }
+      applyDocumentDisplaySettings(loadStoredSettings());
     };
-    applyMotionClass();
-    window.addEventListener('zeroapply_settings_updated', applyMotionClass);
-    return () => window.removeEventListener('zeroapply_settings_updated', applyMotionClass);
+    applyDisplaySettings();
+    const colorSchemeMq = window.matchMedia?.('(prefers-color-scheme: dark)');
+    window.addEventListener('zeroapply_settings_updated', applyDisplaySettings);
+    colorSchemeMq?.addEventListener?.('change', applyDisplaySettings);
+    return () => {
+      window.removeEventListener('zeroapply_settings_updated', applyDisplaySettings);
+      colorSchemeMq?.removeEventListener?.('change', applyDisplaySettings);
+    };
   }, []);
 
   if (isMobilePreview) {

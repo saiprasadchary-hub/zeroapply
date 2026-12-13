@@ -26,6 +26,7 @@ uniform float uTime;
 uniform float uScrollY;
 uniform vec2 uPointer;
 uniform float uPointerActive;
+uniform float uDark;
 uniform int uCount;
 uniform vec4 uRects[${MAX_GLASS_RECTS}];
 uniform float uRadii[${MAX_GLASS_RECTS}];
@@ -61,10 +62,14 @@ vec3 sampleCaustics(vec2 cssPos) {
   float caustic = clamp(v * 0.78, 0.0, 1.0);
 
   float baseGrad = clamp(0.5 + aspUv.y * 0.4 + aspUv.x * 0.15 / max(aspect, 1.0), 0.0, 1.0);
-  vec3 col = mix(vec3(0.958, 0.976, 0.996), vec3(0.80, 0.865, 0.945), baseGrad * 0.72);
-  col = mix(col, vec3(0.32, 0.43, 0.58), smoothstep(0.16, 0.68, caustic) * 0.62);
-  col = mix(col, vec3(1.0), smoothstep(0.55, 0.95, caustic) * 0.90);
-  return col;
+  vec3 lightCol = mix(vec3(0.958, 0.976, 0.996), vec3(0.80, 0.865, 0.945), baseGrad * 0.72);
+  lightCol = mix(lightCol, vec3(0.32, 0.43, 0.58), smoothstep(0.16, 0.68, caustic) * 0.62);
+  lightCol = mix(lightCol, vec3(1.0), smoothstep(0.55, 0.95, caustic) * 0.90);
+
+  vec3 darkCol = mix(vec3(0.032, 0.048, 0.090), vec3(0.068, 0.112, 0.196), baseGrad * 0.82);
+  darkCol = mix(darkCol, vec3(0.015, 0.024, 0.050), smoothstep(0.14, 0.65, caustic) * 0.55);
+  darkCol = mix(darkCol, vec3(0.26, 0.46, 0.72), smoothstep(0.55, 0.95, caustic) * 0.68);
+  return mix(lightCol, darkCol, uDark);
 }
 
 float smoothRectSdf(vec2 p, vec2 halfSize, float rad) {
@@ -86,8 +91,8 @@ void main() {
 
     // Contact shadow offset +10px downward
     float shadowD = sdRoundedBox(cssPos - (rect.xy + vec2(0.0, 10.0)), rect.zw, rad);
-    float shadowAlpha = smoothstep(28.0, -3.0, shadowD) * 0.14;
-    bg = mix(bg, bg * vec3(0.74, 0.78, 0.85), shadowAlpha);
+    float shadowAlpha = smoothstep(28.0, -3.0, shadowD) * mix(0.14, 0.34, uDark);
+    bg = mix(bg, bg * mix(vec3(0.74, 0.78, 0.85), vec3(0.28, 0.32, 0.42), uDark), shadowAlpha);
 
     float d = sdRoundedBox(cssPos - rect.xy, rect.zw, rad);
     if (d < minD) {
@@ -129,14 +134,16 @@ void main() {
   float b = sampleCaustics(baseSample + offset * (1.0 + DISPERSION)).b;
   vec3 glassCol = vec3(r, g, b);
 
-  // Interior frosted crystal veil for crisp dark text legibility
+  // Interior frosted crystal veil (light studio crystal vs smoked dark sapphire obsidian)
   float interior = 1.0 - m * 0.72;
-  glassCol = mix(glassCol, vec3(0.976, 0.984, 0.996), 0.36 * interior);
+  vec3 veilColor = mix(vec3(0.976, 0.984, 0.996), vec3(0.072, 0.102, 0.168), uDark);
+  float veilStrength = mix(0.36, 0.48, uDark) * interior;
+  glassCol = mix(glassCol, veilColor, veilStrength);
 
   // Inner bevel shadow (0px..6.2px)
   float bevelMask = smoothstep(6.2, 1.4, distInsideEdge) * smoothstep(0.0, 1.8, distInsideEdge);
   float downwardWeight = 0.42 + 0.58 * max(dot(n, vec2(0.15, 1.0)), 0.0);
-  glassCol -= vec3(0.062, 0.056, 0.048) * bevelMask * downwardWeight;
+  glassCol -= vec3(0.062, 0.056, 0.048) * bevelMask * downwardWeight * mix(1.0, 0.55, uDark);
 
   // Pointer-tracked specular rim + studio key reflection
   vec2 toPtr = uPointer - cssPos;
@@ -150,8 +157,9 @@ void main() {
 
   float outerRim = smoothstep(3.4, 0.0, distInsideEdge);
   float rimGlow = pow(m, 2.2) * 0.36;
-  float specWeight = (frontSpec + backSpec + topKey * 0.45) * (outerRim + rimGlow) * HIGHLIGHT * 0.78;
-  glassCol = mix(glassCol, vec3(1.0), clamp(specWeight, 0.0, 1.0));
+  float specWeight = (frontSpec + backSpec + topKey * 0.45) * (outerRim + rimGlow) * HIGHLIGHT * mix(0.78, 0.46, uDark);
+  vec3 specTint = mix(vec3(1.0), vec3(0.58, 0.76, 1.0), uDark);
+  glassCol = mix(glassCol, specTint, clamp(specWeight, 0.0, 1.0));
 
   float edgeAlpha = smoothstep(0.5, -0.5, minD);
   vec3 finalCol = mix(bg, clamp(glassCol, 0.0, 1.0), edgeAlpha);
@@ -244,6 +252,7 @@ export const LiquidGlassCanvas: React.FC<LiquidGlassCanvasProps> = ({ paused = f
     const uScrollY = gl.getUniformLocation(program, 'uScrollY');
     const uPointer = gl.getUniformLocation(program, 'uPointer');
     const uPointerActive = gl.getUniformLocation(program, 'uPointerActive');
+    const uDark = gl.getUniformLocation(program, 'uDark');
     const uCount = gl.getUniformLocation(program, 'uCount');
     const uRects = gl.getUniformLocation(program, 'uRects[0]');
     const uRadii = gl.getUniformLocation(program, 'uRadii[0]');
@@ -262,6 +271,7 @@ export const LiquidGlassCanvas: React.FC<LiquidGlassCanvasProps> = ({ paused = f
 
     const reducedMotionMq = window.matchMedia('(prefers-reduced-motion: reduce)');
     let prefersReduced = reducedMotionMq.matches || rootEl.classList.contains('reduce-motion');
+    let darkTheme = rootEl.classList.contains('dark');
 
     let targetPtrX = window.innerWidth * 0.5;
     let targetPtrY = window.innerHeight * 0.25;
@@ -396,8 +406,22 @@ export const LiquidGlassCanvas: React.FC<LiquidGlassCanvasProps> = ({ paused = f
 
     const onMotionChange = () => {
       prefersReduced = reducedMotionMq.matches || rootEl.classList.contains('reduce-motion');
+      darkTheme = rootEl.classList.contains('dark');
       dirty = true;
+      scheduleFrame();
     };
+
+    const htmlObserver = new MutationObserver(() => {
+      const nextDark = rootEl.classList.contains('dark');
+      const nextReduced = reducedMotionMq.matches || rootEl.classList.contains('reduce-motion');
+      if (nextDark !== darkTheme || nextReduced !== prefersReduced) {
+        darkTheme = nextDark;
+        prefersReduced = nextReduced;
+        dirty = true;
+        scheduleFrame();
+      }
+    });
+    htmlObserver.observe(rootEl, { attributes: true, attributeFilter: ['class'] });
 
     window.addEventListener('resize', resizeCanvas, { passive: true });
     window.addEventListener('scroll', onScroll, { passive: true, capture: true });
@@ -405,6 +429,7 @@ export const LiquidGlassCanvas: React.FC<LiquidGlassCanvasProps> = ({ paused = f
     document.addEventListener('pointerleave', onPointerLeave, { passive: true });
     document.addEventListener('visibilitychange', onVisibilityChange);
     window.addEventListener('zeroapply_glass_pause', onPauseToggle);
+    window.addEventListener('zeroapply_settings_updated', onMotionChange);
     reducedMotionMq.addEventListener('change', onMotionChange);
 
     resizeCanvas();
@@ -442,6 +467,7 @@ export const LiquidGlassCanvas: React.FC<LiquidGlassCanvasProps> = ({ paused = f
         gl.uniform1f(uScrollY, getScrollOffset());
         gl.uniform2f(uPointer, ptrX, ptrY);
         gl.uniform1f(uPointerActive, ptrActive);
+        gl.uniform1f(uDark, darkTheme ? 1.0 : 0.0);
         gl.uniform1i(uCount, rectCount);
         gl.uniform4fv(uRects, rectsBuf);
         gl.uniform1fv(uRadii, radiiBuf);
@@ -470,7 +496,9 @@ export const LiquidGlassCanvas: React.FC<LiquidGlassCanvasProps> = ({ paused = f
       document.removeEventListener('pointerleave', onPointerLeave);
       document.removeEventListener('visibilitychange', onVisibilityChange);
       window.removeEventListener('zeroapply_glass_pause', onPauseToggle);
+      window.removeEventListener('zeroapply_settings_updated', onMotionChange);
       reducedMotionMq.removeEventListener('change', onMotionChange);
+      htmlObserver.disconnect();
       resizeObserver.disconnect();
       mutationObserver.disconnect();
       gl.deleteVertexArray(vao);
