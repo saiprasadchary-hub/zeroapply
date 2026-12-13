@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { RefreshCw, Cpu, ShieldCheck, LogOut, Palette, MousePointer2, RotateCcw, Download, Smartphone } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { RefreshCw, Cpu, ShieldCheck, LogOut, Palette, MousePointer2, Bot, ChevronDown, Check, RotateCcw, Download, Smartphone, Sparkles } from 'lucide-react';
 import type { PersonaData, ApplyMode } from '../types';
 import { useAuth } from '../auth/AuthContext';
 import { FirebaseCloudSync } from '../services/firebase/cloudSyncService';
@@ -34,10 +34,103 @@ import {
   saveStoredDisplayMode,
   loadStoredAvatarScale,
   saveStoredAvatarScale,
+  getCursorTheme,
+  getPointerOption,
+  getAvatarOption,
+  getCursorSvgMarkup,
+  getCustomCombinedCursorMarkup,
   type CursorPointerId,
   type CursorAvatarId,
   type CursorDisplayMode,
 } from '../cursors';
+
+interface StudioOptionItem<T extends string> {
+  id: T;
+  name: string;
+  subtitle: string;
+  svg: string;
+}
+
+interface StudioVisualPickerProps<T extends string> {
+  label: string;
+  icon: React.ReactNode;
+  selectedId: T;
+  selectedName: string;
+  selectedSub: string;
+  selectedSvg: string;
+  svgScaleClass?: string;
+  isOpen: boolean;
+  onToggle: () => void;
+  options: StudioOptionItem<T>[];
+  onSelect: (item: StudioOptionItem<T>) => void;
+}
+
+function StudioVisualPicker<T extends string>({
+  label,
+  icon,
+  selectedId,
+  selectedName,
+  selectedSub,
+  selectedSvg,
+  svgScaleClass = 'scale-75',
+  isOpen,
+  onToggle,
+  options,
+  onSelect,
+}: StudioVisualPickerProps<T>) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <span className="text-[11px] font-semibold text-slate-600 flex items-center gap-1">
+        {icon}
+        <span>{label}</span>
+      </span>
+      <button
+        type="button"
+        onClick={onToggle}
+        className="liquid-glass-input w-full rounded-xl px-2.5 py-2 flex items-center justify-between gap-2 text-left cursor-pointer"
+      >
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="w-9 h-9 rounded-lg bg-[#121417] border border-slate-700/80 flex items-center justify-center shrink-0 overflow-hidden">
+            <div className={`transform ${svgScaleClass} pointer-events-none`} dangerouslySetInnerHTML={{ __html: selectedSvg }} />
+          </div>
+          <div className="min-w-0">
+            <span className="text-xs font-bold text-slate-900 block truncate">{selectedName}</span>
+            <span className="text-[10px] text-slate-500 block truncate">{selectedSub}</span>
+          </div>
+        </div>
+        <ChevronDown size={15} className={`text-slate-500 shrink-0 transition-transform ${isOpen ? 'rotate-180' : ''}`} />
+      </button>
+      {isOpen && (
+        <div className="rounded-xl border border-slate-200 bg-white/95 max-h-56 overflow-y-auto divide-y divide-slate-100 shadow-md">
+          {options.map((item) => {
+            const selected = item.id === selectedId;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => onSelect(item)}
+                className={`w-full px-2.5 py-2 flex items-center justify-between gap-2 text-left cursor-pointer ${
+                  selected ? 'bg-slate-900/5' : 'hover:bg-slate-50'
+                }`}
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-9 h-9 rounded-lg bg-[#121417] border border-slate-700/80 flex items-center justify-center shrink-0 overflow-hidden">
+                    <div className={`transform ${svgScaleClass} pointer-events-none`} dangerouslySetInnerHTML={{ __html: item.svg }} />
+                  </div>
+                  <div className="min-w-0">
+                    <span className="text-xs font-bold text-slate-900 block truncate">{item.name}</span>
+                    <span className="text-[10px] text-slate-500 block truncate">{item.subtitle}</span>
+                  </div>
+                </div>
+                {selected && <Check size={14} className="text-emerald-600 shrink-0" />}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
 
 interface MobileSettingsViewProps {
   persona: PersonaData;
@@ -88,6 +181,7 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
   const [avatarId, setAvatarId] = useState<CursorAvatarId>(() => loadStoredAvatarId());
   const [displayMode, setDisplayMode] = useState<CursorDisplayMode>(() => loadStoredDisplayMode());
   const [avatarScale, setAvatarScale] = useState<number>(() => loadStoredAvatarScale());
+  const [openStudioPicker, setOpenStudioPicker] = useState<'theme' | 'pointer' | 'avatar' | null>(null);
   const [selectedModel, setSelectedModel] = useState<'qwen-0.5b' | 'qwen-1.5b'>('qwen-0.5b');
   const [installedOllamaModels, setInstalledOllamaModels] = useState<string[]>([]);
   const [activeOllamaModel, setActiveOllamaModel] = useState<string>(() => ollamaClient.getActiveModelName());
@@ -97,6 +191,30 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [isInstalled, setIsInstalled] = useState<boolean>(() =>
     typeof window !== 'undefined' && window.matchMedia?.('(display-mode: standalone)').matches
+  );
+
+  const activeTheme = useMemo(() => getCursorTheme(cursorId), [cursorId]);
+  const activePointerOpt = useMemo(() => getPointerOption(pointerId), [pointerId]);
+  const activeAvatarOpt = useMemo(() => getAvatarOption(avatarId), [avatarId]);
+
+  const liveStageSvg = useMemo(
+    () => getCustomCombinedCursorMarkup(pointerId, avatarId, 'mob-stage-live', displayMode, avatarScale),
+    [pointerId, avatarId, displayMode, avatarScale]
+  );
+
+  const activeThemeSvg = useMemo(
+    () => getCursorSvgMarkup(activeTheme, 'mob-theme-cur', 'combined', pointerId, avatarId, 1),
+    [activeTheme, pointerId, avatarId]
+  );
+
+  const activePointerSvg = useMemo(
+    () => getCustomCombinedCursorMarkup(pointerId, avatarId, 'mob-ptr-cur', 'cursor'),
+    [pointerId, avatarId]
+  );
+
+  const activeAvatarSvg = useMemo(
+    () => getCustomCombinedCursorMarkup(pointerId, avatarId, 'mob-avt-cur', 'avatar'),
+    [pointerId, avatarId]
   );
   const [offlineReady, setOfflineReady] = useState<boolean>(() =>
     typeof navigator !== 'undefined' && Boolean(navigator.serviceWorker?.controller)
@@ -504,66 +622,96 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
             </label>
           </div>
 
-          <label className="flex flex-col gap-1">
-            <span className="text-[11px] font-semibold text-slate-600 flex items-center gap-1">
-              <MousePointer2 size={11} /> Cursor Theme
-            </span>
-            <select
-              value={cursorId}
-              onChange={(e) => {
-                setCursorId(e.target.value);
-                saveStoredCursorId(e.target.value);
-                updateSettings({ cursorTheme: e.target.value });
-              }}
-              className="liquid-glass-input w-full rounded-xl px-3 py-2 text-xs"
-            >
-              {CURSOR_THEMES.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <div className="grid grid-cols-2 gap-2">
-            <label className="flex flex-col gap-1">
-              <span className="text-[11px] font-semibold text-slate-600">Pointer</span>
-              <select
-                value={pointerId}
-                onChange={(e) => {
-                  const val = e.target.value as CursorPointerId;
-                  setPointerId(val);
-                  saveStoredPointerId(val);
-                  onSaveToast('Pointer style updated');
-                }}
-                className="liquid-glass-input w-full rounded-xl px-2.5 py-2 text-xs"
-              >
-                {CURSOR_POINTER_OPTIONS.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="flex flex-col gap-1">
-              <span className="text-[11px] font-semibold text-slate-600">Avatar</span>
-              <select
-                value={avatarId}
-                onChange={(e) => {
-                  const val = e.target.value as CursorAvatarId;
-                  setAvatarId(val);
-                  saveStoredAvatarId(val);
-                  onSaveToast('Avatar style updated');
-                }}
-                className="liquid-glass-input w-full rounded-xl px-2.5 py-2 text-xs"
-              >
-                {CURSOR_AVATAR_OPTIONS.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.name}
-                  </option>
-                ))}
-              </select>
-            </label>
+          <div className="rounded-xl bg-[#0f111a] border border-slate-800/90 p-3 flex items-center gap-3 shadow-inner">
+            <div className="w-16 h-14 rounded-lg bg-[#161925] border border-slate-700/70 flex items-center justify-center shrink-0 overflow-hidden">
+              <div
+                className="pointer-events-none select-none transform scale-90"
+                dangerouslySetInnerHTML={{ __html: liveStageSvg }}
+              />
+            </div>
+            <div className="min-w-0 flex-1">
+              <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/30 text-[10px] font-bold text-emerald-300">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                Live Cursor &amp; Avatar
+              </span>
+              <p className="text-xs font-bold text-white truncate mt-1">
+                {activePointerOpt.name} + {activeAvatarOpt.name}
+              </p>
+              <p className="text-[10px] text-slate-400 truncate">
+                Theme: {activeTheme.name} • {avatarScale.toFixed(1)}×
+              </p>
+            </div>
           </div>
+
+          <StudioVisualPicker
+            label="Cursor Theme"
+            icon={<Sparkles size={11} />}
+            selectedId={cursorId}
+            selectedName={activeTheme.name}
+            selectedSub={activeTheme.tag}
+            selectedSvg={activeThemeSvg}
+            svgScaleClass="scale-[0.65]"
+            isOpen={openStudioPicker === 'theme'}
+            onToggle={() => setOpenStudioPicker((prev) => (prev === 'theme' ? null : 'theme'))}
+            options={CURSOR_THEMES.map((t) => ({
+              id: t.id,
+              name: t.name,
+              subtitle: t.description,
+              svg: getCursorSvgMarkup(t, `mob-theme-${t.id}`, 'combined', pointerId, avatarId, 1),
+            }))}
+            onSelect={(item) => {
+              setCursorId(item.id);
+              saveStoredCursorId(item.id);
+              updateSettings({ cursorTheme: item.id });
+              setOpenStudioPicker(null);
+            }}
+          />
+
+          <StudioVisualPicker
+            label="Cursor Pointer"
+            icon={<MousePointer2 size={11} />}
+            selectedId={pointerId}
+            selectedName={activePointerOpt.name}
+            selectedSub={`${activePointerOpt.badge} • ${activePointerOpt.tag}`}
+            selectedSvg={activePointerSvg}
+            isOpen={openStudioPicker === 'pointer'}
+            onToggle={() => setOpenStudioPicker((prev) => (prev === 'pointer' ? null : 'pointer'))}
+            options={CURSOR_POINTER_OPTIONS.map((p) => ({
+              id: p.id,
+              name: p.name,
+              subtitle: p.description,
+              svg: getCustomCombinedCursorMarkup(p.id, avatarId, `mob-ptr-${p.id}`, 'cursor'),
+            }))}
+            onSelect={(item) => {
+              setPointerId(item.id);
+              saveStoredPointerId(item.id);
+              onSaveToast(`Pointer updated: ${item.name}`);
+              setOpenStudioPicker(null);
+            }}
+          />
+
+          <StudioVisualPicker
+            label="Companion Avatar"
+            icon={<Bot size={11} />}
+            selectedId={avatarId}
+            selectedName={activeAvatarOpt.name}
+            selectedSub={`${activeAvatarOpt.badge} • ${activeAvatarOpt.tag}`}
+            selectedSvg={activeAvatarSvg}
+            isOpen={openStudioPicker === 'avatar'}
+            onToggle={() => setOpenStudioPicker((prev) => (prev === 'avatar' ? null : 'avatar'))}
+            options={CURSOR_AVATAR_OPTIONS.map((a) => ({
+              id: a.id,
+              name: a.name,
+              subtitle: a.description,
+              svg: getCustomCombinedCursorMarkup(pointerId, a.id, `mob-avt-${a.id}`, 'avatar'),
+            }))}
+            onSelect={(item) => {
+              setAvatarId(item.id);
+              saveStoredAvatarId(item.id);
+              onSaveToast(`Avatar updated: ${item.name}`);
+              setOpenStudioPicker(null);
+            }}
+          />
           <div className="grid grid-cols-2 gap-2">
             <label className="flex flex-col gap-1">
               <span className="text-[11px] font-semibold text-slate-600">Display Mode</span>
@@ -578,8 +726,8 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
                 className="liquid-glass-input w-full rounded-xl px-2.5 py-2 text-xs"
               >
                 <option value="combined">Pointer + Avatar</option>
-                <option value="pointer_only">Pointer Only</option>
-                <option value="avatar_only">Avatar Only</option>
+                <option value="cursor">Pointer Only</option>
+                <option value="avatar">Avatar Only</option>
               </select>
             </label>
             <label className="flex flex-col gap-1">
