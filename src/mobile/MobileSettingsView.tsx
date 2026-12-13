@@ -66,10 +66,9 @@ interface StudioVisualPickerProps<T extends string> {
   selectedId: T;
   selectedName: string;
   selectedSub: string;
-  selectedSvg: string;
   isOpen: boolean;
   onToggle: () => void;
-  options: StudioOptionItem<T>[];
+  getOptions: () => StudioOptionItem<T>[];
   onSelect: (item: StudioOptionItem<T>) => void;
 }
 
@@ -79,12 +78,12 @@ function StudioVisualPicker<T extends string>({
   selectedId,
   selectedName,
   selectedSub,
-  selectedSvg,
   isOpen,
   onToggle,
-  options,
+  getOptions,
   onSelect,
 }: StudioVisualPickerProps<T>) {
+  const options = isOpen ? getOptions() : [];
   return (
     <div className="flex flex-col gap-1.5">
       <span className="text-[11px] font-semibold text-slate-600 flex items-center gap-1">
@@ -94,16 +93,11 @@ function StudioVisualPicker<T extends string>({
       <button
         type="button"
         onClick={onToggle}
-        className="liquid-glass-input w-full rounded-xl px-2.5 py-2 flex items-center justify-between gap-2 text-left cursor-pointer"
+        className="liquid-glass-input w-full rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-left cursor-pointer"
       >
-        <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-10 h-10 p-1 rounded-lg bg-[#121417] border border-slate-700/80 flex items-center justify-center shrink-0 overflow-hidden">
-            <div className="w-full h-full pointer-events-none" dangerouslySetInnerHTML={{ __html: selectedSvg }} />
-          </div>
-          <div className="min-w-0">
-            <span className="text-xs font-bold text-slate-900 block truncate">{selectedName}</span>
-            <span className="text-[10px] text-slate-500 block truncate">{selectedSub}</span>
-          </div>
+        <div className="min-w-0">
+          <span className="text-xs font-bold text-slate-900 block truncate">{selectedName}</span>
+          <span className="text-[10px] text-slate-500 block truncate">{selectedSub}</span>
         </div>
         <ChevronDown size={15} className={`text-slate-500 shrink-0 transition-transform ${isOpen ? 'rotate-180' : ''}`} />
       </button>
@@ -203,46 +197,6 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
   const activeTheme = useMemo(() => getCursorTheme(cursorId), [cursorId]);
   const activePointerOpt = useMemo(() => getPointerOption(pointerId), [pointerId]);
   const activeAvatarOpt = useMemo(() => getAvatarOption(avatarId), [avatarId]);
-
-  const liveStageSvg = useMemo(
-    () =>
-      formatStudioThumbSvg(
-        getCustomCombinedCursorMarkup(pointerId, avatarId, 'mob-stage-live', displayMode, avatarScale),
-        displayMode === 'cursor'
-          ? '12 5 24 26'
-          : displayMode === 'avatar'
-          ? '26 22 38 36'
-          : '10 4 50 52'
-      ),
-    [pointerId, avatarId, displayMode, avatarScale]
-  );
-
-  const activeThemeSvg = useMemo(
-    () =>
-      formatStudioThumbSvg(
-        getCursorSvgMarkup(activeTheme, 'mob-theme-cur', 'combined', pointerId, avatarId, 1),
-        '10 4 50 52'
-      ),
-    [activeTheme, pointerId, avatarId]
-  );
-
-  const activePointerSvg = useMemo(
-    () =>
-      formatStudioThumbSvg(
-        getCustomCombinedCursorMarkup(pointerId, avatarId, 'mob-ptr-cur', 'cursor'),
-        '12 5 24 26'
-      ),
-    [pointerId, avatarId]
-  );
-
-  const activeAvatarSvg = useMemo(
-    () =>
-      formatStudioThumbSvg(
-        getCustomCombinedCursorMarkup(pointerId, avatarId, 'mob-avt-cur', 'avatar'),
-        '26 22 38 36'
-      ),
-    [pointerId, avatarId]
-  );
   const [offlineReady, setOfflineReady] = useState<boolean>(() =>
     typeof navigator !== 'undefined' && Boolean(navigator.serviceWorker?.controller)
   );
@@ -649,45 +603,25 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
             </label>
           </div>
 
-          <div className="rounded-xl bg-[#0f111a] border border-slate-800/90 p-3 flex items-center gap-3 shadow-inner">
-            <div className="w-16 h-14 p-1 rounded-lg bg-[#161925] border border-slate-700/70 flex items-center justify-center shrink-0 overflow-hidden">
-              <div
-                className="w-full h-full pointer-events-none select-none"
-                dangerouslySetInnerHTML={{ __html: liveStageSvg }}
-              />
-            </div>
-            <div className="min-w-0 flex-1">
-              <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/30 text-[10px] font-bold text-emerald-300">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                Live Cursor &amp; Avatar
-              </span>
-              <p className="text-xs font-bold text-white truncate mt-1">
-                {activePointerOpt.name} + {activeAvatarOpt.name}
-              </p>
-              <p className="text-[10px] text-slate-400 truncate">
-                Theme: {activeTheme.name} • {avatarScale.toFixed(1)}×
-              </p>
-            </div>
-          </div>
-
           <StudioVisualPicker
             label="Cursor Theme"
             icon={<Sparkles size={11} />}
             selectedId={cursorId}
             selectedName={activeTheme.name}
             selectedSub={activeTheme.tag}
-            selectedSvg={activeThemeSvg}
             isOpen={openStudioPicker === 'theme'}
             onToggle={() => setOpenStudioPicker((prev) => (prev === 'theme' ? null : 'theme'))}
-            options={CURSOR_THEMES.map((t) => ({
-              id: t.id,
-              name: t.name,
-              subtitle: t.description,
-              svg: formatStudioThumbSvg(
-                getCursorSvgMarkup(t, `mob-theme-${t.id}`, 'combined', pointerId, avatarId, 1),
-                '10 4 50 52'
-              ),
-            }))}
+            getOptions={() =>
+              CURSOR_THEMES.map((t) => ({
+                id: t.id,
+                name: t.name,
+                subtitle: t.description,
+                svg: formatStudioThumbSvg(
+                  getCursorSvgMarkup(t, `mob-theme-${t.id}`, 'combined', pointerId, avatarId, 1),
+                  '10 4 50 52'
+                ),
+              }))
+            }
             onSelect={(item) => {
               setCursorId(item.id);
               saveStoredCursorId(item.id);
@@ -702,18 +636,19 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
             selectedId={pointerId}
             selectedName={activePointerOpt.name}
             selectedSub={`${activePointerOpt.badge} • ${activePointerOpt.tag}`}
-            selectedSvg={activePointerSvg}
             isOpen={openStudioPicker === 'pointer'}
             onToggle={() => setOpenStudioPicker((prev) => (prev === 'pointer' ? null : 'pointer'))}
-            options={CURSOR_POINTER_OPTIONS.map((p) => ({
-              id: p.id,
-              name: p.name,
-              subtitle: p.description,
-              svg: formatStudioThumbSvg(
-                getCustomCombinedCursorMarkup(p.id, avatarId, `mob-ptr-${p.id}`, 'cursor'),
-                '12 5 24 26'
-              ),
-            }))}
+            getOptions={() =>
+              CURSOR_POINTER_OPTIONS.map((p) => ({
+                id: p.id,
+                name: p.name,
+                subtitle: p.description,
+                svg: formatStudioThumbSvg(
+                  getCustomCombinedCursorMarkup(p.id, avatarId, `mob-ptr-${p.id}`, 'cursor'),
+                  '12 5 24 26'
+                ),
+              }))
+            }
             onSelect={(item) => {
               setPointerId(item.id);
               saveStoredPointerId(item.id);
@@ -728,18 +663,19 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
             selectedId={avatarId}
             selectedName={activeAvatarOpt.name}
             selectedSub={`${activeAvatarOpt.badge} • ${activeAvatarOpt.tag}`}
-            selectedSvg={activeAvatarSvg}
             isOpen={openStudioPicker === 'avatar'}
             onToggle={() => setOpenStudioPicker((prev) => (prev === 'avatar' ? null : 'avatar'))}
-            options={CURSOR_AVATAR_OPTIONS.map((a) => ({
-              id: a.id,
-              name: a.name,
-              subtitle: a.description,
-              svg: formatStudioThumbSvg(
-                getCustomCombinedCursorMarkup(pointerId, a.id, `mob-avt-${a.id}`, 'avatar'),
-                '26 22 38 36'
-              ),
-            }))}
+            getOptions={() =>
+              CURSOR_AVATAR_OPTIONS.map((a) => ({
+                id: a.id,
+                name: a.name,
+                subtitle: a.description,
+                svg: formatStudioThumbSvg(
+                  getCustomCombinedCursorMarkup(pointerId, a.id, `mob-avt-${a.id}`, 'avatar'),
+                  '26 22 38 36'
+                ),
+              }))
+            }
             onSelect={(item) => {
               setAvatarId(item.id);
               saveStoredAvatarId(item.id);
