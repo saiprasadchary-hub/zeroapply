@@ -15,7 +15,7 @@ import { AuthProvider, useAuth } from './auth/AuthContext';
 import { LoginPage } from './auth/LoginPage';
 import { FirebaseCloudSync } from './services/firebase/cloudSyncService';
 import { PersonaManager } from './persona/personaManager';
-import { applyDocumentDisplaySettings, loadStoredSettings } from './settings/settingsManager';
+import { applyDocumentDisplaySettings, isLiquidGlassEnabled, loadStoredSettings } from './settings/settingsManager';
 import { unansweredQuestionsStore, type UnansweredQuestionItem } from './agent/tracker/unansweredQuestionsStore';
 import { QuestionMemoryBank } from './agent/memory/questionMemoryBank';
 
@@ -90,6 +90,7 @@ const MainDashboard: React.FC = () => {
     if (nextTab === 'browser') setBrowserMounted(true);
     setActiveTabState(nextTab);
   }, []);
+  const [liquidGlassEnabled, setLiquidGlassEnabled] = useState<boolean>(() => isLiquidGlassEnabled());
   const [isDesktopViewport, setIsDesktopViewport] = useState<boolean>(
     () => typeof window === 'undefined' || window.innerWidth >= 768
   );
@@ -249,6 +250,12 @@ const MainDashboard: React.FC = () => {
     };
   }, [triggerToast, user?.uid]);
 
+  useEffect(() => {
+    const syncLiquidFlag = () => setLiquidGlassEnabled(isLiquidGlassEnabled());
+    window.addEventListener('zeroapply_settings_updated', syncLiquidFlag);
+    return () => window.removeEventListener('zeroapply_settings_updated', syncLiquidFlag);
+  }, []);
+
   const handleStopAutoApply = useCallback(() => {
     setStopAutoApplySignal((prev) => prev + 1);
     triggerToast('Stopping Auto-Apply...');
@@ -257,8 +264,8 @@ const MainDashboard: React.FC = () => {
   const [showFullMobileAudit, setShowFullMobileAudit] = useState(false);
 
   return (
-    <div className="relative isolate flex flex-col h-[100dvh] w-screen overflow-hidden bg-transparent md:bg-[#f7f9fd] md:dark:bg-[#050811] max-md:pt-[env(safe-area-inset-top,0px)] font-sans text-on-surface dark:text-slate-200">
-      <LiquidGlassCanvas paused={activeTab === 'browser'} />
+    <div className={`relative isolate flex flex-col h-[100dvh] w-screen overflow-hidden ${liquidGlassEnabled ? 'bg-transparent' : 'bg-[#f7f9fd] dark:bg-[#050811]'} md:bg-[#f7f9fd] md:dark:bg-[#050811] max-md:pt-[env(safe-area-inset-top,0px)] font-sans text-on-surface dark:text-slate-200`}>
+      {liquidGlassEnabled && <LiquidGlassCanvas paused={activeTab === 'browser'} />}
       {/* Top Navigation Header with Tab Switcher */}
       <Header activeTab={activeTab} setActiveTab={setActiveTab} attentionCount={unansweredCount} />
 

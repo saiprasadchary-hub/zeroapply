@@ -603,6 +603,36 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
             </label>
           </div>
 
+          {/* Liquid Glass Mode Toggle (Default Always ON) */}
+          <div className="flex items-center justify-between gap-3 pt-1">
+            <div className="min-w-0">
+              <span className="text-xs font-semibold text-slate-800 block">Liquid Glass Mode</span>
+              <span className="text-[10px] text-slate-500 block">
+                Refractive water &amp; glass effect (turn off for solid UI)
+              </span>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={settings.liquidGlassEnabled !== false}
+              aria-label="Liquid Glass Mode"
+              onClick={() => {
+                const nextVal = settings.liquidGlassEnabled === false;
+                updateSettings({ liquidGlassEnabled: nextVal });
+                onSaveToast(nextVal ? 'Liquid Glass Mode enabled' : 'Liquid Glass Mode turned off');
+              }}
+              className={`relative w-11 h-6 rounded-full transition-colors duration-150 shrink-0 cursor-pointer ${
+                settings.liquidGlassEnabled !== false ? 'bg-[#0F172A]' : 'bg-slate-300'
+              }`}
+            >
+              <span
+                className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow-sm transition-transform duration-150 ${
+                  settings.liquidGlassEnabled !== false ? 'left-[22px]' : 'left-0.5'
+                }`}
+              />
+            </button>
+          </div>
+
           <StudioVisualPicker
             label="Cursor Theme"
             icon={<Sparkles size={11} />}

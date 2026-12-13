@@ -15,6 +15,7 @@ export interface AppSettings {
   agentControlBarVisible: boolean;    // Controls top cockpit toolbar in Agent Browser (Platform, In-App/Chrome, Auto-Fill, Apply buttons)
   submissionCheckPromptVisible: boolean; // Controls showing/hiding "Checking a previous submission" notices
   reducedMotion: boolean;
+  liquidGlassEnabled: boolean;
   cacheAnswersInMemory: boolean;
   autoClearCookiesOnExit: boolean;
 }
@@ -36,6 +37,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   agentControlBarVisible: true,
   submissionCheckPromptVisible: false,
   reducedMotion: false,
+  liquidGlassEnabled: true,
   cacheAnswersInMemory: true,
   autoClearCookiesOnExit: false,
 };
@@ -68,6 +70,10 @@ export function loadStoredSettings(): AppSettings {
               ? Boolean(parsed.agentControlBarVisible)
               : true,
           submissionCheckPromptVisible: Boolean(parsed.submissionCheckPromptVisible),
+          liquidGlassEnabled:
+            parsed.liquidGlassEnabled !== undefined
+              ? Boolean(parsed.liquidGlassEnabled)
+              : true,
         };
         inMemorySettings = resolved;
         return resolved;
@@ -88,17 +94,24 @@ export function isDarkThemeEnabled(settings: AppSettings = loadStoredSettings())
   return typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-color-scheme: dark)').matches);
 }
 
+export function isLiquidGlassEnabled(settings: AppSettings = loadStoredSettings()): boolean {
+  return settings.liquidGlassEnabled !== false;
+}
+
 /**
- * Applies theme (.dark + color-scheme), text size, accent color, and reduced-motion classes onto <html>.
+ * Applies theme (.dark + color-scheme), liquid glass mode, text size, accent color, and reduced-motion onto <html>.
  */
 export function applyDocumentDisplaySettings(settings: AppSettings = loadStoredSettings()): void {
   if (typeof document === 'undefined') return;
   const root = document.documentElement;
   const dark = isDarkThemeEnabled(settings);
+  const liquidOn = isLiquidGlassEnabled(settings);
   root.classList.toggle('dark', dark);
   root.classList.toggle('reduce-motion', settings.reducedMotion === true);
+  root.classList.toggle('no-liquid-glass', !liquidOn);
   root.style.colorScheme = dark ? 'dark' : 'light';
   root.dataset.theme = dark ? 'dark' : 'light';
+  root.dataset.liquidGlass = liquidOn ? 'on' : 'off';
   root.dataset.textSize = settings.textSize || 'medium';
   root.dataset.accentColor = settings.accentColor || 'cyan';
 }
