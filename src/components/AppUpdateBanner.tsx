@@ -21,18 +21,23 @@ interface AppUpdaterPluginApi {
   ) => Promise<{ remove: () => Promise<void> }> | { remove: () => void };
 }
 
-function getAppUpdaterPlugin(): AppUpdaterPluginApi | null {
+function isAndroidNativeApp(): boolean {
   const win = window as unknown as {
     Capacitor?: {
       isNativePlatform?: () => boolean;
       getPlatform?: () => string;
+    };
+  };
+  return Boolean(win.Capacitor?.isNativePlatform?.() && win.Capacitor?.getPlatform?.() === 'android');
+}
+
+function getAppUpdaterPlugin(): AppUpdaterPluginApi | null {
+  const win = window as unknown as {
+    Capacitor?: {
       Plugins?: { AppUpdater?: AppUpdaterPluginApi };
     };
   };
-  if (win.Capacitor?.isNativePlatform?.() && win.Capacitor?.getPlatform?.() === 'android') {
-    return win.Capacitor.Plugins?.AppUpdater ?? null;
-  }
-  return null;
+  return isAndroidNativeApp() ? (win.Capacitor?.Plugins?.AppUpdater ?? null) : null;
 }
 
 export const AppUpdateBanner: React.FC = () => {
@@ -43,13 +48,13 @@ export const AppUpdateBanner: React.FC = () => {
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!isAndroidNativeApp()) return;
     const plugin = getAppUpdaterPlugin();
-    if (!plugin) return;
 
     let cancelled = false;
     let listenerHandle: { remove: () => Promise<void> | void } | null = null;
 
-    if (plugin.addListener) {
+    if (plugin?.addListener) {
       const maybePromise = plugin.addListener('downloadProgress', (ev) => {
         if (!cancelled && typeof ev?.progress === 'number') {
           setProgress(ev.progress);
@@ -68,7 +73,7 @@ export const AppUpdateBanner: React.FC = () => {
     const checkForUpdate = async () => {
       try {
         const [installed, res] = await Promise.all([
-          plugin.getAppVersion(),
+          plugin ? plugin.getAppVersion() : Promise.resolve({ versionCode: 1, versionName: '1.0', packageName: 'com.zeroapply.app' }),
           fetch(`/android-version.json?t=${Date.now()}`, { cache: 'no-store' }),
         ]);
         if (!res.ok) return;
@@ -103,8 +108,14 @@ export const AppUpdateBanner: React.FC = () => {
   if (!updateInfo || dismissed) return null;
 
   const handleInstallClick = async () => {
+    if (downloading) return;
     const plugin = getAppUpdaterPlugin();
-    if (!plugin || downloading) return;
+    if (!plugin) {
+      // Fallback for v1.0 APK before AppUpdaterPlugin was compiled in: open direct APK download
+      window.open(updateInfo.apkUrl, '_system');
+      setStatusMessage('Downloading APK in browser — open it when finished to update.');
+      return;
+    }
     setDownloading(true);
     setProgress(null);
     setStatusMessage(null);
