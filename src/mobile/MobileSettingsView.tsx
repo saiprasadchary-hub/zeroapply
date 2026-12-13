@@ -350,22 +350,70 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
     }
   }, [chatMessages, chatOpen]);
 
+  // Pre-warm the on-device LLM while the user types their first chat message
+  useEffect(() => {
+    if (!chatOpen || llmState.isReady || llmState.isLoading) return;
+    void initWebLlmEngine('review-start').catch(() => {});
+  }, [chatOpen, llmState.isReady, llmState.isLoading]);
+
   const handleSendChat = async (event?: React.FormEvent) => {
     event?.preventDefault();
     const prompt = chatInput.trim();
     if (!prompt || chatSending) return;
     const userMsg = { id: `u-${Date.now()}`, role: 'user' as const, text: prompt };
+    const replyId = `a-${Date.now() + 1}`;
     setChatMessages((prev) => [...prev, userMsg]);
     setChatInput('');
     setChatSending(true);
+
+    const androidLlm = (
+      window as unknown as {
+        Capacitor?: {
+          Plugins?: {
+            LocalLlm?: {
+              generateStream?: (opts: { prompt: string; maxTokens?: number; requestId?: string }) => Promise<{ text: string }>;
+              addListener?: (
+                eventName: 'llmToken',
+                cb: (data: { requestId?: string; token?: string }) => void
+              ) => Promise<{ remove: () => Promise<void> }> | { remove: () => void };
+            };
+          };
+        };
+      }
+    ).Capacitor?.Plugins?.LocalLlm;
+
+    let streamHandle: { remove: () => Promise<void> | void } | null = null;
     try {
+      if (androidLlm?.generateStream && androidLlm.addListener) {
+        const requestId = `chat_${Date.now()}`;
+        setChatMessages((prev) => [...prev, { id: replyId, role: 'assistant', text: '' }]);
+        const listener = androidLlm.addListener('llmToken', (ev) => {
+          if (ev?.requestId !== requestId || !ev.token) return;
+          setChatMessages((prev) =>
+            prev.map((m) => (m.id === replyId ? { ...m, text: m.text + ev.token } : m))
+          );
+        });
+        streamHandle =
+          typeof (listener as Promise<{ remove: () => Promise<void> }>).then === 'function'
+            ? await (listener as Promise<{ remove: () => Promise<void> }>)
+            : (listener as { remove: () => void });
+
+        const fullPrompt = `<|im_start|>system\nYou are ZeroApply Local AI. Reply concisely in 1-2 short sentences.<|im_end|>\n<|im_start|>user\n${prompt}<|im_end|>\n<|im_start|>assistant\n`;
+        const res = await androidLlm.generateStream({ prompt: fullPrompt, maxTokens: 80, requestId });
+        const finalClean = (res?.text || '').trim() || 'I could not generate a response.';
+        setChatMessages((prev) =>
+          prev.map((m) => (m.id === replyId ? { ...m, text: finalClean } : m))
+        );
+        return;
+      }
+
       let reply = '';
       try {
         reply = await generateWebLlmResponse(
           prompt,
-          'You are ZeroApply Local AI, a helpful and concise on-device assistant.',
-          0.4,
-          256
+          'You are ZeroApply Local AI. Reply concisely in 1-2 short sentences.',
+          0.3,
+          80
         );
       } catch (err) {
         const ollamaOnline = await checkOllamaHealth(1500).catch(() => false);
@@ -376,14 +424,18 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
         }
       }
       const clean = (reply || '').trim() || 'I could not generate a response. Try loading the local model first.';
-      setChatMessages((prev) => [...prev, { id: `a-${Date.now()}`, role: 'assistant', text: clean }]);
+      setChatMessages((prev) => [...prev, { id: replyId, role: 'assistant', text: clean }]);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Failed to reach local AI.';
-      setChatMessages((prev) => [
-        ...prev,
-        { id: `e-${Date.now()}`, role: 'assistant', text: `Error: ${msg}` },
-      ]);
+      setChatMessages((prev) => {
+        const hasPlaceholder = prev.some((m) => m.id === replyId);
+        if (hasPlaceholder) {
+          return prev.map((m) => (m.id === replyId ? { ...m, text: `Error: ${msg}` } : m));
+        }
+        return [...prev, { id: `e-${Date.now()}`, role: 'assistant', text: `Error: ${msg}` }];
+      });
     } finally {
+      if (streamHandle) void streamHandle.remove();
       setChatSending(false);
     }
   };

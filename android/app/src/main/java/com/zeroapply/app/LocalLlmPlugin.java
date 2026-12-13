@@ -25,6 +25,11 @@ public class LocalLlmPlugin extends Plugin {
     private native boolean nativeInitModel(String modelPath);
     private native boolean nativeIsReady();
     private native String nativeGenerate(String prompt, int maxTokens);
+    private native String nativeGenerateStream(String prompt, int maxTokens, TokenCallback callback);
+
+    public interface TokenCallback {
+        void onToken(String piece);
+    }
 
     private File ensureModelFile(Context context) throws Exception {
         File modelsDir = new File(context.getFilesDir(), "models");
@@ -96,6 +101,39 @@ public class LocalLlmPlugin extends Plugin {
                 call.resolve(ret);
             } catch (Exception e) {
                 call.reject("LocalLlm generate error: " + e.getMessage(), e);
+            }
+        });
+    }
+
+    @PluginMethod
+    public void generateStream(PluginCall call) {
+        String prompt = call.getString("prompt", "");
+        int maxTokens = call.getInt("maxTokens", 80);
+        String requestId = call.getString("requestId", "");
+        if (prompt == null || prompt.isEmpty()) {
+            JSObject ret = new JSObject();
+            ret.put("text", "");
+            call.resolve(ret);
+            return;
+        }
+        executor.execute(() -> {
+            try {
+                if (!nativeIsReady()) {
+                    File modelFile = ensureModelFile(getContext());
+                    nativeInitModel(modelFile.getAbsolutePath());
+                }
+                String result = nativeGenerateStream(prompt, maxTokens, piece -> {
+                    if (piece == null || piece.isEmpty()) return;
+                    JSObject ev = new JSObject();
+                    ev.put("requestId", requestId);
+                    ev.put("token", piece);
+                    notifyListeners("llmToken", ev);
+                });
+                JSObject ret = new JSObject();
+                ret.put("text", result != null ? result : "");
+                call.resolve(ret);
+            } catch (Exception e) {
+                call.reject("LocalLlm generateStream error: " + e.getMessage(), e);
             }
         });
     }

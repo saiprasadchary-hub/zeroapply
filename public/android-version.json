@@ -1,6 +1,6 @@
 {
-  "versionCode": 3,
-  "versionName": "1.2.0",
+  "versionCode": 4,
+  "versionName": "1.2.1",
   "apkUrl": "https://github.com/saiprasadchary-hub/zeroapply/releases/download/android-latest/zeroapply-latest.apk",
-  "notes": "Includes bundled Qwen 2.5 0.5B offline local LLM (~485 MB), website login fixes, real-browser tools, and new crystal logo."
+  "notes": "Faster Local AI chat with live word-by-word streaming, pre-warming, and halved KV-cache context."
 }
