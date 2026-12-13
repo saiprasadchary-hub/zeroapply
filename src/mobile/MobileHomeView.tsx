@@ -287,7 +287,7 @@ export const MobileHomeView: React.FC<MobileHomeViewProps> = ({
       <header className="px-4 pt-4 pb-3 flex items-center justify-between max-w-md mx-auto">
         <div className="flex items-center gap-2.5">
           <div data-glass className="liquid-crystal-card w-10 h-10 rounded-full flex items-center justify-center">
-            <Sparkles size={18} className="text-[#0F172A]" />
+            <Sparkles size={18} className="text-[#0F172A] dark:text-[#34d399]" />
           </div>
           <div>
             <h1 className="text-base font-bold text-[#09090B] leading-tight">ZeroApply</h1>
