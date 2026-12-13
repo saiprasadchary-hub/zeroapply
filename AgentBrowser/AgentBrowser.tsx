@@ -24,6 +24,13 @@ import {
   ChevronUp,
   ChevronDown,
   Unlock,
+  Bookmark,
+  History,
+  Monitor,
+  Smartphone,
+  Copy,
+  Trash2,
+  Check,
 } from 'lucide-react';
 import type { PersonaData } from '../src/types';
 import { AgentEngine } from '../src/agent/orchestrator/agentEngine';
@@ -107,6 +114,11 @@ interface NativeBrowserPluginApi {
   destroyTab?: (opts: { tabId: string }) => Promise<void>;
   getState: (opts: { tabId: string }) => Promise<{ url: string; title: string; loading: boolean; canGoBack: boolean; canGoForward: boolean }>;
   executeJavaScript: (opts: { tabId: string; code: string }) => Promise<{ resultJson: string }>;
+  setDesktopMode?: (opts: { tabId: string; desktop: boolean }) => Promise<void>;
+  clearCookies?: (opts: { tabId: string; reload?: boolean }) => Promise<void>;
+  openExternal?: (opts: { tabId: string; url?: string }) => Promise<void>;
+  findInPage?: (opts: { tabId: string; query: string; step?: boolean; forward?: boolean }) => Promise<void>;
+  stopFindInPage?: (opts: { tabId: string }) => Promise<void>;
   addListener?: (eventName: string, cb: (data: any) => void) => Promise<{ remove: () => Promise<void> }> | { remove: () => void };
 }
 
@@ -119,8 +131,27 @@ const LINKEDIN_SIGNUP_URL = 'https://www.linkedin.com/signup/cold-join';
 
 const LOCK_PC_VIEWPORT_SCRIPT = `(() => {
   try {
-    const h = location.hostname || '';
-    if (h.includes('accounts.google.') || h.includes('appleid.')) return;
+    const h = (location.hostname || '').toLowerCase();
+    const p = (location.pathname || '').toLowerCase();
+    const isAuthOrChallenge =
+      h.includes('accounts.google.') ||
+      h.includes('appleid.') ||
+      h.includes('login.microsoftonline.') ||
+      h.includes('login.live.') ||
+      h.includes('auth0.com') ||
+      h.includes('okta.com') ||
+      h.includes('duosecurity.com') ||
+      h.includes('recaptcha.net') ||
+      h.includes('hcaptcha.com') ||
+      h.includes('challenges.cloudflare.com') ||
+      /\\/(login|signin|sign-in|signup|sign-up|auth|oauth|sso|checkpoint|challenge|two-factor|2fa|otp|verify|nlogin)/.test(p);
+    if (isAuthOrChallenge) {
+      const vp = document.querySelector('meta[name="viewport"]');
+      if (vp && (vp.getAttribute('content') || '').includes('1180')) {
+        vp.setAttribute('content', 'width=device-width, initial-scale=1.0, maximum-scale=5.0');
+      }
+      return;
+    }
     const c = 'width=1180, initial-scale=0.35, minimum-scale=0.25, maximum-scale=3.0';
     const apply = () => {
       if (!document.head) return;
@@ -512,8 +543,9 @@ const AndroidNativeWebView: React.FC<{
   onTitle: (tabId: string, title: string) => void;
   onLoading: (tabId: string, loading: boolean) => void;
   onError: (tabId: string, message?: string) => void;
+  onFound?: (tabId: string, active: number, total: number) => void;
   onNewWindow?: (tabId: string, url: string) => void;
-}> = ({ tab, active, browserTabVisible, onReady, onNavigate, onTitle, onLoading, onError, onNewWindow }) => {
+}> = ({ tab, active, browserTabVisible, onReady, onNavigate, onTitle, onLoading, onError, onFound, onNewWindow }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const stateRef = useRef({
     url: tab.loadUrl,
@@ -522,8 +554,8 @@ const AndroidNativeWebView: React.FC<{
     loading: false,
   });
   const requestedUrlRef = useRef(tab.loadUrl);
-  const callbacksRef = useRef({ onReady, onNavigate, onTitle, onLoading, onError, onNewWindow });
-  callbacksRef.current = { onReady, onNavigate, onTitle, onLoading, onError, onNewWindow };
+  const callbacksRef = useRef({ onReady, onNavigate, onTitle, onLoading, onError, onFound, onNewWindow });
+  callbacksRef.current = { onReady, onNavigate, onTitle, onLoading, onError, onFound, onNewWindow };
 
   useEffect(() => {
     const plugin = getNativeBrowserPlugin();
@@ -552,6 +584,9 @@ const AndroidNativeWebView: React.FC<{
       canGoBack: () => stateRef.current.canGoBack,
       canGoForward: () => stateRef.current.canGoForward,
       isLoading: () => stateRef.current.loading,
+      findInPage: (query: string, opts?: { findNext?: boolean; forward?: boolean }) =>
+        plugin.findInPage?.({ tabId: tab.id, query, step: Boolean(opts?.findNext), forward: opts?.forward ?? true }),
+      stopFindInPage: () => plugin.stopFindInPage?.({ tabId: tab.id }),
       executeJavaScript: async (code: string) => {
         const res = await plugin.executeJavaScript({ tabId: tab.id, code });
         if (!res?.resultJson || res.resultJson === 'null' || res.resultJson === 'undefined') return null;
@@ -593,6 +628,12 @@ const AndroidNativeWebView: React.FC<{
           if (typeof ev.url === 'string' && ev.url) {
             callbacksRef.current.onNewWindow?.(tab.id, ev.url);
           }
+        })
+      );
+      handles.push(
+        plugin.addListener('findResult', (ev: any) => {
+          if (!ev || (ev.tabId && ev.tabId !== tab.id)) return;
+          callbacksRef.current.onFound?.(tab.id, Number(ev.activeMatch || 0), Number(ev.matches || 0));
         })
       );
     }
@@ -700,6 +741,28 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
   const [findQuery, setFindQuery] = useState('');
   const [findResult, setFindResult] = useState({ active: 0, total: 0 });
   const [browserMenuOpen, setBrowserMenuOpen] = useState(false);
+  const [desktopMode, setDesktopMode] = useState(true);
+  const [bookmarksOpen, setBookmarksOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [copiedUrl, setCopiedUrl] = useState(false);
+  const [bookmarks, setBookmarks] = useState<Array<{ url: string; title: string; savedAt: number }>>(() => {
+    try {
+      const raw = localStorage.getItem('zeroapply_browser_bookmarks_v1');
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
+  const [browserHistory, setBrowserHistory] = useState<Array<{ url: string; title: string; visitedAt: number }>>(() => {
+    try {
+      const raw = localStorage.getItem('zeroapply_browser_history_v1');
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
   const webviewRefs = useRef<Map<string, any>>(new Map());
   const addressInputRef = useRef<HTMLInputElement | null>(null);
   const findInputRef = useRef<HTMLInputElement | null>(null);
@@ -1237,13 +1300,20 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
 
     updateTab(tabId, { url: normalized, platform: detectedPlatform });
     if (activeTabIdRef.current === tabId) setAddress(normalized);
-    if (isAndroidNativeBrowser) {
+    setBrowserHistory((prev) => {
+      const cleanTitle = tabsRef.current.find((t) => t.id === tabId)?.title || normalized;
+      const filtered = prev.filter((item) => item.url !== normalized);
+      const next = [{ url: normalized, title: cleanTitle, visitedAt: Date.now() }, ...filtered].slice(0, 80);
+      try { localStorage.setItem('zeroapply_browser_history_v1', JSON.stringify(next)); } catch {}
+      return next;
+    });
+    if (isAndroidNativeBrowser && desktopMode) {
       const view = webviewRefs.current.get(tabId);
       if (view && typeof view.executeJavaScript === 'function') {
         void view.executeJavaScript(LOCK_PC_VIEWPORT_SCRIPT).catch((): void => {});
       }
     }
-  }, [updateTab, isAndroidNativeBrowser]);
+  }, [updateTab, isAndroidNativeBrowser, desktopMode]);
 
   const handleWebviewTitle = useCallback((tabId: string, title: string) => {
     const cleanTitle = title.replace(/\s+/g, ' ').trim().slice(0, 80);
@@ -2344,6 +2414,103 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
                   <button
                     type="button"
                     onClick={() => {
+                      const curUrl = activeTab?.url || address;
+                      if (!curUrl) return;
+                      const exists = bookmarks.some((b) => b.url === curUrl);
+                      const next = exists
+                        ? bookmarks.filter((b) => b.url !== curUrl)
+                        : [{ url: curUrl, title: activeTab?.title || curUrl, savedAt: Date.now() }, ...bookmarks].slice(0, 60);
+                      setBookmarks(next);
+                      try { localStorage.setItem('zeroapply_browser_bookmarks_v1', JSON.stringify(next)); } catch {}
+                      setBrowserMenuOpen(false);
+                    }}
+                    className="w-full flex items-center justify-between rounded-lg px-3 py-2 text-left hover:bg-zinc-100"
+                  >
+                    <span className="flex items-center gap-2"><Bookmark size={14} className={bookmarks.some((b) => b.url === (activeTab?.url || address)) ? 'text-amber-500 fill-amber-500' : 'text-zinc-500'} />{bookmarks.some((b) => b.url === (activeTab?.url || address)) ? 'Remove bookmark' : 'Bookmark this page'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setBrowserMenuOpen(false); setHistoryOpen(false); setBookmarksOpen(true); }}
+                    className="w-full flex items-center justify-between rounded-lg px-3 py-2 text-left hover:bg-zinc-100"
+                  >
+                    <span className="flex items-center gap-2"><Bookmark size={14} className="text-zinc-500" />Bookmarks</span>
+                    <span className="text-[10px] font-mono text-zinc-400">{bookmarks.length}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setBrowserMenuOpen(false); setBookmarksOpen(false); setHistoryOpen(true); }}
+                    className="w-full flex items-center justify-between rounded-lg px-3 py-2 text-left hover:bg-zinc-100"
+                  >
+                    <span className="flex items-center gap-2"><History size={14} className="text-zinc-500" />History</span>
+                    <span className="text-[10px] font-mono text-zinc-400">{browserHistory.length}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const curUrl = activeTab?.url || address;
+                      if (curUrl && navigator.clipboard?.writeText) {
+                        void navigator.clipboard.writeText(curUrl).catch(() => {});
+                      }
+                      setCopiedUrl(true);
+                      setTimeout(() => setCopiedUrl(false), 1500);
+                      setBrowserMenuOpen(false);
+                    }}
+                    className="w-full flex items-center justify-between rounded-lg px-3 py-2 text-left hover:bg-zinc-100"
+                  >
+                    <span className="flex items-center gap-2">{copiedUrl ? <Check size={14} className="text-emerald-600" /> : <Copy size={14} className="text-zinc-500" />}{copiedUrl ? 'Copied link' : 'Copy page URL'}</span>
+                  </button>
+                  {isAndroidNativeBrowser && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = !desktopMode;
+                          setDesktopMode(next);
+                          const plugin = getNativeBrowserPlugin();
+                          if (plugin?.setDesktopMode && activeTab?.id) {
+                            void plugin.setDesktopMode({ tabId: activeTab.id, desktop: next }).catch(() => {});
+                          }
+                          setBrowserMenuOpen(false);
+                        }}
+                        className="w-full flex items-center justify-between rounded-lg px-3 py-2 text-left hover:bg-zinc-100"
+                      >
+                        <span className="flex items-center gap-2">{desktopMode ? <Monitor size={14} className="text-cyan-600" /> : <Smartphone size={14} className="text-zinc-500" />}Site view</span>
+                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-zinc-100 text-zinc-700 font-mono">
+                          {desktopMode ? 'DESKTOP' : 'MOBILE'}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const plugin = getNativeBrowserPlugin();
+                          if (plugin?.openExternal && activeTab?.id) {
+                            void plugin.openExternal({ tabId: activeTab.id, url: activeTab.url || address }).catch(() => {});
+                          }
+                          setBrowserMenuOpen(false);
+                        }}
+                        className="w-full flex items-center gap-2 rounded-lg px-3 py-2 text-left hover:bg-zinc-100"
+                      >
+                        <ExternalLink size={14} className="text-zinc-500" />Open in Chrome
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const plugin = getNativeBrowserPlugin();
+                          if (plugin?.clearCookies && activeTab?.id) {
+                            void plugin.clearCookies({ tabId: activeTab.id, reload: true }).catch(() => {});
+                          }
+                          setBrowserMenuOpen(false);
+                        }}
+                        className="w-full flex items-center gap-2 rounded-lg px-3 py-2 text-left text-rose-600 hover:bg-rose-50"
+                      >
+                        <Trash2 size={14} />Clear cookies &amp; reload
+                      </button>
+                    </>
+                  )}
+                  <div className="my-1 border-t border-zinc-100" />
+                  <button
+                    type="button"
+                    onClick={() => {
                       const next = !controlBarVisible;
                       setControlBarVisible(next);
                       const current = loadStoredSettings();
@@ -2427,34 +2594,123 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
           </div>
         )}
 
+        {/* Find in Page Bar (positioned above webview so native Android WebView never covers it) */}
+        {findOpen && (
+          <form
+            className="shrink-0 flex items-center gap-1.5 border-b border-zinc-200 bg-white px-3 py-1.5"
+            onSubmit={(event) => { event.preventDefault(); findNext(true); }}
+          >
+            <Search size={14} className="text-zinc-400 shrink-0" />
+            <input
+              ref={findInputRef}
+              value={findQuery}
+              onChange={(event) => setFindQuery(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape') closeFind();
+                if (event.key === 'Enter') { event.preventDefault(); findNext(!event.shiftKey); }
+              }}
+              className="flex-1 min-w-0 bg-transparent px-1 py-1 text-xs text-zinc-800 outline-none"
+              placeholder="Find in page"
+              aria-label="Find in page"
+            />
+            <span className="min-w-10 text-center text-[10px] font-mono text-zinc-500">{findResult.total ? `${findResult.active}/${findResult.total}` : '0/0'}</span>
+            <button type="button" onClick={() => findNext(false)} className="rounded-md p-1 hover:bg-zinc-100" aria-label="Previous match"><ChevronUp size={14} /></button>
+            <button type="button" onClick={() => findNext(true)} className="rounded-md p-1 hover:bg-zinc-100" aria-label="Next match"><ChevronDown size={14} /></button>
+            <button type="button" onClick={closeFind} className="rounded-md p-1 hover:bg-zinc-100" aria-label="Close find"><X size={14} /></button>
+          </form>
+        )}
+
+        {/* Bookmarks / History Drawer */}
+        {(bookmarksOpen || historyOpen) && (
+          <div className="shrink-0 max-h-72 overflow-y-auto border-b border-zinc-200 bg-white/95 p-3 shadow-sm z-40">
+            <div className="flex items-center justify-between mb-2">
+              <span className="text-xs font-bold text-zinc-900 flex items-center gap-1.5">
+                {bookmarksOpen ? <Bookmark size={14} className="text-amber-500" /> : <History size={14} className="text-cyan-600" />}
+                {bookmarksOpen ? 'Bookmarks' : 'Browsing History'}
+              </span>
+              <div className="flex items-center gap-2">
+                {historyOpen && browserHistory.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBrowserHistory([]);
+                      try { localStorage.removeItem('zeroapply_browser_history_v1'); } catch {}
+                    }}
+                    className="text-[11px] font-semibold text-rose-600 hover:underline"
+                  >
+                    Clear history
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => { setBookmarksOpen(false); setHistoryOpen(false); }}
+                  className="rounded-md p-1 text-zinc-500 hover:bg-zinc-100"
+                  aria-label="Close panel"
+                >
+                  <X size={14} />
+                </button>
+              </div>
+            </div>
+            {bookmarksOpen ? (
+              bookmarks.length === 0 ? (
+                <p className="text-xs text-zinc-500 py-3 text-center">No bookmarks yet. Open ⋮ → Bookmark this page.</p>
+              ) : (
+                <div className="space-y-1">
+                  {bookmarks.map((b) => (
+                    <div key={b.url} className="flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 hover:bg-zinc-100">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigateTo(b.url);
+                          setBookmarksOpen(false);
+                        }}
+                        className="flex-1 min-w-0 text-left"
+                      >
+                        <div className="text-xs font-semibold text-zinc-800 truncate">{b.title || b.url}</div>
+                        <div className="text-[10px] text-zinc-400 truncate">{b.url}</div>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = bookmarks.filter((item) => item.url !== b.url);
+                          setBookmarks(next);
+                          try { localStorage.setItem('zeroapply_browser_bookmarks_v1', JSON.stringify(next)); } catch {}
+                        }}
+                        className="p-1 text-zinc-400 hover:text-rose-600"
+                        aria-label="Remove bookmark"
+                      >
+                        <X size={12} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )
+            ) : browserHistory.length === 0 ? (
+              <p className="text-xs text-zinc-500 py-3 text-center">No browsing history yet.</p>
+            ) : (
+              <div className="space-y-1">
+                {browserHistory.map((h) => (
+                  <button
+                    key={`${h.url}-${h.visitedAt}`}
+                    type="button"
+                    onClick={() => {
+                      navigateTo(h.url);
+                      setHistoryOpen(false);
+                    }}
+                    className="w-full flex flex-col rounded-lg px-2 py-1.5 text-left hover:bg-zinc-100"
+                  >
+                    <span className="text-xs font-semibold text-zinc-800 truncate">{h.title || h.url}</span>
+                    <span className="text-[10px] text-zinc-400 truncate">{h.url}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Webview Content */}
         <div className="flex-1 bg-white min-h-0 relative overflow-hidden">
           {/* Real-time God-Level Agent HUD Overlay */}
-
-
-          {findOpen && (
-            <form
-              className="absolute right-4 top-3 z-40 flex items-center gap-1 rounded-xl border border-zinc-200 bg-white p-1.5 shadow-xl"
-              onSubmit={(event) => { event.preventDefault(); findNext(true); }}
-            >
-              <input
-                ref={findInputRef}
-                value={findQuery}
-                onChange={(event) => setFindQuery(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === 'Escape') closeFind();
-                  if (event.key === 'Enter') { event.preventDefault(); findNext(!event.shiftKey); }
-                }}
-                className="w-52 bg-transparent px-2 py-1 text-xs text-zinc-800 outline-none"
-                placeholder="Find in page"
-                aria-label="Find in page"
-              />
-              <span className="min-w-12 text-center text-[10px] text-zinc-500">{findResult.total ? `${findResult.active}/${findResult.total}` : '0/0'}</span>
-              <button type="button" onClick={() => findNext(false)} className="rounded-md p-1 hover:bg-zinc-100" aria-label="Previous match"><ChevronUp size={14} /></button>
-              <button type="button" onClick={() => findNext(true)} className="rounded-md p-1 hover:bg-zinc-100" aria-label="Next match"><ChevronDown size={14} /></button>
-              <button type="button" onClick={closeFind} className="rounded-md p-1 hover:bg-zinc-100" aria-label="Close find"><X size={14} /></button>
-            </form>
-          )}
           
           {isElectron ? (
             tabs.map((tab) => (
@@ -2479,12 +2735,13 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
                 key={tab.id}
                 tab={tab}
                 active={tab.id === activeTab?.id}
-                browserTabVisible={browserTabVisible}
+                browserTabVisible={browserTabVisible && !browserMenuOpen && !bookmarksOpen && !historyOpen}
                 onReady={registerWebview}
                 onNavigate={handleWebviewNavigate}
                 onTitle={handleWebviewTitle}
                 onLoading={handleWebviewLoading}
                 onError={handleWebviewError}
+                onFound={handleFindResult}
                 onNewWindow={handleNewWindow}
               />
             ))

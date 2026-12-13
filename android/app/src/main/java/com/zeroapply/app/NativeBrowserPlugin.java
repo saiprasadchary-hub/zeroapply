@@ -1,10 +1,18 @@
 package com.zeroapply.app;
 
 import android.annotation.SuppressLint;
+import android.app.Activity;
+import android.app.AlertDialog;
 import android.app.Dialog;
+import android.app.DownloadManager;
+import android.content.Context;
+import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.net.Uri;
+import android.os.Environment;
 import android.os.Message;
+import android.text.InputType;
 import android.util.Log;
 import android.util.LruCache;
 import android.view.Gravity;
@@ -12,23 +20,35 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.ConsoleMessage;
 import android.webkit.CookieManager;
+import android.webkit.HttpAuthHandler;
 import android.webkit.JavascriptInterface;
+import android.webkit.JsPromptResult;
+import android.webkit.JsResult;
+import android.webkit.PermissionRequest;
+import android.webkit.URLUtil;
+import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
+import android.webkit.WebStorage;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.Toast;
+import androidx.activity.result.ActivityResult;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import java.net.URLDecoder;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.FilterInputStream;
@@ -49,12 +69,20 @@ import org.brotli.dec.BrotliInputStream;
 
 @CapacitorPlugin(name = "NativeBrowser")
 public class NativeBrowserPlugin extends Plugin {
+    private static final String DESKTOP_UA =
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+    private static final String MOBILE_UA =
+        "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
+
     private static class TabState {
         WebView webView;
         String url = "https://www.linkedin.com/jobs";
         String title = "";
         boolean loading = false;
+        boolean desktopMode = true;
     }
+
+    private ValueCallback<Uri[]> pendingFileCallback;
 
     private final Map<String, TabState> tabs = new ConcurrentHashMap<>();
     private final Map<String, PluginCall> pendingJsCalls = new ConcurrentHashMap<>();
@@ -90,29 +118,213 @@ public class NativeBrowserPlugin extends Plugin {
     }
 
     @SuppressLint("SetJavaScriptEnabled")
-    private void configureWebViewSettings(WebView wv) {
+    private void configureWebViewSettings(WebView wv, boolean isPopup, boolean desktopMode) {
+        wv.setFocusable(true);
+        wv.setFocusableInTouchMode(true);
         WebSettings settings = wv.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
         settings.setDatabaseEnabled(true);
+        settings.setSaveFormData(true);
+        settings.setAllowFileAccess(true);
+        settings.setAllowContentAccess(true);
         settings.setUseWideViewPort(true);
         settings.setLoadWithOverviewMode(true);
         settings.setBuiltInZoomControls(true);
         settings.setDisplayZoomControls(false);
-        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
         settings.setJavaScriptCanOpenWindowsAutomatically(true);
         settings.setSupportMultipleWindows(true);
 
-        // Use a Desktop Chrome UA so job boards (LinkedIn, Indeed, Naukri, Glassdoor, Unstop)
-        // serve the desktop split-pane layout & Easy Apply buttons used by AutoApply, matching Electron.
-        settings.setUserAgentString(
-            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/113.0.0.0 Safari/537.36"
-        );
-        wv.setInitialScale(35);
+        boolean useMobileMode = isPopup || !desktopMode;
+        settings.setUserAgentString(useMobileMode ? MOBILE_UA : DESKTOP_UA);
+        wv.setInitialScale(useMobileMode ? 0 : 35);
 
         CookieManager cookieManager = CookieManager.getInstance();
         cookieManager.setAcceptCookie(true);
         cookieManager.setAcceptThirdPartyCookies(wv, true);
+    }
+
+    private void attachRealBrowserHandlers(WebView wv, String tabId) {
+        wv.setDownloadListener((url, userAgent, contentDisposition, mimetype, contentLength) -> {
+            if (url == null || !(url.startsWith("http://") || url.startsWith("https://"))) return;
+            try {
+                DownloadManager dm = (DownloadManager) getContext().getSystemService(Context.DOWNLOAD_SERVICE);
+                if (dm == null) return;
+                String filename = URLUtil.guessFileName(url, contentDisposition, mimetype);
+                DownloadManager.Request req = new DownloadManager.Request(Uri.parse(url));
+                if (mimetype != null && !mimetype.isEmpty()) req.setMimeType(mimetype);
+                String cookies = CookieManager.getInstance().getCookie(url);
+                if (cookies != null && !cookies.isEmpty()) req.addRequestHeader("Cookie", cookies);
+                if (userAgent != null && !userAgent.isEmpty()) req.addRequestHeader("User-Agent", userAgent);
+                req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+                req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, filename);
+                dm.enqueue(req);
+                getActivity().runOnUiThread(() ->
+                    Toast.makeText(getContext(), "Downloading " + filename, Toast.LENGTH_SHORT).show()
+                );
+            } catch (Exception e) {
+                Log.w("NativeBrowser", "Download fallback: " + e.getMessage());
+            }
+        });
+        wv.setFindListener((activeMatchOrdinal, numberOfMatches, isDoneCounting) -> {
+            if (!isDoneCounting || tabId == null) return;
+            JSObject data = new JSObject();
+            data.put("tabId", tabId);
+            data.put("activeMatch", numberOfMatches > 0 ? activeMatchOrdinal + 1 : 0);
+            data.put("matches", numberOfMatches);
+            notifyListeners("findResult", data);
+        });
+    }
+
+    private boolean handleSpecialSchemeUrl(WebView view, String url) {
+        if (url == null || url.isEmpty()) return false;
+        if (url.startsWith("http://") || url.startsWith("https://")) return false;
+        if (url.startsWith("intent://")) {
+            try {
+                int idx = url.indexOf("S.browser_fallback_url=");
+                if (idx >= 0) {
+                    int start = idx + "S.browser_fallback_url=".length();
+                    int end = url.indexOf(';', start);
+                    String encoded = end > start ? url.substring(start, end) : url.substring(start);
+                    String fallback = URLDecoder.decode(encoded, "UTF-8");
+                    if (fallback.startsWith("http://") || fallback.startsWith("https://")) {
+                        view.loadUrl(fallback);
+                        return true;
+                    }
+                }
+            } catch (Exception ignored) {}
+            return true;
+        }
+        if (url.startsWith("mailto:") || url.startsWith("tel:")) {
+            try {
+                Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+                getActivity().startActivity(i);
+            } catch (Exception ignored) {}
+            return true;
+        }
+        return true;
+    }
+
+    private void showJsAlert(String message, JsResult result) {
+        if (getActivity() == null || getActivity().isFinishing()) {
+            result.cancel();
+            return;
+        }
+        new AlertDialog.Builder(getActivity())
+            .setMessage(message != null ? message : "")
+            .setPositiveButton("OK", (d, w) -> result.confirm())
+            .setOnCancelListener(d -> result.cancel())
+            .show();
+    }
+
+    private void showJsConfirm(String message, JsResult result) {
+        if (getActivity() == null || getActivity().isFinishing()) {
+            result.cancel();
+            return;
+        }
+        new AlertDialog.Builder(getActivity())
+            .setMessage(message != null ? message : "")
+            .setPositiveButton("OK", (d, w) -> result.confirm())
+            .setNegativeButton("Cancel", (d, w) -> result.cancel())
+            .setOnCancelListener(d -> result.cancel())
+            .show();
+    }
+
+    private void showJsPrompt(String message, String defaultValue, JsPromptResult result) {
+        if (getActivity() == null || getActivity().isFinishing()) {
+            result.cancel();
+            return;
+        }
+        EditText input = new EditText(getActivity());
+        input.setText(defaultValue != null ? defaultValue : "");
+        new AlertDialog.Builder(getActivity())
+            .setMessage(message != null ? message : "")
+            .setView(input)
+            .setPositiveButton("OK", (d, w) -> result.confirm(input.getText().toString()))
+            .setNegativeButton("Cancel", (d, w) -> result.cancel())
+            .setOnCancelListener(d -> result.cancel())
+            .show();
+    }
+
+    private void showHttpAuthDialog(HttpAuthHandler handler, String host, String realm) {
+        if (getActivity() == null || getActivity().isFinishing()) {
+            handler.cancel();
+            return;
+        }
+        LinearLayout layout = new LinearLayout(getActivity());
+        layout.setOrientation(LinearLayout.VERTICAL);
+        int pad = Math.round(16 * getContext().getResources().getDisplayMetrics().density);
+        layout.setPadding(pad, pad / 2, pad, 0);
+        EditText userField = new EditText(getActivity());
+        userField.setHint("Username");
+        EditText passField = new EditText(getActivity());
+        passField.setHint("Password");
+        passField.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        layout.addView(userField);
+        layout.addView(passField);
+        new AlertDialog.Builder(getActivity())
+            .setTitle("Sign in to " + (host != null ? host : "website"))
+            .setMessage(realm != null && !realm.isEmpty() ? realm : "Authentication required")
+            .setView(layout)
+            .setPositiveButton("Sign in", (d, w) -> handler.proceed(userField.getText().toString(), passField.getText().toString()))
+            .setNegativeButton("Cancel", (d, w) -> handler.cancel())
+            .setOnCancelListener(d -> handler.cancel())
+            .show();
+    }
+
+    private boolean launchFileChooser(ValueCallback<Uri[]> filePathCallback, WebChromeClient.FileChooserParams params) {
+        if (pendingFileCallback != null) {
+            try { pendingFileCallback.onReceiveValue(null); } catch (Exception ignored) {}
+            pendingFileCallback = null;
+        }
+        pendingFileCallback = filePathCallback;
+        try {
+            Intent intent = params != null ? params.createIntent() : new Intent(Intent.ACTION_GET_CONTENT);
+            if (params == null) {
+                intent.addCategory(Intent.CATEGORY_OPENABLE);
+                intent.setType("*/*");
+            }
+            startActivityForResult((PluginCall) null, intent, "onFilePickerResult");
+            return true;
+        } catch (Exception e) {
+            try {
+                Intent fallback = new Intent(Intent.ACTION_GET_CONTENT);
+                fallback.addCategory(Intent.CATEGORY_OPENABLE);
+                fallback.setType("*/*");
+                startActivityForResult((PluginCall) null, Intent.createChooser(fallback, "Select file"), "onFilePickerResult");
+                return true;
+            } catch (Exception ignored) {
+                if (pendingFileCallback != null) {
+                    pendingFileCallback.onReceiveValue(null);
+                    pendingFileCallback = null;
+                }
+                return false;
+            }
+        }
+    }
+
+    @ActivityCallback
+    private void onFilePickerResult(PluginCall call, ActivityResult result) {
+        if (pendingFileCallback == null) return;
+        Uri[] uris = null;
+        if (result != null && result.getResultCode() == Activity.RESULT_OK && result.getData() != null) {
+            Intent data = result.getData();
+            if (data.getClipData() != null && data.getClipData().getItemCount() > 0) {
+                int count = data.getClipData().getItemCount();
+                uris = new Uri[count];
+                for (int i = 0; i < count; i++) {
+                    uris[i] = data.getClipData().getItemAt(i).getUri();
+                }
+            } else if (data.getData() != null) {
+                uris = new Uri[]{ data.getData() };
+            }
+        }
+        try {
+            pendingFileCallback.onReceiveValue(uris);
+        } finally {
+            pendingFileCallback = null;
+        }
     }
 
     private static final String EXTERNAL_PAGE_POLYFILLS =
@@ -126,8 +338,10 @@ public class NativeBrowserPlugin extends Plugin {
         + "}catch(e){}})();";
 
     private static final String PC_VIEWPORT_LOCK_JS =
-        "(function(){try{var h=location.hostname||'';if(h.includes('accounts.google.')||h.includes('appleid.'))return;"
-        + "var c='width=1180, initial-scale=0.35, minimum-scale=0.25, maximum-scale=3.0';"
+        "(function(){try{var h=(location.hostname||'').toLowerCase(),p=(location.pathname||'').toLowerCase();"
+        + "var isAuth=h.includes('accounts.google.')||h.includes('appleid.')||h.includes('login.microsoftonline.')"
+        + "||/\\/(login|signin|signup|uas\\/login|auth|checkpoint|challenge|nlogin)/.test(p);"
+        + "var c=isAuth?'width=device-width, initial-scale=1.0, maximum-scale=3.0':'width=1180, initial-scale=0.35, minimum-scale=0.25, maximum-scale=3.0';"
         + "var apply=function(){if(!document.head)return;var vp=document.querySelector('meta[name=\"viewport\"]');"
         + "if(vp){if(vp.getAttribute('content')!==c)vp.setAttribute('content',c);}"
         + "else{var m=document.createElement('meta');m.name='viewport';m.content=c;document.head.appendChild(m);}};"
@@ -170,12 +384,28 @@ public class NativeBrowserPlugin extends Plugin {
         header.addView(titleView, tp);
 
         WebView popupWv = new WebView(getContext());
-        configureWebViewSettings(popupWv);
+        configureWebViewSettings(popupWv, true, false);
+        attachRealBrowserHandlers(popupWv, null);
+
+        Button backBtn = new Button(getContext());
+        backBtn.setText("<");
+        backBtn.setTextSize(12f);
+        backBtn.setOnClickListener(v -> {
+            if (popupWv.canGoBack()) popupWv.goBack();
+        });
+        header.addView(backBtn, 0);
+
+        Button reloadBtn = new Button(getContext());
+        reloadBtn.setText("↻");
+        reloadBtn.setTextSize(13f);
+        reloadBtn.setOnClickListener(v -> popupWv.reload());
+        header.addView(reloadBtn);
 
         Button closeBtn = new Button(getContext());
         closeBtn.setText("Close");
         closeBtn.setTextSize(12f);
         closeBtn.setOnClickListener(v -> {
+            CookieManager.getInstance().flush();
             popupWv.destroy();
             dialog.dismiss();
         });
@@ -197,7 +427,18 @@ public class NativeBrowserPlugin extends Plugin {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 String url = request != null && request.getUrl() != null ? request.getUrl().toString() : "";
-                return !(url.startsWith("http://") || url.startsWith("https://"));
+                return handleSpecialSchemeUrl(view, url);
+            }
+
+            @Override
+            public void onPageStarted(WebView view, String url, Bitmap favicon) {
+                view.evaluateJavascript(EXTERNAL_PAGE_POLYFILLS, null);
+                if (url != null && !url.isEmpty()) titleView.setText(url);
+            }
+
+            @Override
+            public void onPageCommitVisible(WebView view, String url) {
+                view.evaluateJavascript(EXTERNAL_PAGE_POLYFILLS, null);
             }
 
             @Override
@@ -207,9 +448,50 @@ public class NativeBrowserPlugin extends Plugin {
                     titleView.setText(view.getTitle());
                 }
             }
+
+            @Override
+            public void onReceivedHttpAuthRequest(WebView view, HttpAuthHandler handler, String host, String realm) {
+                showHttpAuthDialog(handler, host, realm);
+            }
         });
 
         popupWv.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onJsAlert(WebView view, String url, String message, JsResult result) {
+                showJsAlert(message, result);
+                return true;
+            }
+
+            @Override
+            public boolean onJsConfirm(WebView view, String url, String message, JsResult result) {
+                showJsConfirm(message, result);
+                return true;
+            }
+
+            @Override
+            public boolean onJsPrompt(WebView view, String url, String message, String defaultValue, JsPromptResult result) {
+                showJsPrompt(message, defaultValue, result);
+                return true;
+            }
+
+            @Override
+            public void onPermissionRequest(PermissionRequest request) {
+                if (request != null) {
+                    getActivity().runOnUiThread(() -> request.grant(request.getResources()));
+                }
+            }
+
+            @Override
+            public boolean onShowFileChooser(WebView webView, ValueCallback<Uri[]> filePathCallback, FileChooserParams fileChooserParams) {
+                return launchFileChooser(filePathCallback, fileChooserParams);
+            }
+
+            @Override
+            public boolean onCreateWindow(WebView view, boolean isDialog, boolean isUserGesture, Message resultMsg) {
+                openPopupDialog(resultMsg);
+                return true;
+            }
+
             @Override
             public void onCloseWindow(WebView window) {
                 CookieManager.getInstance().flush();
@@ -479,7 +761,8 @@ public class NativeBrowserPlugin extends Plugin {
 
         TabState state = existing != null ? existing : new TabState();
         WebView wv = new WebView(getContext());
-        configureWebViewSettings(wv);
+        configureWebViewSettings(wv, false, state.desktopMode);
+        attachRealBrowserHandlers(wv, tabId);
         wv.addJavascriptInterface(new AsyncJsBridge(), "__zaNativeBridge");
 
         wv.setWebViewClient(new WebViewClient() {
@@ -491,20 +774,26 @@ public class NativeBrowserPlugin extends Plugin {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 String url = request != null && request.getUrl() != null ? request.getUrl().toString() : "";
-                return !(url.startsWith("http://") || url.startsWith("https://"));
+                return handleSpecialSchemeUrl(view, url);
             }
 
             @Override
             public void onPageStarted(WebView view, String url, Bitmap favicon) {
                 state.loading = true;
                 if (url != null) state.url = url;
-                view.evaluateJavascript(EXTERNAL_PAGE_POLYFILLS + PC_VIEWPORT_LOCK_JS, null);
+                view.evaluateJavascript(
+                    state.desktopMode ? (EXTERNAL_PAGE_POLYFILLS + PC_VIEWPORT_LOCK_JS) : EXTERNAL_PAGE_POLYFILLS,
+                    null
+                );
                 emitState(tabId, state, null);
             }
 
             @Override
             public void onPageCommitVisible(WebView view, String url) {
-                view.evaluateJavascript(EXTERNAL_PAGE_POLYFILLS + PC_VIEWPORT_LOCK_JS, null);
+                view.evaluateJavascript(
+                    state.desktopMode ? (EXTERNAL_PAGE_POLYFILLS + PC_VIEWPORT_LOCK_JS) : EXTERNAL_PAGE_POLYFILLS,
+                    null
+                );
             }
 
             @Override
@@ -512,7 +801,9 @@ public class NativeBrowserPlugin extends Plugin {
                 state.loading = false;
                 if (url != null) state.url = url;
                 if (view.getTitle() != null) state.title = view.getTitle();
-                view.evaluateJavascript(PC_VIEWPORT_LOCK_JS, null);
+                if (state.desktopMode) {
+                    view.evaluateJavascript(PC_VIEWPORT_LOCK_JS, null);
+                }
                 CookieManager.getInstance().flush();
                 emitState(tabId, state, null);
             }
@@ -520,8 +811,15 @@ public class NativeBrowserPlugin extends Plugin {
             @Override
             public void doUpdateVisitedHistory(WebView view, String url, boolean isReload) {
                 if (url != null) state.url = url;
-                view.evaluateJavascript(PC_VIEWPORT_LOCK_JS, null);
+                if (state.desktopMode) {
+                    view.evaluateJavascript(PC_VIEWPORT_LOCK_JS, null);
+                }
                 emitState(tabId, state, null);
+            }
+
+            @Override
+            public void onReceivedHttpAuthRequest(WebView view, HttpAuthHandler handler, String host, String realm) {
+                showHttpAuthDialog(handler, host, realm);
             }
 
             @Override
@@ -549,6 +847,36 @@ public class NativeBrowserPlugin extends Plugin {
             public void onReceivedTitle(WebView view, String title) {
                 if (title != null) state.title = title;
                 emitState(tabId, state, null);
+            }
+
+            @Override
+            public boolean onJsAlert(WebView view, String url, String message, JsResult result) {
+                showJsAlert(message, result);
+                return true;
+            }
+
+            @Override
+            public boolean onJsConfirm(WebView view, String url, String message, JsResult result) {
+                showJsConfirm(message, result);
+                return true;
+            }
+
+            @Override
+            public boolean onJsPrompt(WebView view, String url, String message, String defaultValue, JsPromptResult result) {
+                showJsPrompt(message, defaultValue, result);
+                return true;
+            }
+
+            @Override
+            public void onPermissionRequest(PermissionRequest request) {
+                if (request != null) {
+                    getActivity().runOnUiThread(() -> request.grant(request.getResources()));
+                }
+            }
+
+            @Override
+            public boolean onShowFileChooser(WebView webView, ValueCallback<Uri[]> filePathCallback, FileChooserParams fileChooserParams) {
+                return launchFileChooser(filePathCallback, fileChooserParams);
             }
 
             @Override
@@ -625,8 +953,9 @@ public class NativeBrowserPlugin extends Plugin {
             int pw = Math.max(1, Math.round(w * density));
             int ph = Math.max(1, Math.round(h * density));
 
+            boolean wasVisible = wv.getVisibility() == View.VISIBLE;
             ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) wv.getLayoutParams();
-            if (lp != null) {
+            if (lp != null && (lp.leftMargin != px || lp.topMargin != py || lp.width != pw || lp.height != ph)) {
                 lp.leftMargin = px;
                 lp.topMargin = py;
                 lp.width = pw;
@@ -638,8 +967,10 @@ public class NativeBrowserPlugin extends Plugin {
                     entry.getValue().webView.setVisibility(View.GONE);
                 }
             }
-            wv.setVisibility(View.VISIBLE);
-            wv.bringToFront();
+            if (!wasVisible) {
+                wv.setVisibility(View.VISIBLE);
+                wv.bringToFront();
+            }
             call.resolve();
         });
     }
@@ -777,6 +1108,91 @@ public class NativeBrowserPlugin extends Plugin {
         getActivity().runOnUiThread(() -> {
             TabState state = ensureTab(tabId);
             state.webView.evaluateJavascript(runner, null);
+        });
+    }
+
+    @PluginMethod
+    public void setDesktopMode(PluginCall call) {
+        String tabId = tabIdFrom(call);
+        boolean desktop = call.getBoolean("desktop", true);
+        getActivity().runOnUiThread(() -> {
+            TabState state = ensureTab(tabId);
+            state.desktopMode = desktop;
+            configureWebViewSettings(state.webView, false, desktop);
+            state.webView.reload();
+            call.resolve();
+        });
+    }
+
+    @PluginMethod
+    public void clearCookies(PluginCall call) {
+        String tabId = tabIdFrom(call);
+        boolean shouldReload = call.getBoolean("reload", true);
+        getActivity().runOnUiThread(() -> {
+            CookieManager cm = CookieManager.getInstance();
+            cm.removeAllCookies(ignored -> {
+                cm.flush();
+                if (shouldReload) {
+                    TabState state = tabs.get(tabId);
+                    if (state != null && state.webView != null) {
+                        state.webView.reload();
+                    }
+                }
+                call.resolve();
+            });
+        });
+    }
+
+    @PluginMethod
+    public void openExternal(PluginCall call) {
+        String tabId = tabIdFrom(call);
+        String explicitUrl = call.getString("url", "");
+        getActivity().runOnUiThread(() -> {
+            String target = explicitUrl;
+            if (target == null || target.isEmpty()) {
+                TabState state = tabs.get(tabId);
+                target = state != null ? state.url : "";
+            }
+            if (target != null && (target.startsWith("http://") || target.startsWith("https://"))) {
+                try {
+                    Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(target));
+                    getActivity().startActivity(i);
+                } catch (Exception ignored) {}
+            }
+            call.resolve();
+        });
+    }
+
+    @PluginMethod
+    public void findInPage(PluginCall call) {
+        String tabId = tabIdFrom(call);
+        String query = call.getString("query", "");
+        boolean forward = call.getBoolean("forward", true);
+        boolean isStep = call.getBoolean("step", false);
+        getActivity().runOnUiThread(() -> {
+            TabState state = tabs.get(tabId);
+            if (state != null && state.webView != null) {
+                if (query == null || query.isEmpty()) {
+                    state.webView.clearMatches();
+                } else if (isStep) {
+                    state.webView.findNext(forward);
+                } else {
+                    state.webView.findAllAsync(query);
+                }
+            }
+            call.resolve();
+        });
+    }
+
+    @PluginMethod
+    public void stopFindInPage(PluginCall call) {
+        String tabId = tabIdFrom(call);
+        getActivity().runOnUiThread(() -> {
+            TabState state = tabs.get(tabId);
+            if (state != null && state.webView != null) {
+                state.webView.clearMatches();
+            }
+            call.resolve();
         });
     }
 }
