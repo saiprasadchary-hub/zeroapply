@@ -51,6 +51,15 @@ interface StudioOptionItem<T extends string> {
   svg: string;
 }
 
+/**
+ * Normalizes SVG dimensions and crops the viewBox around only the cursor pointer,
+ * companion avatar, or combined duo so thumbnails stay centered and large in mobile cards.
+ */
+function formatStudioThumbSvg(svg: string, viewBox: string): string {
+  return svg
+    .replace(/width="58"\s+height="58"\s+viewBox="0 0 64 64"/, `width="100%" height="100%" viewBox="${viewBox}"`);
+}
+
 interface StudioVisualPickerProps<T extends string> {
   label: string;
   icon: React.ReactNode;
@@ -58,7 +67,6 @@ interface StudioVisualPickerProps<T extends string> {
   selectedName: string;
   selectedSub: string;
   selectedSvg: string;
-  svgScaleClass?: string;
   isOpen: boolean;
   onToggle: () => void;
   options: StudioOptionItem<T>[];
@@ -72,7 +80,6 @@ function StudioVisualPicker<T extends string>({
   selectedName,
   selectedSub,
   selectedSvg,
-  svgScaleClass = 'scale-75',
   isOpen,
   onToggle,
   options,
@@ -90,8 +97,8 @@ function StudioVisualPicker<T extends string>({
         className="liquid-glass-input w-full rounded-xl px-2.5 py-2 flex items-center justify-between gap-2 text-left cursor-pointer"
       >
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-9 h-9 rounded-lg bg-[#121417] border border-slate-700/80 flex items-center justify-center shrink-0 overflow-hidden">
-            <div className={`transform ${svgScaleClass} pointer-events-none`} dangerouslySetInnerHTML={{ __html: selectedSvg }} />
+          <div className="w-10 h-10 p-1 rounded-lg bg-[#121417] border border-slate-700/80 flex items-center justify-center shrink-0 overflow-hidden">
+            <div className="w-full h-full pointer-events-none" dangerouslySetInnerHTML={{ __html: selectedSvg }} />
           </div>
           <div className="min-w-0">
             <span className="text-xs font-bold text-slate-900 block truncate">{selectedName}</span>
@@ -114,8 +121,8 @@ function StudioVisualPicker<T extends string>({
                 }`}
               >
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="w-9 h-9 rounded-lg bg-[#121417] border border-slate-700/80 flex items-center justify-center shrink-0 overflow-hidden">
-                    <div className={`transform ${svgScaleClass} pointer-events-none`} dangerouslySetInnerHTML={{ __html: item.svg }} />
+                  <div className="w-10 h-10 p-1 rounded-lg bg-[#121417] border border-slate-700/80 flex items-center justify-center shrink-0 overflow-hidden">
+                    <div className="w-full h-full pointer-events-none" dangerouslySetInnerHTML={{ __html: item.svg }} />
                   </div>
                   <div className="min-w-0">
                     <span className="text-xs font-bold text-slate-900 block truncate">{item.name}</span>
@@ -198,22 +205,42 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
   const activeAvatarOpt = useMemo(() => getAvatarOption(avatarId), [avatarId]);
 
   const liveStageSvg = useMemo(
-    () => getCustomCombinedCursorMarkup(pointerId, avatarId, 'mob-stage-live', displayMode, avatarScale),
+    () =>
+      formatStudioThumbSvg(
+        getCustomCombinedCursorMarkup(pointerId, avatarId, 'mob-stage-live', displayMode, avatarScale),
+        displayMode === 'cursor'
+          ? '12 5 24 26'
+          : displayMode === 'avatar'
+          ? '26 22 38 36'
+          : '10 4 50 52'
+      ),
     [pointerId, avatarId, displayMode, avatarScale]
   );
 
   const activeThemeSvg = useMemo(
-    () => getCursorSvgMarkup(activeTheme, 'mob-theme-cur', 'combined', pointerId, avatarId, 1),
+    () =>
+      formatStudioThumbSvg(
+        getCursorSvgMarkup(activeTheme, 'mob-theme-cur', 'combined', pointerId, avatarId, 1),
+        '10 4 50 52'
+      ),
     [activeTheme, pointerId, avatarId]
   );
 
   const activePointerSvg = useMemo(
-    () => getCustomCombinedCursorMarkup(pointerId, avatarId, 'mob-ptr-cur', 'cursor'),
+    () =>
+      formatStudioThumbSvg(
+        getCustomCombinedCursorMarkup(pointerId, avatarId, 'mob-ptr-cur', 'cursor'),
+        '12 5 24 26'
+      ),
     [pointerId, avatarId]
   );
 
   const activeAvatarSvg = useMemo(
-    () => getCustomCombinedCursorMarkup(pointerId, avatarId, 'mob-avt-cur', 'avatar'),
+    () =>
+      formatStudioThumbSvg(
+        getCustomCombinedCursorMarkup(pointerId, avatarId, 'mob-avt-cur', 'avatar'),
+        '26 22 38 36'
+      ),
     [pointerId, avatarId]
   );
   const [offlineReady, setOfflineReady] = useState<boolean>(() =>
@@ -623,9 +650,9 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
           </div>
 
           <div className="rounded-xl bg-[#0f111a] border border-slate-800/90 p-3 flex items-center gap-3 shadow-inner">
-            <div className="w-16 h-14 rounded-lg bg-[#161925] border border-slate-700/70 flex items-center justify-center shrink-0 overflow-hidden">
+            <div className="w-16 h-14 p-1 rounded-lg bg-[#161925] border border-slate-700/70 flex items-center justify-center shrink-0 overflow-hidden">
               <div
-                className="pointer-events-none select-none transform scale-90"
+                className="w-full h-full pointer-events-none select-none"
                 dangerouslySetInnerHTML={{ __html: liveStageSvg }}
               />
             </div>
@@ -650,14 +677,16 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
             selectedName={activeTheme.name}
             selectedSub={activeTheme.tag}
             selectedSvg={activeThemeSvg}
-            svgScaleClass="scale-[0.65]"
             isOpen={openStudioPicker === 'theme'}
             onToggle={() => setOpenStudioPicker((prev) => (prev === 'theme' ? null : 'theme'))}
             options={CURSOR_THEMES.map((t) => ({
               id: t.id,
               name: t.name,
               subtitle: t.description,
-              svg: getCursorSvgMarkup(t, `mob-theme-${t.id}`, 'combined', pointerId, avatarId, 1),
+              svg: formatStudioThumbSvg(
+                getCursorSvgMarkup(t, `mob-theme-${t.id}`, 'combined', pointerId, avatarId, 1),
+                '10 4 50 52'
+              ),
             }))}
             onSelect={(item) => {
               setCursorId(item.id);
@@ -680,7 +709,10 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
               id: p.id,
               name: p.name,
               subtitle: p.description,
-              svg: getCustomCombinedCursorMarkup(p.id, avatarId, `mob-ptr-${p.id}`, 'cursor'),
+              svg: formatStudioThumbSvg(
+                getCustomCombinedCursorMarkup(p.id, avatarId, `mob-ptr-${p.id}`, 'cursor'),
+                '12 5 24 26'
+              ),
             }))}
             onSelect={(item) => {
               setPointerId(item.id);
@@ -703,7 +735,10 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
               id: a.id,
               name: a.name,
               subtitle: a.description,
-              svg: getCustomCombinedCursorMarkup(pointerId, a.id, `mob-avt-${a.id}`, 'avatar'),
+              svg: formatStudioThumbSvg(
+                getCustomCombinedCursorMarkup(pointerId, a.id, `mob-avt-${a.id}`, 'avatar'),
+                '26 22 38 36'
+              ),
             }))}
             onSelect={(item) => {
               setAvatarId(item.id);
