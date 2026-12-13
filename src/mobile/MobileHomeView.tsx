@@ -853,7 +853,14 @@ export const MobileHomeView: React.FC<MobileHomeViewProps> = ({
                     : 'bg-white/60 border-slate-300'
                     }`}
                 >
-                  <p className="text-xs font-bold text-slate-900">Fresher / Student</p>
+                  <div className="flex items-center justify-between">
+                    <p className="text-xs font-bold text-slate-900">Fresher / Student</p>
+                    {(persona.employmentStatus || 'fresher') === 'fresher' && (
+                      <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">
+                        Active
+                      </span>
+                    )}
+                  </div>
                   <p className="text-[11px] text-slate-600">
                     Current CTC: 0 LPA • Immediate joiner (0 days)
                   </p>
@@ -879,6 +886,12 @@ export const MobileHomeView: React.FC<MobileHomeViewProps> = ({
                   </p>
                 </button>
               </div>
+
+              {(persona.employmentStatus || 'fresher') === 'fresher' && (
+                <p className="text-[10px] text-emerald-800 bg-emerald-50/80 border border-emerald-200/80 rounded-xl px-3 py-2 leading-relaxed">
+                  Fresher auto-fill configured: Questions asking for &quot;Current CTC&quot; will be filled with 0 LPA (or ₹0 INR), and &quot;Notice Period&quot; with 0 days.
+                </p>
+              )}
 
               <div className="grid grid-cols-2 gap-2">
                 <label className="flex flex-col gap-1">
@@ -920,8 +933,15 @@ export const MobileHomeView: React.FC<MobileHomeViewProps> = ({
                 />
               </label>
 
+              <div className="pt-1 border-t border-slate-200/60 flex flex-col gap-1.5">
+                <span className="text-xs font-bold text-slate-900">Notice status &amp; joining dates</span>
+                <span className="text-[10px] text-slate-500">
+                  Joining availability and serving notice are different facts. Leave unknown dates blank.
+                </span>
+              </div>
+
               <label className="flex flex-col gap-1">
-                <span className="text-[11px] font-semibold text-slate-600">Notice Status</span>
+                <span className="text-[11px] font-semibold text-slate-600">Notice status</span>
                 <select
                   value={persona.noticeStatus || ''}
                   onChange={(e) =>
@@ -1103,6 +1123,11 @@ export const MobileHomeView: React.FC<MobileHomeViewProps> = ({
               <h2 className="text-sm font-bold text-[#09090B]">
                 <span className="font-mono text-slate-500 mr-1.5">08</span>AutoApply Launch Hub
               </h2>
+              <p className="text-[11px] text-slate-600">
+                {persona.applyMode === 'normal'
+                  ? 'Searches & applies to external portal / company site postings'
+                  : 'Searches & applies to in-platform Easy Apply postings'}
+              </p>
               <div className="grid grid-cols-2 gap-1.5">
                 {(['easy', 'normal'] as ApplyMode[]).map((mode) => (
                   <button
@@ -1196,6 +1221,9 @@ export const MobileHomeView: React.FC<MobileHomeViewProps> = ({
                         </button>
                       ))}
                     </div>
+                    <p className="text-[10px] text-slate-500 leading-relaxed">
+                      Uses natural typing, pointer movement, and reading pauses while respecting site checkpoints.
+                    </p>
                   </>
                 )}
               </div>
@@ -1205,7 +1233,7 @@ export const MobileHomeView: React.FC<MobileHomeViewProps> = ({
                 <div>
                   <p className="text-xs font-bold text-slate-900">Submission Check Notices</p>
                   <p className="text-[10px] text-slate-500">
-                    When OFF, confirmation is checked automatically without asking.
+                    Show or hide &quot;Checking a previous submission&quot; prompt. When OFF, confirmation is checked automatically without asking.
                   </p>
                 </div>
                 <button
@@ -1249,6 +1277,9 @@ export const MobileHomeView: React.FC<MobileHomeViewProps> = ({
                     <p className="text-[10px] text-slate-600">Recommended • Saved logins</p>
                   </button>
                 </div>
+                <p className="text-[10px] text-slate-500 leading-relaxed">
+                  Chrome opens in its own window. Its saved logins are separate from the in-app browser and your personal Chrome profile.
+                </p>
               </div>
 
               <button
