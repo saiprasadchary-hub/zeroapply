@@ -10,6 +10,7 @@ on:
       - 'AgentBrowser/**'
       - 'capacitor.config.*'
       - 'package.json'
+      - '.github/workflows/android-apk.yml'
   workflow_dispatch:
 
 jobs:
