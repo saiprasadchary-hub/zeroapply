@@ -108,7 +108,7 @@ export const DISMISS_INTERRUPTING_MODALS_SCRIPT = `
   }
 
   // 1. Discard Application Confirmation (e.g. LinkedIn "Discard application?" / "Save as draft?")
-  const discardDialog = document.querySelector('[role="alertdialog"], .artdeco-modal--layer-default');
+  const discardDialog = document.querySelector('[role="alertdialog"], .artdeco-modal--layer-default, dialog[open]');
   // Check for discard confirmation buttons directly
   const allDiscardBtns = Array.from(document.querySelectorAll('button, [role="button"]')).filter(btn => {
     const t = (btn.textContent || '').trim().toLowerCase();
@@ -260,6 +260,7 @@ export async function ensureAllModalsClosed(webview: WebviewTarget): Promise<voi
           '.jobs-easy-apply-modal button.artdeco-modal__dismiss, ' +
           'button.artdeco-modal__dismiss, ' +
           '[data-test-modal-close-btn], button[aria-label*="Dismiss" i], button[aria-label*="Close" i], ' +
+          'dialog[open] header button, [role="dialog"] header button, ' +
           'button:has(li-icon[type="cancel-icon"]), button:has(svg[data-test-icon*="close"]), #modal-close-btn'
         )).find(isElementVisible);
         if (closeBtn) {
@@ -278,9 +279,11 @@ export async function ensureAllModalsClosed(webview: WebviewTarget): Promise<voi
       })()
     `);
 
-    await new Promise((r) => setTimeout(r, 400));
+    await new Promise((r) => setTimeout(r, 450));
 
     // Step 2: Dismiss any discard confirmation dialog if it appeared
+    await dismissInterruptingModals(webview);
+    await new Promise((r) => setTimeout(r, 250));
     await dismissInterruptingModals(webview);
   } catch {}
 }

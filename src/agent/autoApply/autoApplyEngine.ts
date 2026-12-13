@@ -421,19 +421,31 @@ export class AutoApplyEngine {
             })()
           `;
 
-          const modalStatus = await view.executeJavaScript<ApplyTriggerResult>(openModalScript).catch((): ApplyTriggerResult => ({ status: 'none' }));
-          const statusType = modalStatus?.status || modalStatus;
+          let modalStatus = await view.executeJavaScript<ApplyTriggerResult>(openModalScript).catch((): ApplyTriggerResult => ({ status: 'none' }));
+          let statusType = modalStatus?.status || modalStatus;
 
           if (statusType === 'easy_apply_triggered') {
             processTracker.recordTabOpened('modal');
             if (platformLabel.toLowerCase().includes('linkedin')) {
               await handleLinkedInJobSafetyReminder(view);
             }
-            // Wait for Easy Apply application modal to fully open and settle before form filling!
+            // Wait for Easy Apply application modal to fully open (up to 3 attempts) before form filling!
             this.notifyStatus('Waiting for Easy Apply modal to fully load...');
-            const modalOpened = await waitForEasyApplyModalOpened(view, 6000);
+            let modalOpened = false;
+            for (let openAttempt = 1; openAttempt <= 3 && this.isRunning; openAttempt++) {
+              modalOpened = await waitForEasyApplyModalOpened(view, 6000);
+              if (modalOpened) break;
+              if (openAttempt < 3) {
+                this.notifyStatus(`Easy Apply modal did not open yet. Retrying (${openAttempt + 1}/3)...`);
+                modalStatus = await view.executeJavaScript<ApplyTriggerResult>(openModalScript).catch((): ApplyTriggerResult => ({ status: 'none' }));
+                statusType = modalStatus?.status || modalStatus;
+                if (statusType !== 'easy_apply_triggered') break;
+              }
+            }
             if (!modalOpened) {
-              this.notifyStatus('Application form did not open. Skipping this job.');
+              this.notifyLog(`Skipping "${cardMeta?.title || 'Job'}": Easy Apply modal did not open after 3 attempts.`, 'warning');
+              this.notifyStatus(`Skipped "${cardMeta?.title || 'Job'}". Moving to next job...`);
+              await ensureAllModalsClosed(view);
               continue;
             }
             if (platformLabel.toLowerCase().includes('linkedin')) {
@@ -462,31 +474,38 @@ export class AutoApplyEngine {
                   }
                 } catch {}
               }
-              const extResult = await normalApplyEngine.executeNormalApply(
-                {
-                  jobTitle: cardMeta?.title || persona.targetRoles[0] || 'Software Engineer',
-                  companyName: cardMeta?.company || 'Target Company',
-                  platform: platformLabel,
-                  externalUrl,
-                  cardIndex,
-                  jobUrl: cardMeta?.url,
-                },
-                persona,
-                {
-                  openTab,
-                  closeTabAndReturn,
-                  notifyStatus: (s) => this.notifyStatus(s),
-                  notifyLog: (m, t) => this.notifyLog(m, t),
-                },
-                {
-                  allowSubmit: effectiveSubmit,
-
-                  stepDelayMs: options.stepDelayMs ?? 650,
-                  maxSteps: 15,
+              let extResult: Awaited<ReturnType<typeof normalApplyEngine.executeNormalApply>> = { outcome: 'skipped', stepsExecuted: 0, fieldsFilled: 0 };
+              for (let extAttempt = 1; extAttempt <= 3 && this.isRunning; extAttempt++) {
+                extResult = await normalApplyEngine.executeNormalApply(
+                  {
+                    jobTitle: cardMeta?.title || persona.targetRoles[0] || 'Software Engineer',
+                    companyName: cardMeta?.company || 'Target Company',
+                    platform: platformLabel,
+                    externalUrl,
+                    cardIndex,
+                    jobUrl: cardMeta?.url,
+                  },
+                  persona,
+                  {
+                    openTab,
+                    closeTabAndReturn,
+                    notifyStatus: (s) => this.notifyStatus(s),
+                    notifyLog: (m, t) => this.notifyLog(m, t),
+                  },
+                  {
+                    allowSubmit: effectiveSubmit,
+                    stepDelayMs: options.stepDelayMs ?? 650,
+                    maxSteps: 15,
+                  }
+                );
+                if (extResult.outcome === 'submitted' || extResult.outcome === 'skipped') break;
+                if (extAttempt < 3 && !options.singleJobOnly) {
+                  this.notifyStatus(`Retrying external application for "${cardMeta?.title || 'Job'}" (${extAttempt + 1}/3)...`);
+                  await new Promise((r) => setTimeout(r, 600));
                 }
-              );
+              }
 
-              if (extResult.outcome === 'skipped') continue;
+              if (!this.isRunning) break;
               if (extResult.outcome === 'submitted') {
                 appliedCount++;
                 processTracker.recordMovingToNext(detectedCards[cardIndex + 1]?.title);
@@ -509,9 +528,15 @@ export class AutoApplyEngine {
                 await new Promise((r) => setTimeout(r, interDelay));
                 continue;
               } else {
-                this.notifyStatus(extResult.error || 'External application needs completion. Keeping tab open.');
-                this.notifyLog(`New tab kept open: application for "${cardMeta?.title || 'Job'}" requires completion before returning to main search list.`, 'warning');
-                break;
+                await closeTabAndReturn?.().catch(() => {});
+                if (options.singleJobOnly) {
+                  this.notifyStatus(extResult.error || 'External application needs completion. Keeping tab open.');
+                  this.notifyLog(`New tab kept open: application for "${cardMeta?.title || 'Job'}" requires completion before returning to main search list.`, 'warning');
+                  break;
+                }
+                this.notifyLog(`Skipping "${cardMeta?.title || 'Job'}" after 3 attempts (${extResult.error || extResult.outcome}). Moving to next job...`, 'warning');
+                this.notifyStatus(`Skipped "${cardMeta?.title || 'Job'}". Moving to next job...`);
+                continue;
               }
             }
 
@@ -527,31 +552,61 @@ export class AutoApplyEngine {
           this.notifyLog(`Easy Apply modal opened for ${cardMeta?.title}. Executing application with 3D Purple Visual Cursor & Local Qwen...`, 'success');
           await new Promise((r) => setTimeout(r, 150));
 
-          // Execute full orchestrated application with 3D Visual Cursor, OmniVision, and Local Qwen 2.5
+          // Execute full orchestrated application up to 3 attempts; if still incomplete, skip cleanly to the next job
           const configuredDelay = options.stepDelayMs ?? 400;
-          const appResult = await orchestrator.runApplication(view, persona, {
-            allowSubmit: effectiveSubmit,
-            companyName: cardMeta?.company,
-            jobTitle: cardMeta?.title,
-            maxSteps: 12,
-            stepDelayMs: configuredDelay,
-            isCancelled: () => !this.isRunning,
-          });
-          this.notifyLog(`Applied to "${cardMeta?.title}": outcome=${appResult.outcome}, fields=${appResult.fieldsFilled}`, 'success');
+          const MAX_JOB_APPLICATION_ATTEMPTS = 3;
+          let appResult: Awaited<ReturnType<typeof orchestrator.runApplication>> = {
+            outcome: 'skipped',
+            stepsExecuted: 0,
+            fieldsFilled: 0,
+            recoveryCount: 0,
+          };
+          let isEasyApplySubmitted = false;
 
-          let isEasyApplySubmitted = appResult.outcome === 'submitted';
+          for (let jobAttempt = 1; jobAttempt <= MAX_JOB_APPLICATION_ATTEMPTS && this.isRunning; jobAttempt++) {
+            appResult = await orchestrator.runApplication(view, persona, {
+              allowSubmit: effectiveSubmit,
+              companyName: cardMeta?.company,
+              jobTitle: cardMeta?.title,
+              maxSteps: 12,
+              stepDelayMs: configuredDelay,
+              isCancelled: () => !this.isRunning,
+            });
+            this.notifyLog(
+              `Attempt ${jobAttempt}/${MAX_JOB_APPLICATION_ATTEMPTS} for "${cardMeta?.title}": outcome=${appResult.outcome}, fields=${appResult.fieldsFilled}`,
+              appResult.outcome === 'submitted' ? 'success' : 'info'
+            );
 
-          if (!isEasyApplySubmitted) {
-            // Robust check: Did submission succeed on the page (e.g. "Applied", "Application was sent", or "Not now" upsell prompt visible)?
-            const pageSubmissionDetected = await view.executeJavaScript<boolean>(SUBMISSION_EVIDENCE_SCRIPT).catch(() => false);
+            isEasyApplySubmitted = appResult.outcome === 'submitted';
+            if (!isEasyApplySubmitted) {
+              const pageSubmissionDetected = await view.executeJavaScript<boolean>(SUBMISSION_EVIDENCE_SCRIPT).catch(() => false);
+              if (pageSubmissionDetected) {
+                isEasyApplySubmitted = true;
+                this.notifyLog(`Submission confirmed via page inspection for "${cardMeta?.title}".`, 'success');
+              }
+            }
 
-            if (pageSubmissionDetected) {
-              isEasyApplySubmitted = true;
-              this.notifyLog(`Submission confirmed via page inspection for "${cardMeta?.title}".`, 'success');
+            if (isEasyApplySubmitted || !this.isRunning || appResult.error?.includes('previous submission')) {
+              break;
+            }
+            if (options.singleJobOnly) {
+              break;
+            }
+            if (jobAttempt < MAX_JOB_APPLICATION_ATTEMPTS) {
+              this.notifyLog(
+                `Retrying "${cardMeta?.title}" (${jobAttempt + 1}/${MAX_JOB_APPLICATION_ATTEMPTS}) to fill remaining details: ${appResult.error || appResult.outcome}`,
+                'warning'
+              );
+              this.notifyStatus(`Retrying "${cardMeta?.title}" (${jobAttempt + 1}/${MAX_JOB_APPLICATION_ATTEMPTS})...`);
+              await new Promise((r) => setTimeout(r, 650));
             }
           }
 
-          processTracker.recordSubmissionCheck(isEasyApplySubmitted, isEasyApplySubmitted ? 'Easy Apply submitted cleanly!' : 'Form advance halted.');
+          processTracker.recordSubmissionCheck(isEasyApplySubmitted, isEasyApplySubmitted ? 'Easy Apply submitted cleanly!' : 'Skipped after 3 attempts.');
+
+          if (!this.isRunning) {
+            break;
+          }
 
           if (isEasyApplySubmitted) {
             appliedCount++;
@@ -675,10 +730,18 @@ export class AutoApplyEngine {
               await ensureAllModalsClosed(view);
               continue;
             }
-            // Unsubmitted / in-progress modal: DO NOT close, DO NOT dismiss! Keep open for user review!
-            this.notifyLog(`Easy Apply for "${cardMeta?.title}" is open on screen (${appResult.outcome}). Modal kept open for user review.`, 'warning');
-            this.notifyStatus(`Application paused for "${cardMeta?.title}": ${this.stopReason || appResult.error || 'Review form on screen.'}`);
-            break;
+            if (options.singleJobOnly) {
+              // Single-job mode keeps modal open for inspection
+              this.notifyLog(`Easy Apply for "${cardMeta?.title}" is open on screen (${appResult.outcome}). Modal kept open for user review.`, 'warning');
+              this.notifyStatus(`Application paused for "${cardMeta?.title}": ${this.stopReason || appResult.error || 'Review form on screen.'}`);
+              break;
+            }
+            // Batch mode: after 3 unsuccessful attempts, dismiss the modal cleanly and advance to the next job
+            this.notifyLog(`Skipping "${cardMeta?.title}" after ${MAX_JOB_APPLICATION_ATTEMPTS} attempts (${appResult.error || appResult.outcome}). Closing modal and moving to next job...`, 'warning');
+            this.notifyStatus(`Skipped "${cardMeta?.title}" after 3 tries. Moving to next job...`);
+            await ensureAllModalsClosed(view);
+            await new Promise((r) => setTimeout(r, 400));
+            continue;
           }
         }
 
