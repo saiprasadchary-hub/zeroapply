@@ -232,7 +232,7 @@ const MainDashboard: React.FC = () => {
   const [showFullMobileAudit, setShowFullMobileAudit] = useState(false);
 
   return (
-    <div className="relative isolate flex flex-col h-[100dvh] w-screen overflow-hidden bg-transparent md:bg-[#f7f9fd] md:dark:bg-[#090d16] max-md:pt-[env(safe-area-inset-top,0px)] font-sans text-on-surface dark:text-slate-100">
+    <div className="relative isolate flex flex-col h-[100dvh] w-screen overflow-hidden bg-transparent md:bg-[#f7f9fd] md:dark:bg-[#050811] max-md:pt-[env(safe-area-inset-top,0px)] font-sans text-on-surface dark:text-slate-200">
       <LiquidGlassCanvas paused={activeTab === 'browser'} />
       {/* Top Navigation Header with Tab Switcher */}
       <Header activeTab={activeTab} setActiveTab={setActiveTab} attentionCount={unansweredCount} />

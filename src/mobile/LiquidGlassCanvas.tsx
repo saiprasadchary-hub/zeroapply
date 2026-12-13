@@ -66,9 +66,13 @@ vec3 sampleCaustics(vec2 cssPos) {
   lightCol = mix(lightCol, vec3(0.32, 0.43, 0.58), smoothstep(0.16, 0.68, caustic) * 0.62);
   lightCol = mix(lightCol, vec3(1.0), smoothstep(0.55, 0.95, caustic) * 0.90);
 
-  vec3 darkCol = mix(vec3(0.032, 0.048, 0.090), vec3(0.068, 0.112, 0.196), baseGrad * 0.82);
-  darkCol = mix(darkCol, vec3(0.015, 0.024, 0.050), smoothstep(0.14, 0.65, caustic) * 0.55);
-  darkCol = mix(darkCol, vec3(0.26, 0.46, 0.72), smoothstep(0.55, 0.95, caustic) * 0.68);
+  vec3 darkCol = mix(vec3(0.024, 0.039, 0.075), vec3(0.055, 0.094, 0.165), baseGrad * 0.82);
+  darkCol = mix(darkCol, vec3(0.165, 0.29, 0.463), smoothstep(0.18, 0.68, caustic) * 0.58);
+  darkCol = mix(darkCol, vec3(0.83, 0.91, 1.0), smoothstep(0.60, 0.96, caustic) * 0.68);
+  vec2 gridPos = vec2(cssPos.x, cssPos.y + uScrollY * 0.28);
+  vec2 gridCell = mod(gridPos, 72.0);
+  float gridLine = max(step(gridCell.x, 1.0), step(gridCell.y, 1.0));
+  darkCol += vec3(0.85, 0.92, 1.0) * (gridLine * 0.035);
   return mix(lightCol, darkCol, uDark);
 }
 
@@ -91,8 +95,11 @@ void main() {
 
     // Contact shadow offset +10px downward
     float shadowD = sdRoundedBox(cssPos - (rect.xy + vec2(0.0, 10.0)), rect.zw, rad);
-    float shadowAlpha = smoothstep(28.0, -3.0, shadowD) * mix(0.14, 0.34, uDark);
-    bg = mix(bg, bg * mix(vec3(0.74, 0.78, 0.85), vec3(0.28, 0.32, 0.42), uDark), shadowAlpha);
+    float lightShadowAlpha = smoothstep(28.0, -3.0, shadowD) * 0.14;
+    vec3 lightShadowedBg = mix(bg, bg * vec3(0.74, 0.78, 0.85), lightShadowAlpha);
+    float darkShadowMask = smoothstep(28.0, -3.0, shadowD) * 0.34;
+    vec3 darkShadowedBg = bg * (1.0 - darkShadowMask);
+    bg = mix(lightShadowedBg, darkShadowedBg, uDark);
 
     float d = sdRoundedBox(cssPos - rect.xy, rect.zw, rad);
     if (d < minD) {
@@ -134,18 +141,17 @@ void main() {
   float b = sampleCaustics(baseSample + offset * (1.0 + DISPERSION)).b;
   vec3 glassCol = vec3(r, g, b);
 
-  // Interior frosted crystal veil (light studio crystal vs smoked dark sapphire obsidian)
+  // Light-Studio Crystal Veil & Inner Bevel vs. Dark Smoked-Glass Legibility Taming
   float interior = 1.0 - m * 0.72;
-  vec3 veilColor = mix(vec3(0.976, 0.984, 0.996), vec3(0.072, 0.102, 0.168), uDark);
-  float veilStrength = mix(0.36, 0.48, uDark) * interior;
-  glassCol = mix(glassCol, veilColor, veilStrength);
-
-  // Inner bevel shadow (0px..6.2px)
+  vec3 lightGlass = mix(glassCol, vec3(0.976, 0.984, 0.996), 0.36 * interior);
   float bevelMask = smoothstep(6.2, 1.4, distInsideEdge) * smoothstep(0.0, 1.8, distInsideEdge);
   float downwardWeight = 0.42 + 0.58 * max(dot(n, vec2(0.15, 1.0)), 0.0);
-  glassCol -= vec3(0.062, 0.056, 0.048) * bevelMask * downwardWeight * mix(1.0, 0.55, uDark);
+  lightGlass -= vec3(0.062, 0.056, 0.048) * bevelMask * downwardWeight;
 
-  // Pointer-tracked specular rim + studio key reflection
+  vec3 darkGlass = glassCol + vec3(0.025, 0.032, 0.048) * (0.45 + 0.55 * m);
+  darkGlass -= max(darkGlass - 0.58, 0.0) * 0.7;
+
+  // Pointer-tracked specular rim + opposite-edge bounce + studio/ambient reflection
   vec2 toPtr = uPointer - cssPos;
   float ptrLen = length(toPtr);
   vec2 ptrDir = ptrLen > 1.0 ? toPtr / ptrLen : normalize(vec2(-0.35, -0.94));
@@ -155,11 +161,17 @@ void main() {
   float backSpec = pow(max(dot(-n, lightDir), 0.0), 5.0) * 0.42;
   float topKey = pow(max(dot(n, normalize(vec2(-0.35, -0.94))), 0.0), 3.0);
 
-  float outerRim = smoothstep(3.4, 0.0, distInsideEdge);
+  float rimLine = smoothstep(3.4, 0.0, distInsideEdge);
   float rimGlow = pow(m, 2.2) * 0.36;
-  float specWeight = (frontSpec + backSpec + topKey * 0.45) * (outerRim + rimGlow) * HIGHLIGHT * mix(0.78, 0.46, uDark);
-  vec3 specTint = mix(vec3(1.0), vec3(0.58, 0.76, 1.0), uDark);
-  glassCol = mix(glassCol, specTint, clamp(specWeight, 0.0, 1.0));
+
+  float lightSpecWeight = (frontSpec + backSpec + topKey * 0.45) * (rimLine + rimGlow) * HIGHLIGHT * 0.78;
+  lightGlass = mix(lightGlass, vec3(1.0), clamp(lightSpecWeight, 0.0, 1.0));
+
+  float ambientRim = 0.14;
+  float darkSpecStrength = (frontSpec + backSpec) * (rimLine * 1.15 + rimGlow) + ambientRim * rimLine;
+  darkGlass += vec3(0.95, 0.98, 1.0) * darkSpecStrength * HIGHLIGHT * (0.55 + 0.45 * uPointerActive);
+
+  glassCol = mix(lightGlass, darkGlass, uDark);
 
   float edgeAlpha = smoothstep(0.5, -0.5, minD);
   vec3 finalCol = mix(bg, clamp(glassCol, 0.0, 1.0), edgeAlpha);

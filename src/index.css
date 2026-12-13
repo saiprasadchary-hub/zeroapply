@@ -787,8 +787,13 @@ html[data-text-size="large"] {
 }
 
 html.dark body {
-  background-color: #070b14;
-  color: #f1f5f9;
+  background-color: #050811;
+  color: #cbd5e1;
+}
+
+html.dark .text-emerald-700,
+html.dark .text-emerald-600 {
+  color: #34d399 !important;
 }
 
 html.dark header,
@@ -845,7 +850,14 @@ html.dark .border-zinc-200,
 html.dark .border-zinc-200\/80,
 html.dark .border-zinc-200\/90,
 html.dark .border-zinc-100 {
-  border-color: rgba(148, 163, 184, 0.22) !important;
+  border-color: rgba(255, 255, 255, 0.14) !important;
+}
+
+html.dark h1,
+html.dark h2,
+html.dark h3,
+html.dark h4 {
+  letter-spacing: 0.01em;
 }
 
 /* Keep toggle switch thumb knobs crisp white in dark mode */
