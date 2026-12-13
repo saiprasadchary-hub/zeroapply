@@ -34,7 +34,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   cursorBadgeVisible: true,
   liveHudVisible: true,
   liveAgentActivityVisible: true,
-  agentControlBarVisible: true,
+  agentControlBarVisible: false,
   submissionCheckPromptVisible: false,
   reducedMotion: false,
   liquidGlassEnabled: true,
@@ -68,7 +68,7 @@ export function loadStoredSettings(): AppSettings {
           agentControlBarVisible:
             parsed.agentControlBarVisible !== undefined
               ? Boolean(parsed.agentControlBarVisible)
-              : true,
+              : false,
           submissionCheckPromptVisible: Boolean(parsed.submissionCheckPromptVisible),
           liquidGlassEnabled:
             parsed.liquidGlassEnabled !== undefined
@@ -157,7 +157,7 @@ export function isLiveAgentActivityEnabled(): boolean {
 }
 
 export function isAgentControlBarEnabled(): boolean {
-  return loadStoredSettings().agentControlBarVisible !== false;
+  return loadStoredSettings().agentControlBarVisible === true;
 }
 
 export function isLiveAgentInspectorEnabled(): boolean {
