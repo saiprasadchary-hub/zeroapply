@@ -863,12 +863,12 @@ export class AutoApplyOrchestrator {
 
                 const fillRes = await fillField(webview, ff, answerVal, persona, options.isCancelled);
                 if (fillRes.success) totalFieldsFilled++;
-                await new Promise((r) => setTimeout(r, 250));
+                await new Promise((r) => setTimeout(r, 120));
               }
             }
           }
 
-          await new Promise((r) => setTimeout(r, 350));
+          await new Promise((r) => setTimeout(r, 150));
           audit = await auditFormFields(webview);
         }
 

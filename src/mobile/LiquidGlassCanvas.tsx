@@ -280,6 +280,9 @@ export const LiquidGlassCanvas: React.FC<LiquidGlassCanvasProps> = ({ paused = f
     let rectsDirty = true;
     let rafId = 0;
     let isHidden = document.hidden;
+    let maxViewportHeight = window.innerHeight;
+    let isKeyboardOpen = false;
+    let lastDrawMs = 0;
 
     const reducedMotionMq = window.matchMedia('(prefers-reduced-motion: reduce)');
     let prefersReduced = reducedMotionMq.matches || rootEl.classList.contains('reduce-motion');
@@ -435,7 +438,25 @@ export const LiquidGlassCanvas: React.FC<LiquidGlassCanvasProps> = ({ paused = f
     });
     htmlObserver.observe(rootEl, { attributes: true, attributeFilter: ['class'] });
 
+    const checkKeyboard = () => {
+      const vvHeight = window.visualViewport?.height ?? window.innerHeight;
+      if (window.innerHeight > maxViewportHeight) {
+        maxViewportHeight = window.innerHeight;
+      }
+      const nextKb = vvHeight < maxViewportHeight * 0.78;
+      if (nextKb !== isKeyboardOpen) {
+        isKeyboardOpen = nextKb;
+        if (!isKeyboardOpen) {
+          rectsDirty = true;
+          dirty = true;
+          scheduleFrame();
+        }
+      }
+    };
+
     window.addEventListener('resize', resizeCanvas, { passive: true });
+    window.addEventListener('resize', checkKeyboard, { passive: true });
+    window.visualViewport?.addEventListener('resize', checkKeyboard, { passive: true });
     window.addEventListener('scroll', onScroll, { passive: true, capture: true });
     window.addEventListener('pointermove', onPointerMove, { passive: true });
     document.addEventListener('pointerleave', onPointerLeave, { passive: true });
@@ -451,7 +472,13 @@ export const LiquidGlassCanvas: React.FC<LiquidGlassCanvasProps> = ({ paused = f
 
     const renderFrame = (now: number) => {
       rafId = 0;
-      if (isHidden || pausedRef.current || !isMobileViewport()) return;
+      if (isHidden || pausedRef.current || isKeyboardOpen || !isMobileViewport()) return;
+
+      const isHighResponse = dirty || targetPtrActive > 0.1 || Math.abs(targetPtrX - ptrX) > 0.5;
+      if (!isHighResponse && now - lastDrawMs < 32) {
+        scheduleFrame();
+        return;
+      }
 
       const dt = Math.min((now - lastTime) / 1000, 0.1);
       lastTime = now;
@@ -485,6 +512,7 @@ export const LiquidGlassCanvas: React.FC<LiquidGlassCanvasProps> = ({ paused = f
         gl.uniform1fv(uRadii, radiiBuf);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
         dirty = false;
+        lastDrawMs = now;
       }
 
       if (!prefersReduced || Math.abs(targetPtrActive - ptrActive) > 0.01) {
@@ -493,7 +521,7 @@ export const LiquidGlassCanvas: React.FC<LiquidGlassCanvasProps> = ({ paused = f
     };
 
     const scheduleFrame = () => {
-      if (!rafId && !isHidden && !pausedRef.current) {
+      if (!rafId && !isHidden && !pausedRef.current && !isKeyboardOpen) {
         rafId = requestAnimationFrame(renderFrame);
       }
     };
@@ -503,6 +531,8 @@ export const LiquidGlassCanvas: React.FC<LiquidGlassCanvasProps> = ({ paused = f
     return () => {
       if (rafId) cancelAnimationFrame(rafId);
       window.removeEventListener('resize', resizeCanvas);
+      window.removeEventListener('resize', checkKeyboard);
+      window.visualViewport?.removeEventListener('resize', checkKeyboard);
       window.removeEventListener('scroll', onScroll, true);
       window.removeEventListener('pointermove', onPointerMove);
       document.removeEventListener('pointerleave', onPointerLeave);

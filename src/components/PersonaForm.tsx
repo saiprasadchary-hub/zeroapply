@@ -1447,7 +1447,7 @@ export const PersonaForm: React.FC<PersonaFormProps> = ({
                 ) : (
                   <>
                     <img
-                      src="/zeroapply-logo.png"
+                      src="./logo.png"
                       alt="ZeroApply"
                       className="w-4 h-4 object-contain shrink-0"
                     />

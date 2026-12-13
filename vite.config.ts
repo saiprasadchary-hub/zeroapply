@@ -12,6 +12,18 @@ const SW_EXCLUDED_FILES = new Set([
   'KSPChary_Google_APM_2027.pdf',
 ]);
 
+const SKIP_DIST_PUBLIC_FILES = new Set([
+  'models',
+  'logo.icns',
+  'logo.ico',
+  'KSPChary_Google_APM_2027.pdf',
+]);
+
+function isCoreAppShellAsset(relPath: string): boolean {
+  if (!relPath.startsWith('./assets/')) return true;
+  return /^(\.\/assets\/)(index|react|rolldown-runtime|icons|firebase-core|firebase-auth|MobileNotificationsView|MobileSettingsView|ats|cursor-assets)-/.test(relPath);
+}
+
 function collectDistAssets(dir: string, rootDir: string): string[] {
   const results: string[] = [];
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -22,8 +34,10 @@ function collectDistAssets(dir: string, rootDir: string): string[] {
       continue;
     }
     if (SW_EXCLUDED_FILES.has(entry.name) || entry.name.endsWith('.map')) continue;
-    const rel = path.relative(rootDir, fullPath).split(path.sep).join('/');
-    results.push(`./${rel}`);
+    const rel = `./${path.relative(rootDir, fullPath).split(path.sep).join('/')}`;
+    if (isCoreAppShellAsset(rel)) {
+      results.push(rel);
+    }
   }
   return results;
 }
@@ -141,7 +155,7 @@ const copyPublicAssets = {
   closeBundle(): void {
     if (!fs.existsSync('dist')) return;
     for (const entry of fs.readdirSync('public')) {
-      if (entry === 'models') continue;
+      if (SKIP_DIST_PUBLIC_FILES.has(entry)) continue;
       fs.cpSync(path.join('public', entry), path.join('dist', entry), { recursive: true });
     }
     // Prepend polyfills into PDF Web Worker bundle so pdfjs works on Android WebView < 122
@@ -205,6 +219,7 @@ export default defineConfig({
           if (id.includes('/src/resume/') || id.includes('/src/resume-autofill/')) return 'resume';
           if (id.includes('/src/cursors/') || id.includes('/src/assets/')) return 'cursor-assets';
           if (id.includes('/src/ats/')) return 'ats';
+          if (id.includes('/AgentBrowser/')) return 'agent-browser';
         },
       },
     },

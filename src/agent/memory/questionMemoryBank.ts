@@ -74,8 +74,16 @@ export function tokenize(text: string): string[] {
 export class QuestionMemoryBank {
   private static instance: QuestionMemoryBank | null = null;
   private memory = new Map<string, MemoryEntry>();
+  private tokenIndex = new Map<string, Set<string>>();
 
   private readonly storageKey: string;
+
+  private setIndexedEntry(key: string, entry: MemoryEntry): void {
+    this.memory.set(key, entry);
+    if (!this.scope) {
+      this.tokenIndex.set(key, new Set(tokenize(key)));
+    }
+  }
 
   public constructor(private readonly scope?: string, private readonly persistent = true) {
     let hash = 2166136261;
@@ -108,7 +116,7 @@ export class QuestionMemoryBank {
     if (!key || answer === undefined || answer === null || String(answer).trim() === '') return;
 
     const existing = this.memory.get(key);
-    this.memory.set(key, {
+    this.setIndexedEntry(key, {
       answer: String(answer).trim(),
       source,
       confidence,
@@ -132,6 +140,7 @@ export class QuestionMemoryBank {
 
   public clear(): void {
     this.memory.clear();
+    this.tokenIndex.clear();
     this.saveToStorage();
   }
 
@@ -274,7 +283,7 @@ export class QuestionMemoryBank {
         continue;
       }
 
-      const keyTokens = new Set(tokenize(key));
+      const keyTokens = this.tokenIndex.get(key) ?? new Set(tokenize(key));
       let intersection = 0;
       for (const token of targetTokens) {
         if (keyTokens.has(token)) intersection++;
@@ -336,7 +345,7 @@ export class QuestionMemoryBank {
       let count = 0;
       for (const item of parsed) {
         if (Array.isArray(item) && item.length === 2 && typeof item[0] === 'string' && item[1]?.answer) {
-          this.memory.set(item[0], item[1]);
+          this.setIndexedEntry(item[0], item[1]);
           count++;
         }
       }
@@ -375,7 +384,7 @@ export class QuestionMemoryBank {
           if (Array.isArray(parsed)) {
             for (const item of parsed) {
               if (Array.isArray(item) && item.length === 2 && typeof item[0] === 'string' && item[1]?.answer) {
-                this.memory.set(item[0], item[1]);
+                this.setIndexedEntry(item[0], item[1]);
               }
             }
           }

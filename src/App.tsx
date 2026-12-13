@@ -3,8 +3,6 @@ import type { PersonaData } from './types';
 import { Header } from './components/Header';
 import { StorageHealthGuard } from './components/StorageHealthGuard';
 import { hasSecureStorageFailure } from './services/secureStorage';
-import { PersonaForm } from './components/PersonaForm';
-import { AgentBrowser } from '../AgentBrowser';
 import { CheckCircle2, X, Bot } from 'lucide-react';
 import { type NavTab } from './components/MobileBottomNav';
 import {
@@ -23,6 +21,12 @@ import { QuestionMemoryBank } from './agent/memory/questionMemoryBank';
 
 const ApplicationDashboard = lazy(() =>
   import('./components/ApplicationDashboard').then((m) => ({ default: m.ApplicationDashboard }))
+);
+const PersonaForm = lazy(() =>
+  import('./components/PersonaForm').then((m) => ({ default: m.PersonaForm }))
+);
+const AgentBrowser = lazy(() =>
+  import('../AgentBrowser').then((m) => ({ default: m.AgentBrowser }))
 );
 const SubmissionCheck = lazy(() =>
   import('./components/SubmissionCheck').then((m) => ({ default: m.SubmissionCheck }))
@@ -73,17 +77,27 @@ const DEFAULT_PERSONA: PersonaData = {
 
 const MainDashboard: React.FC = () => {
   const { user } = useAuth();
-  const [activeTab, setActiveTab] = useState<NavTab>('dashboard');
+  const [activeTab, setActiveTabState] = useState<NavTab>('dashboard');
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [leftWidth, setLeftWidth] = useState(30); // percentage for PersonaForm on desktop
   const [pendingBrowserAction, setPendingBrowserAction] = useState<{ action: 'search' | 'fillApply' | 'autoApply'; platform: PlatformId; timestamp: number } | null>(null);
   const [isAutoApplying, setIsAutoApplying] = useState(false);
   const [stopAutoApplySignal, setStopAutoApplySignal] = useState(0);
   const [unansweredCount, setUnansweredCount] = useState<number>(() => unansweredQuestionsStore.getPendingCount());
+  const [browserMounted, setBrowserMounted] = useState(false);
+
+  const setActiveTab = useCallback((nextTab: NavTab) => {
+    if (nextTab === 'browser') setBrowserMounted(true);
+    setActiveTabState(nextTab);
+  }, []);
+  const [isDesktopViewport, setIsDesktopViewport] = useState<boolean>(
+    () => typeof window === 'undefined' || window.innerWidth >= 768
+  );
   const isResizingRef = useRef(false);
   const toastTimerRef = useRef<NodeJS.Timeout | null>(null);
   const cloudProfilesLoadedRef = useRef(false);
   const cloudProfileMigrationRef = useRef<string | null>(null);
+  const lastSyncedPersonaJsonRef = useRef<string>('');
 
   // Initialize Persona Data with local Active Profile and Firebase Cloud Firestore
   const [persona, setPersona] = useState<PersonaData>(() => {
@@ -137,10 +151,21 @@ const MainDashboard: React.FC = () => {
     });
   }, [user?.uid]);
 
-  // Save Persona changes automatically to Firebase Cloud Firestore
+  useEffect(() => {
+    const onResize = () => setIsDesktopViewport(window.innerWidth >= 768);
+    window.addEventListener('resize', onResize, { passive: true });
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  // Save Persona changes automatically to Firebase Cloud Firestore only when serialized data changed
   useEffect(() => {
     if (!user?.uid || !(persona.fullName || persona.email || persona.techStack.length > 0)) return;
-    const timer = setTimeout(() => void FirebaseCloudSync.savePersona(persona, user.uid), 800);
+    const serialized = JSON.stringify(persona);
+    if (serialized === lastSyncedPersonaJsonRef.current) return;
+    const timer = setTimeout(() => {
+      lastSyncedPersonaJsonRef.current = serialized;
+      void FirebaseCloudSync.savePersona(persona, user.uid);
+    }, 800);
     return () => clearTimeout(timer);
   }, [persona, user?.uid]);
 
@@ -176,7 +201,7 @@ const MainDashboard: React.FC = () => {
     };
     window.addEventListener('zeroapply_navigate_tab', handleNav);
     return () => window.removeEventListener('zeroapply_navigate_tab', handleNav);
-  }, []);
+  }, [setActiveTab]);
 
   const triggerToast = useCallback((msg: string) => {
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
@@ -262,61 +287,71 @@ const MainDashboard: React.FC = () => {
           />
         </div>
 
-        {/* Desktop Persona Section */}
-        <section
-          style={{ '--persona-width': `${leftWidth}%` } as React.CSSProperties}
-          className="hidden md:flex w-full md:w-[var(--persona-width)] bg-surface flex-col overflow-y-auto border-r border-outline-variant shrink-0 transition-none"
-        >
-          <PersonaForm
-            persona={persona}
-            setPersona={setPersona}
-            onSaveToast={triggerToast}
-            onNavigateToResume={() => setActiveTab('resume')}
-            isAutoApplying={isAutoApplying}
-            onStopAutoApply={handleStopAutoApply}
-            onLaunchBrowser={(action, platform) => {
-              setPendingBrowserAction({ action, platform, timestamp: Date.now() });
-              setActiveTab('browser');
-              triggerToast(
-                action === 'search'
-                  ? `Searching ${platform} for listings...`
-                  : action === 'autoApply'
-                  ? `🚀 Full Auto-Apply launched for ${platform} (Searching & Applying)!`
-                  : `Autonomous Fill & Apply started for ${platform}!`
-              );
-            }}
-          />
-        </section>
+        {/* Desktop Persona Section (skipped on mobile viewports to avoid downloading desktop code) */}
+        {isDesktopViewport && (
+          <>
+            <section
+              style={{ '--persona-width': `${leftWidth}%` } as React.CSSProperties}
+              className="hidden md:flex w-full md:w-[var(--persona-width)] bg-surface flex-col overflow-y-auto border-r border-outline-variant shrink-0 transition-none"
+            >
+              <Suspense fallback={null}>
+                <PersonaForm
+                  persona={persona}
+                  setPersona={setPersona}
+                  onSaveToast={triggerToast}
+                  onNavigateToResume={() => setActiveTab('resume')}
+                  isAutoApplying={isAutoApplying}
+                  onStopAutoApply={handleStopAutoApply}
+                  onLaunchBrowser={(action, platform) => {
+                    setPendingBrowserAction({ action, platform, timestamp: Date.now() });
+                    setActiveTab('browser');
+                    triggerToast(
+                      action === 'search'
+                        ? `Searching ${platform} for listings...`
+                        : action === 'autoApply'
+                        ? `🚀 Full Auto-Apply launched for ${platform} (Searching & Applying)!`
+                        : `Autonomous Fill & Apply started for ${platform}!`
+                    );
+                  }}
+                />
+              </Suspense>
+            </section>
 
-        {/* Desktop Draggable Resizer */}
-        <div
-          onMouseDown={() => {
-            isResizingRef.current = true;
-            document.body.style.cursor = 'col-resize';
-            document.body.style.userSelect = 'none';
-          }}
-          className="hidden md:block resizer w-1.5 surgical-line h-full z-30 shrink-0 select-none cursor-col-resize hover:bg-cyan-400 transition-colors"
-          title="Drag to resize panes"
-        />
+            {/* Desktop Draggable Resizer */}
+            <div
+              onMouseDown={() => {
+                isResizingRef.current = true;
+                document.body.style.cursor = 'col-resize';
+                document.body.style.userSelect = 'none';
+              }}
+              className="hidden md:block resizer w-1.5 surgical-line h-full z-30 shrink-0 select-none cursor-col-resize hover:bg-cyan-400 transition-colors"
+              title="Drag to resize panes"
+            />
 
-        {/* Desktop Application Insights Section */}
-        <section className="hidden md:flex flex-1 bg-white flex-col h-full overflow-hidden">
-          <Suspense fallback={null}>
-            <ApplicationDashboard />
-          </Suspense>
-        </section>
+            {/* Desktop Application Insights Section */}
+            <section className="hidden md:flex flex-1 bg-white flex-col h-full overflow-hidden">
+              <Suspense fallback={null}>
+                <ApplicationDashboard />
+              </Suspense>
+            </section>
+          </>
+        )}
       </main>
 
       <main className={`flex-1 flex overflow-hidden relative max-md:pb-[86px] md:pb-0 ${activeTab === 'browser' ? 'mobile-tab-enter' : 'hidden'}`}>
-        <AgentBrowser
-          active={activeTab === 'browser'}
-          persona={persona}
-          onSaveToast={triggerToast}
-          pendingAction={pendingBrowserAction}
-          onNavigateToTab={setActiveTab}
-          onAutoApplyingChange={setIsAutoApplying}
-          stopSignal={stopAutoApplySignal}
-        />
+        {browserMounted && (
+          <Suspense fallback={null}>
+            <AgentBrowser
+              active={activeTab === 'browser'}
+              persona={persona}
+              onSaveToast={triggerToast}
+              pendingAction={pendingBrowserAction}
+              onNavigateToTab={setActiveTab}
+              onAutoApplyingChange={setIsAutoApplying}
+              stopSignal={stopAutoApplySignal}
+            />
+          </Suspense>
+        )}
       </main>
 
       <main className={`flex-1 flex overflow-hidden relative ${activeTab === 'qa' ? 'mobile-tab-enter' : 'hidden'}`}>

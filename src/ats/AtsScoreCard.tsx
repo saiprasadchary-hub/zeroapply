@@ -85,10 +85,10 @@ export const AtsScoreCard: React.FC<AtsScoreCardProps> = ({
   const statusVerdict = getStatusVerdict(overallScore);
 
   return (
-    <div className="border border-cyan-200/80 bg-gradient-to-br from-white via-cyan-50/20 to-white rounded-2xl p-4 sm:p-5 ambient-shadow transition-all duration-300 relative overflow-hidden">
+    <div className="border border-cyan-200/80 dark:border-white/15 bg-gradient-to-br from-white via-cyan-50/20 to-white dark:from-slate-900/80 dark:via-slate-900/65 dark:to-slate-950/85 rounded-2xl p-4 sm:p-5 ambient-shadow transition-all duration-300 relative overflow-hidden">
       {/* Ambient Accent Orb */}
       <div
-        className="absolute -top-10 -right-10 w-48 h-48 rounded-full blur-3xl opacity-20 pointer-events-none"
+        className="absolute -top-10 -right-10 w-48 h-48 rounded-full blur-3xl opacity-20 dark:opacity-10 pointer-events-none"
         style={{ backgroundColor: gradeColor }}
       />
 
@@ -104,7 +104,7 @@ export const AtsScoreCard: React.FC<AtsScoreCardProps> = ({
                 cx="50"
                 cy="50"
                 r="45"
-                className="stroke-zinc-100"
+                className="stroke-zinc-100 dark:stroke-slate-700"
                 strokeWidth="10"
                 fill="transparent"
               />
@@ -121,15 +121,15 @@ export const AtsScoreCard: React.FC<AtsScoreCardProps> = ({
                 className="transition-all duration-1000 ease-out"
               />
             </svg>
-            <span className="absolute font-mono font-black text-xs text-primary leading-none">
+            <span className="absolute font-mono font-black text-xs text-primary dark:text-slate-100 leading-none">
               {overallScore}%
             </span>
           </div>
 
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
-              <h4 className="font-bold text-sm text-primary tracking-tight">
-                ATS Readiness Estimate: <span className="font-mono text-cyan-600 font-extrabold">{overallScore}/100</span>
+              <h4 className="font-bold text-sm text-primary dark:text-slate-100 tracking-tight">
+                ATS Readiness Estimate: <span className="font-mono text-cyan-600 dark:text-cyan-400 font-extrabold">{overallScore}/100</span>
               </h4>
               <span
                 className="px-2 py-0.5 rounded-full text-[10px] font-black font-mono tracking-wider uppercase text-white shadow-xs"
@@ -139,16 +139,16 @@ export const AtsScoreCard: React.FC<AtsScoreCardProps> = ({
               </span>
 
               {dealBreakersCount === 0 ? (
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1">
-                  <CheckCircle size={11} className="text-emerald-600" /> All Core Checks Passed
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-700/60 flex items-center gap-1">
+                  <CheckCircle size={11} className="text-emerald-600 dark:text-emerald-400" /> All Core Checks Passed
                 </span>
               ) : (
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200 flex items-center gap-1 animate-pulse">
-                  <AlertTriangle size={11} className="text-rose-600" /> {dealBreakersCount} Issue{dealBreakersCount > 1 ? 's' : ''} to Fix
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-700/60 flex items-center gap-1 animate-pulse">
+                  <AlertTriangle size={11} className="text-rose-600 dark:text-rose-400" /> {dealBreakersCount} Issue{dealBreakersCount > 1 ? 's' : ''} to Fix
                 </span>
               )}
             </div>
-            <p className="text-xs text-slate-500 line-clamp-1 mt-0.5">
+            <p className="text-xs text-slate-500 dark:text-slate-300 line-clamp-1 mt-0.5">
               {summaryTitle} {fileName ? `• ${fileName}` : ''}
             </p>
           </div>
