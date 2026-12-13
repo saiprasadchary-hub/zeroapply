@@ -20,7 +20,18 @@ android {
             noCompress 'gguf'
         }
     }
+    signingConfigs {
+        debug {
+            storeFile file('zeroapply-debug.keystore')
+            storePassword 'android'
+            keyAlias 'androiddebugkey'
+            keyPassword 'android'
+        }
+    }
     buildTypes {
+        debug {
+            signingConfig signingConfigs.debug
+        }
         release {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
