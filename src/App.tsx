@@ -18,6 +18,8 @@ import { LoginPage } from './auth/LoginPage';
 import { FirebaseCloudSync } from './services/firebase/cloudSyncService';
 import { PersonaManager } from './persona/personaManager';
 import { isReducedMotionEnabled } from './settings/settingsManager';
+import { unansweredQuestionsStore, type UnansweredQuestionItem } from './agent/tracker/unansweredQuestionsStore';
+import { QuestionMemoryBank } from './agent/memory/questionMemoryBank';
 
 const ApplicationDashboard = lazy(() =>
   import('./components/ApplicationDashboard').then((m) => ({ default: m.ApplicationDashboard }))
@@ -77,6 +79,7 @@ const MainDashboard: React.FC = () => {
   const [pendingBrowserAction, setPendingBrowserAction] = useState<{ action: 'search' | 'fillApply' | 'autoApply'; platform: PlatformId; timestamp: number } | null>(null);
   const [isAutoApplying, setIsAutoApplying] = useState(false);
   const [stopAutoApplySignal, setStopAutoApplySignal] = useState(0);
+  const [unansweredCount, setUnansweredCount] = useState<number>(() => unansweredQuestionsStore.getPendingCount());
   const isResizingRef = useRef(false);
   const toastTimerRef = useRef<NodeJS.Timeout | null>(null);
   const cloudProfilesLoadedRef = useRef(false);
@@ -184,6 +187,43 @@ const MainDashboard: React.FC = () => {
     }, 4000);
   }, []);
 
+  useEffect(() => {
+    const unsub = unansweredQuestionsStore.subscribe((items) => {
+      setUnansweredCount(items.filter((i) => !i.resolved).length);
+    });
+    const onRecorded = (e: Event) => {
+      const detail = (e as CustomEvent<UnansweredQuestionItem>).detail;
+      if (detail?.question) {
+        triggerToast(`Skipped "${detail.question.slice(0, 38)}" — answer in Alerts to teach AI.`);
+      }
+    };
+    const onTeach = (e: Event) => {
+      const detail = (e as CustomEvent<{ question?: string; answer?: string }>).detail;
+      const q = detail?.question?.trim();
+      const a = detail?.answer?.trim();
+      if (!q || !a) return;
+      QuestionMemoryBank.getInstance().addOrUpdateEntry(q, a, 'user', 1.0);
+      setPersona((prev) => ({
+        ...prev,
+        verifiedScreeningAnswers: {
+          ...(prev.verifiedScreeningAnswers || {}),
+          [q]: a,
+        },
+      }));
+      if (user?.uid) {
+        void FirebaseCloudSync.saveQuestionMemory(q, a, user.uid);
+      }
+      triggerToast('Saved! ZeroApply will use this answer automatically next time.');
+    };
+    window.addEventListener('zeroapply_unanswered_recorded', onRecorded);
+    window.addEventListener('zeroapply_teach_answer', onTeach);
+    return () => {
+      unsub();
+      window.removeEventListener('zeroapply_unanswered_recorded', onRecorded);
+      window.removeEventListener('zeroapply_teach_answer', onTeach);
+    };
+  }, [triggerToast, user?.uid]);
+
   const handleStopAutoApply = useCallback(() => {
     setStopAutoApplySignal((prev) => prev + 1);
     triggerToast('Stopping Auto-Apply...');
@@ -195,7 +235,7 @@ const MainDashboard: React.FC = () => {
     <div className="relative isolate flex flex-col h-[100dvh] w-screen overflow-hidden bg-transparent md:bg-[#f7f9fd] max-md:pt-[env(safe-area-inset-top,0px)] font-sans text-on-surface">
       <LiquidGlassCanvas paused={activeTab === 'browser'} />
       {/* Top Navigation Header with Tab Switcher */}
-      <Header activeTab={activeTab} setActiveTab={setActiveTab} />
+      <Header activeTab={activeTab} setActiveTab={setActiveTab} attentionCount={unansweredCount} />
 
       {/* Main Content Area: Desktop Split vs Mobile Liquid Glass Home */}
       <main className={`flex-1 flex flex-col md:flex-row overflow-hidden relative ${activeTab === 'dashboard' ? 'mobile-tab-enter' : 'hidden'}`}>
@@ -340,7 +380,7 @@ const MainDashboard: React.FC = () => {
       </main>
 
       {/* Floating Liquid Glass Mobile Bottom Navigation Bar */}
-      <MobileLiquidNav activeTab={activeTab} setActiveTab={setActiveTab} />
+      <MobileLiquidNav activeTab={activeTab} setActiveTab={setActiveTab} attentionCount={unansweredCount} />
 
       {/* Global Toast Notification */}
       {toastMessage && (

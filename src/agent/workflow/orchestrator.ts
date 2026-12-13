@@ -5,6 +5,7 @@ import { assertSecureStorageHealthy } from '../../services/secureStorage';
 import { dismissSubmissionReceipt } from '../recovery/postSubmissionDismissal';
 import { captureSubmissionEvidence, saveSubmissionEvidence, type SubmissionAnswer } from '../tracker/submissionEvidenceStore';
 import { ApplicationLogger } from '../tracker/applicationLogger';
+import { unansweredQuestionsStore } from '../tracker/unansweredQuestionsStore';
 import { resolveFieldScreeningFact } from '../localLlm/fieldAnswer';
 import { checkpointFor, newCheckpoint, profileRevision, saveCheckpoint, type WorkflowCheckpoint } from './automationStore';
 import { recordQuality } from '../telemetry/qualityMetrics';
@@ -513,10 +514,24 @@ export class AutoApplyOrchestrator {
                 field.inputType
               );
 
-              if (!field.hasError && field.currentValue === answerVal && savedAnswers.get(field.label)?.answer === answerVal) continue;
+              if (!field.hasError && answerVal.trim() && field.currentValue && field.currentValue.trim() === answerVal.trim()) {
+                savedAnswers.set(field.label, { question: field.label, answer: field.currentValue.trim(), source });
+                continue;
+              }
               const fillRes = await fillField(webview, field, answerVal, persona, options.isCancelled);
               if (!fillRes.success) {
                 const error = `Answer did not persist for "${field.label}": ${fillRes.error || 'field verification failed'}`;
+                if (field.label) {
+                  unansweredQuestionsStore.recordUnanswered({
+                    question: field.label,
+                    jobTitle: options.jobTitle,
+                    companyName: options.companyName,
+                    platform: detectedPlatform,
+                    inputType: field.inputType,
+                    options: field.options,
+                    reason: fillRes.error || 'Field verification failed',
+                  });
+                }
                 liveTelemetry.emit({ type: 'status', title: error, target: field.label, status: 'paused' });
                 return { outcome: 'skipped', platform: detectedPlatform, fieldsFilled: totalFieldsFilled, stepsExecuted: stepsCount, error };
               }
@@ -865,8 +880,35 @@ export class AutoApplyOrchestrator {
           const error = `Required answers did not pass verification: ${[...details, ...audit.errors].join('; ') || 'unresolved questions'}`;
           const unresolved = (audit.unansweredQuestions || []).filter(question => question.isRequired || question.hasError);
           const liveFields = await scanFormFields(webview).catch(() => []);
+          const pendingFields = liveFields.filter(field => unresolved.some(question => (question.id && question.id === field.id) || question.label === field.label));
+          const recordedLabels = new Set<string>();
+          for (const pf of pendingFields) {
+            if (!pf.label) continue;
+            recordedLabels.add(pf.label.toLowerCase().trim());
+            unansweredQuestionsStore.recordUnanswered({
+              question: pf.label,
+              jobTitle: options.jobTitle,
+              companyName: options.companyName,
+              platform: detectedPlatform,
+              inputType: pf.inputType,
+              options: pf.options,
+              reason: unresolvedReasons.get(pf.label) || pf.errorMessage || 'Required question could not be verified',
+            });
+          }
+          for (const missingLabel of [...audit.missingRequired, ...unresolved.map(q => q.label)]) {
+            const normMissing = (missingLabel || '').toLowerCase().trim();
+            if (!normMissing || recordedLabels.has(normMissing)) continue;
+            recordedLabels.add(normMissing);
+            unansweredQuestionsStore.recordUnanswered({
+              question: missingLabel,
+              jobTitle: options.jobTitle,
+              companyName: options.companyName,
+              platform: detectedPlatform,
+              reason: unresolvedReasons.get(missingLabel) || 'Required question missing or invalid',
+            });
+          }
           if (checkpoint) {
-            checkpoint = { ...checkpoint, phase: 'blocked', step: stepsCount, reason: error, answers: [...savedAnswers.values()], pending: liveFields.filter(field => unresolved.some(question => (question.id && question.id === field.id) || question.label === field.label)).map(field => ({ label: field.label, inputType: field.inputType, options: field.options, error: unresolvedReasons.get(field.label) || field.errorMessage })) };
+            checkpoint = { ...checkpoint, phase: 'blocked', step: stepsCount, reason: error, answers: [...savedAnswers.values()], pending: pendingFields.map(field => ({ label: field.label, inputType: field.inputType, options: field.options, error: unresolvedReasons.get(field.label) || field.errorMessage })) };
             await saveCheckpoint(checkpoint);
           }
           recordQuality('blockedForms');

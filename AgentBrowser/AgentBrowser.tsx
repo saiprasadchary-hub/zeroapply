@@ -211,13 +211,33 @@ const WEBVIEW_LIGHT_DARK_CSS_POLYFILL = `(() => {
         link.parentNode?.insertBefore(styleEl, link.nextSibling);
       } catch {}
     };
+    const patchInlineStyle = (styleNode) => {
+      if (!styleNode || styleNode.dataset?.zaCssCompat || styleNode.dataset?.zaCssPatched) return;
+      const raw = styleNode.textContent || '';
+      if (!raw.includes('light-dark(') && !raw.includes('rgb(from ')) return;
+      styleNode.dataset.zaCssPatched = '1';
+      try {
+        styleNode.textContent = rewriteCss(raw);
+      } catch {}
+    };
+    if (!document.getElementById('za-dialog-surface-safety') && document.head) {
+      const safetyStyle = document.createElement('style');
+      safetyStyle.id = 'za-dialog-surface-safety';
+      safetyStyle.dataset.zaCssCompat = '1';
+      safetyStyle.textContent = '@supports not (color: light-dark(#000, #fff)) { :root { color-scheme: light; } dialog[open] { background-color: #ffffff; color: #0f172a; } }';
+      document.head.appendChild(safetyStyle);
+    }
     document.querySelectorAll('link[rel="stylesheet"]').forEach((el) => { void patchLink(el); });
+    document.querySelectorAll('style').forEach((el) => { patchInlineStyle(el); });
     if (!window.__zaCssObs && document.head && typeof MutationObserver !== 'undefined') {
       window.__zaCssObs = new MutationObserver((muts) => {
         for (const m of muts) {
           for (const node of m.addedNodes) {
-            if (node && node.tagName === 'LINK' && node.rel === 'stylesheet') {
+            if (!node) continue;
+            if (node.tagName === 'LINK' && node.rel === 'stylesheet') {
               void patchLink(node);
+            } else if (node.tagName === 'STYLE') {
+              patchInlineStyle(node);
             }
           }
         }

@@ -232,9 +232,38 @@ public class NativeBrowserPlugin extends Plugin {
     }
 
     /**
-     * Decodes Brotli-compressed CDN assets (notably static*.licdn.com) in Java because Android System
-     * WebView 113 advertises "gzip, deflate" while LinkedIn CDN ignores Accept-Encoding and returns "br".
+     * Decodes Brotli/Gzip/Deflate CDN assets across major job portals (LinkedIn, Indeed, Naukri,
+     * Glassdoor, Unstop, Greenhouse, Lever, Workday, Ashby) so older Android System WebViews
+     * receive decoded, CSS-polyfilled stylesheets and scripts without ERR_CONTENT_DECODING_FAILED.
      */
+    private static boolean shouldInterceptPortalAsset(String lowerHost, String lowerPath) {
+        if (lowerPath == null || lowerPath.isEmpty()) return false;
+        if (lowerPath.contains("/api/") || lowerPath.contains("/graphql") || lowerPath.contains("/voyager/")) {
+            return false;
+        }
+        boolean isKnownPortalHost = "static.licdn.com".equals(lowerHost)
+            || (lowerHost.startsWith("static") && lowerHost.endsWith(".licdn.com"))
+            || lowerHost.endsWith("naukricdn.com")
+            || lowerHost.endsWith("indeed.com")
+            || lowerHost.endsWith("indeed.net")
+            || lowerHost.endsWith("glassdoor.com")
+            || lowerHost.endsWith("d8it.com")
+            || lowerHost.endsWith("greenhouse.io")
+            || lowerHost.endsWith("lever.co")
+            || lowerHost.endsWith("myworkdayjobs.com")
+            || lowerHost.endsWith("ashbyhq.com")
+            || lowerHost.endsWith("smartrecruiters.com");
+        if (!isKnownPortalHost) return false;
+        if ("static.licdn.com".equals(lowerHost) || (lowerHost.startsWith("static") && lowerHost.endsWith(".licdn.com"))) {
+            return true;
+        }
+        return lowerPath.endsWith(".css")
+            || lowerPath.endsWith(".js")
+            || lowerPath.endsWith(".mjs")
+            || lowerPath.endsWith(".woff2")
+            || lowerPath.endsWith(".woff");
+    }
+
     private WebResourceResponse interceptCompressedAsset(WebResourceRequest request) {
         if (request == null || request.getUrl() == null) return null;
         if (!"GET".equalsIgnoreCase(request.getMethod())) return null;
@@ -243,9 +272,9 @@ public class NativeBrowserPlugin extends Plugin {
         String host = request.getUrl().getHost();
         if (!"https".equalsIgnoreCase(scheme) || host == null) return null;
         String lowerHost = host.toLowerCase(Locale.US);
-        boolean isStaticCdn = "static.licdn.com".equals(lowerHost)
-            || (lowerHost.startsWith("static") && lowerHost.endsWith(".licdn.com"));
-        if (!isStaticCdn) return null;
+        String path = request.getUrl().getPath();
+        String lowerPath = path != null ? path.toLowerCase(Locale.US) : "";
+        if (!shouldInterceptPortalAsset(lowerHost, lowerPath)) return null;
 
         String urlStr = request.getUrl().toString();
         byte[] cachedCss = cssCompatCache.get(urlStr);
@@ -266,6 +295,8 @@ public class NativeBrowserPlugin extends Plugin {
             conn.setReadTimeout(15000);
 
             Map<String, String> reqHeaders = request.getRequestHeaders();
+            String originHeader = null;
+            boolean hasCookieHeader = false;
             if (reqHeaders != null) {
                 for (Map.Entry<String, String> entry : reqHeaders.entrySet()) {
                     String key = entry.getKey();
@@ -274,7 +305,15 @@ public class NativeBrowserPlugin extends Plugin {
                     if (lk.equals("accept-encoding") || lk.equals("if-none-match") || lk.equals("if-modified-since")) {
                         continue;
                     }
+                    if (lk.equals("origin")) originHeader = entry.getValue();
+                    if (lk.equals("cookie")) hasCookieHeader = true;
                     conn.setRequestProperty(key, entry.getValue());
+                }
+            }
+            if (!hasCookieHeader) {
+                String cookies = CookieManager.getInstance().getCookie(urlStr);
+                if (cookies != null && !cookies.isEmpty()) {
+                    conn.setRequestProperty("Cookie", cookies);
                 }
             }
             conn.setRequestProperty("Accept-Encoding", "gzip, deflate, br");
@@ -310,7 +349,12 @@ public class NativeBrowserPlugin extends Plugin {
                 respHeaders.put(key, h.getValue().get(0));
             }
             if (!respHeaders.containsKey("Access-Control-Allow-Origin") && !respHeaders.containsKey("access-control-allow-origin")) {
-                respHeaders.put("Access-Control-Allow-Origin", "*");
+                if (originHeader != null && !originHeader.isEmpty()) {
+                    respHeaders.put("Access-Control-Allow-Origin", originHeader);
+                    respHeaders.put("Access-Control-Allow-Credentials", "true");
+                } else {
+                    respHeaders.put("Access-Control-Allow-Origin", "*");
+                }
             }
 
             String encoding = conn.getContentEncoding();

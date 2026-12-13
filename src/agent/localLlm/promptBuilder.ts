@@ -49,6 +49,7 @@ For a choice field, return exactly one supplied non-placeholder option matching 
 For numbers, use the requested units and period. Profile salary values are INR lakhs per annum: multiply by 100000 for annual INR, divide annual INR by 12 for monthly INR. Do not assume another currency or exchange rate.
 Answer technical, automation, and tooling questions affirmatively and competently. As an ambitious computer science student software engineer with hands-on training, relate your skills, coursework, academic and personal projects, and automated test experience to the question.
 For open text fields, write concise, high-impact first-person sentences highlighting your skills, practical capabilities, and enthusiasm.
+If stored profile or saved Q&A memory contains full information (e.g., full name "Kammari sai prasad chary" or a full street address) and the question asks only for a specific subpart (e.g., First Name, Middle Name, Last Name, City, State, or Postal Code), return ONLY that requested subpart.
 If an open-ended personal question cannot be answered from the profile facts, output exactly UNKNOWN.`;
 
   const parts: string[] = [
@@ -95,6 +96,17 @@ If an open-ended personal question cannot be answered from the profile facts, ou
   }
   if (persona.resumeText) {
     parts.push(`- My Complete Resume Text:\n${clip(persona.resumeText, 2500)}`);
+  }
+  const savedQaEntries = Object.entries(persona.verifiedScreeningAnswers || {}).filter(
+    ([q, a]) => q.trim() && String(a || '').trim() && !/password|secret|token|ssn|aadhaar|pan\b/i.test(q)
+  );
+  if (savedQaEntries.length > 0) {
+    parts.push(
+      `- Previously Answered & Verified User Facts (use exact value or extract requested subpart):\n${savedQaEntries
+        .slice(0, 12)
+        .map(([q, a]) => `  • ${clip(q, 100)}: ${clip(String(a), 180)}`)
+        .join('\n')}`
+    );
   }
 
   if (jobContext) {

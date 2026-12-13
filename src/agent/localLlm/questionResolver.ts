@@ -16,7 +16,9 @@ import { isGenderQuestion, resolveGenderAnswer } from '../autofill/genderAnswer'
  */
 
 import type { PersonaData } from '../../types';
-import { buildResumeChunks, findRelevantResumeContext } from '../memory/resumeContextRetriever';
+import { buildResumeChunks, findRelevantResumeContext, type ResumeChunk } from '../memory/resumeContextRetriever';
+import { QuestionMemoryBank } from '../memory/questionMemoryBank';
+import { findSmartSavedMemoryAnswer } from '../memory/smartAnswerExtractor';
 import { buildQuestionPrompt } from './promptBuilder';
 import { parseAnswer, matchBestOption } from './answerParser';
 import { checkOllamaHealth, generateOllamaAnswer } from './ollamaClient';
@@ -26,6 +28,19 @@ import { resolveGeographicDetailsSync } from '../location/geoIntelligence';
 import { analyzeErrorConstraint } from './errorConstraintAnalyzer';
 import { evaluateDisqualificationArmor, resolveCompensationAnswer } from './ultraQuestionResolver';
 import { isPlaceholderOption } from '../formFiller/optionMatching';
+
+const resumeChunksCache = new WeakMap<PersonaData, { signature: string; chunks: ResumeChunk[] }>();
+
+function getCachedResumeChunks(persona: PersonaData): ResumeChunk[] {
+  const signature = `${persona.resumeText?.length || 0}:${persona.resumeText?.slice(0, 64) || ''}:${JSON.stringify(persona.resumeChunks || {})}`;
+  const cached = resumeChunksCache.get(persona);
+  if (cached && cached.signature === signature) {
+    return cached.chunks;
+  }
+  const chunks = buildResumeChunks(persona);
+  resumeChunksCache.set(persona, { signature, chunks });
+  return chunks;
+}
 
 export interface QuestionFieldTarget {
   jobUrl?: string;
@@ -233,6 +248,22 @@ async function resolveQuestionInternal(
           confidence: Math.max(memoryHit.confidence, 0.95),
           source: 'memory',
         };
+      }
+    }
+
+    const globalEntries = QuestionMemoryBank.getInstance()
+      .getAllEntries()
+      .map(({ key, entry }) => ({
+        key,
+        rawQuestion: entry.rawQuestion,
+        answer: entry.answer,
+      }));
+    const smartHit = findSmartSavedMemoryAnswer(label, persona, globalEntries);
+    if (smartHit && smartHit.answer) {
+      const matched = resolveMatch(smartHit.answer, field.options);
+      if (matched && !(field.inputType === 'textarea' && /^(yes|no)$/i.test(matched))) {
+        questionMemory.addOrUpdateEntry(label, matched, 'user', 0.99);
+        return { answer: matched, confidence: 0.99, source: 'memory' };
       }
     }
   }
@@ -982,7 +1013,7 @@ async function resolveQuestionInternal(
   try {
     const isOllamaUp = await checkOllamaHealth(3000);
     if (isOllamaUp) {
-      const chunks = buildResumeChunks(persona);
+      const chunks = getCachedResumeChunks(persona);
       let resumeContext = findRelevantResumeContext(label, chunks);
       if ((!resumeContext || resumeContext.length < 120) && persona.resumeText) {
         resumeContext = `${resumeContext ? `${resumeContext}\n` : ''}${persona.resumeText.slice(0, 1200)}`.trim();
@@ -1001,7 +1032,7 @@ async function resolveQuestionInternal(
         jobContext: field.jobContext,
       });
 
-      const maxTokens = field.inputType === 'textarea' ? 512 : 256;
+      const maxTokens = field.inputType === 'textarea' ? 384 : 110;
       const fieldId = (field.id || field.selector || label).slice(0, 200);
       const schema = answerSchema(fieldId);
       // Clear DOM questions already contain the control type, label and options.
@@ -1070,7 +1101,7 @@ async function resolveQuestionInternal(
   // ----------------------------------------------------
   // TIER 4: Safe Fallback Heuristics Grounded in Resume
   // ----------------------------------------------------
-  const fallbackChunks = buildResumeChunks(persona);
+  const fallbackChunks = getCachedResumeChunks(persona);
   const relevantContext = findRelevantResumeContext(label, fallbackChunks, 1);
 
   const isOpenEndedText = field.inputType === 'textarea' || (!field.options?.length && field.inputType !== 'number' && !errorAnalysis);

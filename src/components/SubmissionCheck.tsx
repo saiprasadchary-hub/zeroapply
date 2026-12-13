@@ -1,6 +1,11 @@
 import { SubmissionEvidencePanel } from './SubmissionEvidencePanel';
 import React, { useState, useEffect, useMemo } from 'react';
 import { QALogger, type QALogRecord } from '../agent/tracker/qaLogger';
+import { QuestionMemoryBank } from '../agent/memory/questionMemoryBank';
+import {
+  unansweredQuestionsStore,
+  type UnansweredQuestionItem,
+} from '../agent/tracker/unansweredQuestionsStore';
 import { 
   communityNotificationStore, 
   type CommunityNotification 
@@ -123,15 +128,19 @@ export const SubmissionCheck: React.FC = () => {
   const [newDescription, setNewDescription] = useState('');
   const [formFeedback, setFormFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
-  // QA Logs State
+  // QA Logs & Pending Skipped Questions State
   const [logs, setLogs] = useState<QALogRecord[]>([]);
+  const [pendingUnanswered, setPendingUnanswered] = useState<UnansweredQuestionItem[]>(() =>
+    unansweredQuestionsStore.getPending()
+  );
+  const [unansweredDrafts, setUnansweredDrafts] = useState<Record<string, string>>({});
   const [searchQuery, setSearchQuery] = useState('');
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'SUBMITTED' | 'IN_PROGRESS' | 'FAILED'>('ALL');
   const [portalFilter, setPortalFilter] = useState<string>('ALL');
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  // Subscribe to QALogger and CommunityNotificationStore
+  // Subscribe to QALogger, CommunityNotificationStore & UnansweredQuestionsStore
   useEffect(() => {
     const unsubQA = QALogger.subscribe((updatedLogs) => {
       setLogs(updatedLogs);
@@ -141,11 +150,31 @@ export const SubmissionCheck: React.FC = () => {
       setNotifications(updatedNotifs);
     });
 
+    const unsubUnanswered = unansweredQuestionsStore.subscribe((items) => {
+      setPendingUnanswered(items.filter((i) => !i.resolved));
+    });
+
     return () => {
       unsubQA();
       unsubComm();
+      unsubUnanswered();
     };
   }, []);
+
+  const handleTeachAnswer = (item: UnansweredQuestionItem, rawAnswer: string) => {
+    const answer = rawAnswer.trim();
+    if (!answer) return;
+    QuestionMemoryBank.getInstance().addOrUpdateEntry(item.question, answer, 'user', 1.0);
+    unansweredQuestionsStore.markResolved(item.id, answer);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('zeroapply_teach_answer', { detail: { question: item.question, answer } }));
+    }
+    setUnansweredDrafts((prev) => {
+      const next = { ...prev };
+      delete next[item.id];
+      return next;
+    });
+  };
 
   // --- QA Handlers ---
   const handleClearHistory = () => {
@@ -342,6 +371,79 @@ export const SubmissionCheck: React.FC = () => {
     <div className="flex-1 bg-[#FAFAFA] flex flex-col h-full overflow-y-auto p-3.5 sm:p-6 md:p-8 font-sans pb-16 sm:pb-8">
       <div className="max-w-4xl mx-auto w-full space-y-4 sm:space-y-6">
         
+        {pendingUnanswered.length > 0 && (
+          <div className="bg-amber-50/90 border border-amber-300 rounded-2xl p-4 shadow-2xs space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Sparkles size={15} className="text-amber-600 shrink-0" />
+                <div>
+                  <h2 className="text-xs font-black text-amber-950 uppercase tracking-wider">
+                    Teach ZeroApply ({pendingUnanswered.length} Skipped Question{pendingUnanswered.length === 1 ? '' : 's'})
+                  </h2>
+                  <p className="text-[11px] text-amber-800">
+                    Answer once with full info — AutoApply reuses it (and extracts subparts like Last Name or City) automatically next time.
+                  </p>
+                </div>
+              </div>
+            </div>
+            <div className="space-y-2.5">
+              {pendingUnanswered.slice(0, 12).map((uq) => (
+                <div key={uq.id} className="bg-white border border-amber-200/90 rounded-xl p-3 space-y-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-zinc-900">{uq.question}</p>
+                      <p className="text-[11px] text-zinc-500">
+                        {uq.jobTitle} • {uq.companyName} ({uq.platform})
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => unansweredQuestionsStore.dismiss(uq.id)}
+                      className="text-zinc-400 hover:text-zinc-700 p-1 cursor-pointer"
+                      aria-label="Dismiss question"
+                    >
+                      <X size={14} />
+                    </button>
+                  </div>
+                  {uq.options && uq.options.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {uq.options.slice(0, 6).map((opt) => (
+                        <button
+                          key={opt}
+                          type="button"
+                          onClick={() => setUnansweredDrafts((prev) => ({ ...prev, [uq.id]: opt }))}
+                          className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border cursor-pointer ${
+                            unansweredDrafts[uq.id] === opt
+                              ? 'bg-zinc-900 text-white border-zinc-900'
+                              : 'bg-zinc-50 text-zinc-700 border-zinc-200 hover:bg-zinc-100'
+                          }`}
+                        >
+                          {opt}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      placeholder="Type verified full answer..."
+                      value={unansweredDrafts[uq.id] || ''}
+                      onChange={(e) => setUnansweredDrafts((prev) => ({ ...prev, [uq.id]: e.target.value }))}
+                      className="flex-1 text-xs bg-zinc-50 border border-zinc-200 focus:border-zinc-900 rounded-xl px-3 py-1.5 outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleTeachAnswer(uq, unansweredDrafts[uq.id] || '')}
+                      className="px-3.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-bold cursor-pointer shrink-0"
+                    >
+                      Save &amp; Teach AI
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
         <SubmissionEvidencePanel />
         {/* Top View Selector: Divided into 2 Types: Notification & Submission Check */}
         <div className="flex items-center justify-between border-b border-zinc-200/80 pb-3.5">

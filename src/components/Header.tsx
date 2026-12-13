@@ -10,9 +10,10 @@ import logoImg from '../assets/logo.png';
 interface HeaderProps {
   activeTab: NavTab;
   setActiveTab: (tab: NavTab) => void;
+  attentionCount?: number;
 }
 
-export const Header: React.FC<HeaderProps> = ({ activeTab, setActiveTab }) => {
+export const Header: React.FC<HeaderProps> = ({ activeTab, setActiveTab, attentionCount = 0 }) => {
   const [webState, setWebState] = useState<WebLlmEngineState>(getWebLlmState());
 
   const isReady = webState.isReady;
@@ -75,6 +76,11 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, setActiveTab }) => {
             >
               <Bell size={13} className={activeTab === 'qa' ? 'text-zinc-900 shrink-0' : 'text-zinc-400 shrink-0'} />
               <span>Notifications</span>
+              {attentionCount > 0 && (
+                <span className="ml-0.5 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center">
+                  {attentionCount > 99 ? '99+' : attentionCount}
+                </span>
+              )}
             </button>
 
             <button

@@ -5,6 +5,7 @@ import { assertSiteAccessible } from '../security/siteAccess';
 import type { PersonaData } from '../../types';
 import { AgentEngine } from '../orchestrator/agentEngine';
 import { ApplicationLogger } from '../tracker/applicationLogger';
+import { unansweredQuestionsStore } from '../tracker/unansweredQuestionsStore';
 import {
   dailyQuotaManager,
   stealthEngine,
@@ -598,7 +599,7 @@ export class AutoApplyEngine {
                 'warning'
               );
               this.notifyStatus(`Retrying "${cardMeta?.title}" (${jobAttempt + 1}/${MAX_JOB_APPLICATION_ATTEMPTS})...`);
-              await new Promise((r) => setTimeout(r, 650));
+              await new Promise((r) => setTimeout(r, 300));
             }
           }
 
@@ -613,7 +614,7 @@ export class AutoApplyEngine {
             processTracker.recordMovingToNext(detectedCards[cardIndex + 1]?.title);
 
             // Close success / completion modal so we return cleanly to the search list
-            await new Promise((r) => setTimeout(r, 600));
+            await new Promise((r) => setTimeout(r, 350));
             await ensureVisualCursor(view);
             await view.executeJavaScript(`
               (async () => {
@@ -737,10 +738,15 @@ export class AutoApplyEngine {
               break;
             }
             // Batch mode: after 3 unsuccessful attempts, dismiss the modal cleanly and advance to the next job
+            const pendingQuestions = unansweredQuestionsStore.getPendingCount();
             this.notifyLog(`Skipping "${cardMeta?.title}" after ${MAX_JOB_APPLICATION_ATTEMPTS} attempts (${appResult.error || appResult.outcome}). Closing modal and moving to next job...`, 'warning');
-            this.notifyStatus(`Skipped "${cardMeta?.title}" after 3 tries. Moving to next job...`);
+            this.notifyStatus(
+              pendingQuestions > 0
+                ? `Skipped "${cardMeta?.title}" after 3 tries — answer saved in Alerts (${pendingQuestions} pending).`
+                : `Skipped "${cardMeta?.title}" after 3 tries. Moving to next job...`
+            );
             await ensureAllModalsClosed(view);
-            await new Promise((r) => setTimeout(r, 400));
+            await new Promise((r) => setTimeout(r, 200));
             continue;
           }
         }
