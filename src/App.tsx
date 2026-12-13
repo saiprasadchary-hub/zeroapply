@@ -1,6 +1,7 @@
 import React, { Suspense, lazy, useState, useEffect, useRef, useCallback } from 'react';
 import type { PersonaData } from './types';
 import { Header } from './components/Header';
+import { AppUpdateBanner } from './components/AppUpdateBanner';
 import { StorageHealthGuard } from './components/StorageHealthGuard';
 import { hasSecureStorageFailure } from './services/secureStorage';
 import { CheckCircle2, X, Bot } from 'lucide-react';
@@ -505,6 +506,7 @@ export const App: React.FC = () => {
 
   return (
     <StorageHealthGuard><AuthProvider>
+      <AppUpdateBanner />
       <AppContent />
     </AuthProvider></StorageHealthGuard>
   );

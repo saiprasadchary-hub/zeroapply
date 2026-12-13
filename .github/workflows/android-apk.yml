@@ -15,6 +15,8 @@ on:
 jobs:
   build-android-apk:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     timeout-minutes: 25
     steps:
       - name: Checkout repository
@@ -54,3 +56,16 @@ jobs:
           path: android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 30
+
+      - name: Publish Direct APK Release (for 1-Tap In-App Update)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk android/app/build/outputs/apk/debug/zeroapply-latest.apk
+          if gh release view android-latest >/dev/null 2>&1; then
+            gh release upload android-latest android/app/build/outputs/apk/debug/zeroapply-latest.apk --clobber
+          else
+            gh release create android-latest android/app/build/outputs/apk/debug/zeroapply-latest.apk \
+              --title "ZeroApply Android Latest" \
+              --notes "Latest ZeroApply Android APK for 1-tap in-app updates."
+          fi

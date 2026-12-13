@@ -1,0 +1,6 @@
+{
+  "versionCode": 2,
+  "versionName": "1.1.0",
+  "apkUrl": "https://github.com/saiprasadchary-hub/zeroapply/releases/download/android-latest/zeroapply-latest.apk",
+  "notes": "Fixed website logins, OAuth popups, file uploads, real-browser tools, new crystal logo, and 1-tap in-app updates."
+}

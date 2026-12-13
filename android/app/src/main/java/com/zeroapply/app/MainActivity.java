@@ -28,6 +28,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(LocalLlmPlugin.class);
         registerPlugin(NativeAuthPlugin.class);
         registerPlugin(NativeBrowserPlugin.class);
+        registerPlugin(AppUpdaterPlugin.class);
         super.onCreate(savedInstanceState);
         configureSystemBarsAndInsets();
         NativeAuthPlugin.handleDeepLinkIntent(getIntent());
