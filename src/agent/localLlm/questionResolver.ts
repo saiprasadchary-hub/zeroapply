@@ -983,7 +983,10 @@ async function resolveQuestionInternal(
     const isOllamaUp = await checkOllamaHealth(3000);
     if (isOllamaUp) {
       const chunks = buildResumeChunks(persona);
-      const resumeContext = findRelevantResumeContext(label, chunks);
+      let resumeContext = findRelevantResumeContext(label, chunks);
+      if ((!resumeContext || resumeContext.length < 120) && persona.resumeText) {
+        resumeContext = `${resumeContext ? `${resumeContext}\n` : ''}${persona.resumeText.slice(0, 1200)}`.trim();
+      }
 
       const prompt = buildQuestionPrompt({
         question: label,
@@ -1130,6 +1133,17 @@ async function resolveQuestionInternal(
   }
 
   if (errorAnalysis || field.inputType === 'number') {
+    if (!errorAnalysis && field.inputType === 'number') {
+      if (/(?:years?|yrs?).*(?:experience|exp)|(?:experience|exp).*(?:years?|yrs?)/i.test(labelLower)) {
+        return { answer: String(persona.experienceYears ?? 0), confidence: 0.85, source: 'fallback' };
+      }
+      if (/expected.*(?:salary|ctc|compensation)|(?:salary|ctc|compensation).*expected/i.test(labelLower) && persona.minSalary) {
+        return { answer: String(persona.minSalary), confidence: 0.8, source: 'fallback' };
+      }
+      if (/notice\s*period/i.test(labelLower)) {
+        return { answer: String(persona.noticePeriodDays ?? 0), confidence: 0.85, source: 'fallback' };
+      }
+    }
     return { answer: '', confidence: 0, source: 'fallback' };
   }
 

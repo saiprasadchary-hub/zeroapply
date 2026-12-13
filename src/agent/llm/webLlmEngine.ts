@@ -114,6 +114,9 @@ export function initWebLlmEngine(trigger: 'review-start' | 'browser-start'): Pro
 export async function ensureEmbeddedModelReady(): Promise<void> {
   assertSecureStorageHealthy();
   if (startup) await startup;
+  if (!currentState.isReady && getNativeAndroidLlmPlugin() && !window.zeroApply?.startEmbeddedLlm) {
+    await initWebLlmEngine('browser-start');
+  }
   if (!currentState.isReady) throw new Error(currentState.error || 'Click Review & start AutoApply on your persona to load built-in AI.');
 }
 

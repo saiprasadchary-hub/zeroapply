@@ -108,6 +108,7 @@ public class NativeBrowserPlugin extends Plugin {
         settings.setUserAgentString(
             "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/113.0.0.0 Safari/537.36"
         );
+        wv.setInitialScale(35);
 
         CookieManager cookieManager = CookieManager.getInstance();
         cookieManager.setAcceptCookie(true);
@@ -122,6 +123,17 @@ public class NativeBrowserPlugin extends Plugin {
         + "if(typeof URL!=='undefined'&&typeof URL.canParse!=='function'){URL.canParse=function(u,b){try{new URL(u,b);return true;}catch(e){return false;}};}"
         + "if(typeof Map.prototype.getOrInsert!=='function'){Map.prototype.getOrInsert=function(k,v){if(this.has(k))return this.get(k);this.set(k,v);return v;};}"
         + "if(typeof Map.prototype.getOrInsertComputed!=='function'){Map.prototype.getOrInsertComputed=function(k,f){if(this.has(k))return this.get(k);var v=f(k);this.set(k,v);return v;};}"
+        + "}catch(e){}})();";
+
+    private static final String PC_VIEWPORT_LOCK_JS =
+        "(function(){try{var h=location.hostname||'';if(h.includes('accounts.google.')||h.includes('appleid.'))return;"
+        + "var c='width=1180, initial-scale=0.35, minimum-scale=0.25, maximum-scale=3.0';"
+        + "var apply=function(){if(!document.head)return;var vp=document.querySelector('meta[name=\"viewport\"]');"
+        + "if(vp){if(vp.getAttribute('content')!==c)vp.setAttribute('content',c);}"
+        + "else{var m=document.createElement('meta');m.name='viewport';m.content=c;document.head.appendChild(m);}};"
+        + "apply();"
+        + "if(!window.__zaVpObs&&typeof MutationObserver!=='undefined'){window.__zaVpObs=new MutationObserver(apply);"
+        + "window.__zaVpObs.observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:['content']});}"
         + "}catch(e){}})();";
 
     private static boolean isOAuthUrl(String url) {
@@ -442,13 +454,13 @@ public class NativeBrowserPlugin extends Plugin {
             public void onPageStarted(WebView view, String url, Bitmap favicon) {
                 state.loading = true;
                 if (url != null) state.url = url;
-                view.evaluateJavascript(EXTERNAL_PAGE_POLYFILLS, null);
+                view.evaluateJavascript(EXTERNAL_PAGE_POLYFILLS + PC_VIEWPORT_LOCK_JS, null);
                 emitState(tabId, state, null);
             }
 
             @Override
             public void onPageCommitVisible(WebView view, String url) {
-                view.evaluateJavascript(EXTERNAL_PAGE_POLYFILLS, null);
+                view.evaluateJavascript(EXTERNAL_PAGE_POLYFILLS + PC_VIEWPORT_LOCK_JS, null);
             }
 
             @Override
@@ -456,10 +468,7 @@ public class NativeBrowserPlugin extends Plugin {
                 state.loading = false;
                 if (url != null) state.url = url;
                 if (view.getTitle() != null) state.title = view.getTitle();
-                view.evaluateJavascript(
-                    "(function(){var h=location.hostname||'';if(h.includes('accounts.google.')||h.includes('appleid.'))return;var vp=document.querySelector('meta[name=\"viewport\"]');var c='width=1180, initial-scale=0.35';if(vp){vp.setAttribute('content',c);}else if(document.head){var m=document.createElement('meta');m.name='viewport';m.content=c;document.head.appendChild(m);}})()",
-                    null
-                );
+                view.evaluateJavascript(PC_VIEWPORT_LOCK_JS, null);
                 CookieManager.getInstance().flush();
                 emitState(tabId, state, null);
             }
@@ -467,6 +476,7 @@ public class NativeBrowserPlugin extends Plugin {
             @Override
             public void doUpdateVisitedHistory(WebView view, String url, boolean isReload) {
                 if (url != null) state.url = url;
+                view.evaluateJavascript(PC_VIEWPORT_LOCK_JS, null);
                 emitState(tabId, state, null);
             }
 

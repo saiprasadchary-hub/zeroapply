@@ -117,6 +117,36 @@ function getNativeBrowserPlugin(): NativeBrowserPluginApi | undefined {
 
 const LINKEDIN_SIGNUP_URL = 'https://www.linkedin.com/signup/cold-join';
 
+const LOCK_PC_VIEWPORT_SCRIPT = `(() => {
+  try {
+    const h = location.hostname || '';
+    if (h.includes('accounts.google.') || h.includes('appleid.')) return;
+    const c = 'width=1180, initial-scale=0.35, minimum-scale=0.25, maximum-scale=3.0';
+    const apply = () => {
+      if (!document.head) return;
+      const vp = document.querySelector('meta[name="viewport"]');
+      if (vp) {
+        if (vp.getAttribute('content') !== c) vp.setAttribute('content', c);
+      } else {
+        const m = document.createElement('meta');
+        m.name = 'viewport';
+        m.content = c;
+        document.head.appendChild(m);
+      }
+    };
+    apply();
+    if (!window.__zaVpObs && typeof MutationObserver !== 'undefined') {
+      window.__zaVpObs = new MutationObserver(apply);
+      window.__zaVpObs.observe(document.documentElement, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ['content'],
+      });
+    }
+  } catch {}
+})()`;
+
 const WEBVIEW_LIGHT_DARK_CSS_POLYFILL = `(() => {
   try {
     if (typeof CSS !== 'undefined' && typeof CSS.supports === 'function' && CSS.supports('color', 'light-dark(#000, #fff)')) {
@@ -1187,7 +1217,13 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
 
     updateTab(tabId, { url: normalized, platform: detectedPlatform });
     if (activeTabIdRef.current === tabId) setAddress(normalized);
-  }, [updateTab]);
+    if (isAndroidNativeBrowser) {
+      const view = webviewRefs.current.get(tabId);
+      if (view && typeof view.executeJavaScript === 'function') {
+        void view.executeJavaScript(LOCK_PC_VIEWPORT_SCRIPT).catch((): void => {});
+      }
+    }
+  }, [updateTab, isAndroidNativeBrowser]);
 
   const handleWebviewTitle = useCallback((tabId: string, title: string) => {
     const cleanTitle = title.replace(/\s+/g, ' ').trim().slice(0, 80);
@@ -1213,6 +1249,7 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
       updateTab(tabId, { accessBlocked: blocked === true });
     }).catch((): void => {});
     if (isAndroidNativeBrowser) {
+      void view.executeJavaScript(LOCK_PC_VIEWPORT_SCRIPT).catch((): void => {});
       void view.executeJavaScript(WEBVIEW_LIGHT_DARK_CSS_POLYFILL).catch((): void => {});
     }
   }, [updateTab, isAndroidNativeBrowser]);
