@@ -185,7 +185,7 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
   const [displayMode, setDisplayMode] = useState<CursorDisplayMode>(() => loadStoredDisplayMode());
   const [avatarScale, setAvatarScale] = useState<number>(() => loadStoredAvatarScale());
   const [openStudioPicker, setOpenStudioPicker] = useState<'theme' | 'pointer' | 'avatar' | null>(null);
-  const [selectedModel, setSelectedModel] = useState<'qwen-0.5b' | 'qwen-1.5b'>('qwen-0.5b');
+  const [selectedModel, setSelectedModel] = useState<'qwen-0.5b' | 'qwen-1.5b'>('qwen-1.5b');
   const [installedOllamaModels, setInstalledOllamaModels] = useState<string[]>([]);
   const [activeOllamaModel, setActiveOllamaModel] = useState<string>(() => ollamaClient.getActiveModelName());
   const [healthText, setHealthText] = useState<string>('Ready • On-device rules + Local LLM');
@@ -380,9 +380,17 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
     }
   }, []);
 
-  const buildResumeSystemPrompt = (): string => {
+  const wantsLongReply = (promptText: string): boolean =>
+    /\b(code|html|css|js|javascript|typescript|python|java|react|website|webpage|app|calculator|script|write|create|build|generate|draft|cover\s*letter|essay|email|resume|summary|explain|steps|guide|detailed|full|long|list|compare)\b/i.test(
+      promptText
+    ) || promptText.length > 90;
+
+  const buildResumeSystemPrompt = (longReply: boolean): string => {
+    const lengthGuide = longReply
+      ? 'Give a complete, well-structured, working answer without cutting off.'
+      : 'Reply clearly and concisely.';
     if (!useResumeContext) {
-      return 'You are ZeroApply Local AI. Reply concisely in 1-2 short sentences.';
+      return `You are ZeroApply Local AI. ${lengthGuide}`;
     }
     const skills = (persona.techStack || []).slice(0, 12).join(', ');
     const roles = (persona.targetRoles || []).slice(0, 5).join(', ');
@@ -390,7 +398,7 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
     return (
       `You are ZeroApply Local AI helping ${persona.fullName || 'the user'} ` +
       `(${exp}, ${persona.location || 'India'}, Skills: ${skills || 'Software'}, Target Roles: ${roles || 'Engineer'}). ` +
-      `Reply concisely and helpfully in 1-3 sentences.`
+      lengthGuide
     );
   };
 
@@ -549,12 +557,14 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
             ? await (listener as Promise<{ remove: () => Promise<void> }>)
             : (listener as { remove: () => void });
 
-        const sys = buildResumeSystemPrompt();
+        const isLong = wantsLongReply(prompt);
+        const targetMaxTokens = isLong ? 768 : 160;
+        const sys = buildResumeSystemPrompt(isLong);
         const historyTurns = recentHistory
           .map((m) => `<|im_start|>${m.role}\n${m.text}<|im_end|>\n`)
           .join('');
         const fullPrompt = `<|im_start|>system\n${sys}<|im_end|>\n${historyTurns}<|im_start|>user\n${prompt}<|im_end|>\n<|im_start|>assistant\n`;
-        const res = await androidLlm.generateStream({ prompt: fullPrompt, maxTokens: 96, requestId });
+        const res = await androidLlm.generateStream({ prompt: fullPrompt, maxTokens: targetMaxTokens, requestId });
         const finalClean = (res?.text || '').trim() || 'I could not generate a response.';
         setChatMessages((prev) =>
           prev.map((m) => (m.id === replyId ? { ...m, text: finalClean } : m))
@@ -568,11 +578,13 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
           .map((m) => `${m.role === 'user' ? 'User' : 'Assistant'}: ${m.text}`)
           .join('\n');
         const contextualPrompt = historyText ? `${historyText}\nUser: ${prompt}` : prompt;
+        const isLong = wantsLongReply(prompt);
+        const targetMaxTokens = isLong ? 768 : 160;
         reply = await generateWebLlmResponse(
           contextualPrompt,
-          buildResumeSystemPrompt(),
+          buildResumeSystemPrompt(isLong),
           0.3,
-          96
+          targetMaxTokens
         );
       } catch (err) {
         const ollamaOnline = await checkOllamaHealth(1500).catch(() => false);

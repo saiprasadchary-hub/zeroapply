@@ -11,9 +11,9 @@ std::mutex g_llm_mutex;
 llama_model* g_model = nullptr;
 llama_context* g_ctx = nullptr;
 bool g_backend_inited = false;
-constexpr int kContextSize = 1024;
+constexpr int kContextSize = 2048;
 constexpr int kBatchSize = 512;
-constexpr int kMaxPromptTokens = 800;
+constexpr int kMaxPromptTokens = 1200;
 }
 
 extern "C" {
@@ -125,7 +125,7 @@ Java_com_zeroapply_app_LocalLlmPlugin_nativeGenerate(
 
     std::string output;
     const int availCtx = std::max(1, kContextSize - (int)tokens.size() - 8);
-    const int limit = std::min(availCtx, std::max(1, std::min((int)maxTokens, 256)));
+    const int limit = std::min(availCtx, std::max(1, std::min((int)maxTokens, 1024)));
     for (int i = 0; i < limit; ++i) {
         llama_token new_token = llama_sampler_sample(smpl, g_ctx, -1);
         if (llama_vocab_is_eog(vocab, new_token)) break;
@@ -198,7 +198,7 @@ Java_com_zeroapply_app_LocalLlmPlugin_nativeGenerateStream(
 
     std::string output;
     const int availCtx = std::max(1, kContextSize - (int)tokens.size() - 8);
-    const int limit = std::min(availCtx, std::max(1, std::min((int)maxTokens, 256)));
+    const int limit = std::min(availCtx, std::max(1, std::min((int)maxTokens, 1024)));
     for (int i = 0; i < limit; ++i) {
         llama_token new_token = llama_sampler_sample(smpl, g_ctx, -1);
         if (llama_vocab_is_eog(vocab, new_token)) break;

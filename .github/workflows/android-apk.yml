@@ -46,20 +46,20 @@ jobs:
       - name: Sync Capacitor Android project
         run: npx cap sync android
 
-      - name: Cache & Bundle Local LLM Model (Qwen 2.5 0.5B GGUF)
+      - name: Cache & Bundle Local LLM Model (Qwen 2.5 1.5B GGUF ~1GB)
         uses: actions/cache@v4
         id: cache-gguf
         with:
-          path: android/app/src/main/assets/models/qwen2.5-0.5b-instruct-q4_k_m.gguf
-          key: qwen2.5-0.5b-instruct-q4_k_m-v1
+          path: android/app/src/main/assets/models/qwen2.5-1.5b-instruct-q4_k_m.gguf
+          key: qwen2.5-1.5b-instruct-q4_k_m-v1
 
       - name: Download Local LLM Model if not cached
         if: steps.cache-gguf.outputs.cache-hit != 'true'
         run: |
           mkdir -p android/app/src/main/assets/models
-          curl -fL --retry 3 -o android/app/src/main/assets/models/qwen2.5-0.5b-instruct-q4_k_m.gguf \
-            "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf"
-          ls -lh android/app/src/main/assets/models/qwen2.5-0.5b-instruct-q4_k_m.gguf
+          curl -fL --retry 3 -o android/app/src/main/assets/models/qwen2.5-1.5b-instruct-q4_k_m.gguf \
+            "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf"
+          ls -lh android/app/src/main/assets/models/qwen2.5-1.5b-instruct-q4_k_m.gguf
 
       - name: Cache llama.cpp Source (for -O3 + ARM dotprod native build)
         uses: actions/cache@v4

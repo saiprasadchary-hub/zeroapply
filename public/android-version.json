@@ -1,6 +1,6 @@
 {
-  "versionCode": 8,
-  "versionName": "1.3.3",
+  "versionCode": 9,
+  "versionName": "1.4.0",
   "apkUrl": "https://github.com/saiprasadchary-hub/zeroapply/releases/download/android-latest/zeroapply-latest.apk",
-  "notes": "Eliminated white space above Android keyboard + full-page ChatGPT-style AI Chat."
+  "notes": "Upgraded built-in offline AI to Qwen 2.5 1.5B (~1 GB) with adaptive long/code answers."
 }

@@ -26,8 +26,9 @@ public class LocalLlmPlugin extends Plugin {
         System.loadLibrary("zeroapply_llm");
     }
 
-    private static final String ASSET_MODEL_PATH = "models/qwen2.5-0.5b-instruct-q4_k_m.gguf";
-    private static final String LOCAL_MODEL_NAME = "qwen2.5-0.5b-instruct-q4_k_m.gguf";
+    private static final String ASSET_MODEL_PATH = "models/qwen2.5-1.5b-instruct-q4_k_m.gguf";
+    private static final String LOCAL_MODEL_NAME = "qwen2.5-1.5b-instruct-q4_k_m.gguf";
+    private static final String LEGACY_05B_MODEL_NAME = "qwen2.5-0.5b-instruct-q4_k_m.gguf";
     private static final String CUSTOM_MODEL_NAME = "custom_model.gguf";
     private static final String PREFS_NAME = "zeroapply_llm_prefs";
     private static final String KEY_CUSTOM_MODEL_LABEL = "custom_model_label";
@@ -68,6 +69,11 @@ public class LocalLlmPlugin extends Plugin {
         File customFile = new File(modelsDir, CUSTOM_MODEL_NAME);
         if (customLabel != null && !customLabel.isEmpty() && customFile.exists() && customFile.length() > 1024 * 1024) {
             return customFile;
+        }
+        File legacy05b = new File(modelsDir, LEGACY_05B_MODEL_NAME);
+        if (legacy05b.exists()) {
+            //noinspection ResultOfMethodCallIgnored
+            legacy05b.delete();
         }
         File outFile = new File(modelsDir, LOCAL_MODEL_NAME);
         if (outFile.exists() && outFile.length() > 1024 * 1024) {
