@@ -259,4 +259,64 @@ describe('Application Batch Limit Enforcement', () => {
     expect(appliedJobs.length).toBe(2);
     expect(closedTabs.length).toBe(2);
   }, 15000);
+
+  it('retries an unsubmitted Easy Apply job 3 times, skips it, and continues applying to subsequent jobs', async () => {
+    const attemptCounts = new Map<string, number>();
+    const submittedJobs: string[] = [];
+
+    const runSpy = vi.spyOn(orchestrator, 'runApplication').mockImplementation(async (_wv, _p, opts) => {
+      const title = opts?.jobTitle || 'unknown';
+      const n = (attemptCounts.get(title) || 0) + 1;
+      attemptCounts.set(title, n);
+      if (title === 'Job Posting #1') {
+        return { outcome: 'skipped', stepsExecuted: 1, fieldsFilled: 2, recoveryCount: 0, error: 'Missing required answer' };
+      }
+      submittedJobs.push(title);
+      return { outcome: 'submitted', stepsExecuted: 2, fieldsFilled: 4, recoveryCount: 0 };
+    });
+
+    let currentSelectedCardIndex = 0;
+    const mockWebview = {
+      executeJavaScript: vi.fn().mockImplementation(async (script: string) => {
+        if (script.includes('readyState === \'complete\'')) {
+          return { isComplete: true, hasLoaders: false, hasRequired: true, elementCount: 150 };
+        }
+        if (script.includes('jobs-search-results__list-item') && script.includes('.map(')) {
+          return Array.from({ length: 6 }, (_, i) => ({
+            index: i,
+            title: `Job Posting #${i + 1}`,
+            company: `Acme Corp ${i + 1}`,
+            isApplied: false,
+          }));
+        }
+        if (script.includes('cards[') && script.includes('.click()')) {
+          const match = script.match(/cards\[(\d+)\]/);
+          if (match) currentSelectedCardIndex = parseInt(match[1]);
+          return true;
+        }
+        if (script.includes('jobs-apply-button') && script.includes('easy_apply_triggered')) {
+          return { status: 'easy_apply_triggered' };
+        }
+        if (script.includes('SUBMITTED') || script.includes('SUBMISSION_EVIDENCE') || script.includes('application-submitted')) {
+          return false;
+        }
+        return true;
+      }),
+    };
+
+    const autoApply = new AutoApplyEngine();
+    await autoApply.startBatchApply(
+      mockWebview as any,
+      { ...basePersona, applicationLimit: 3 },
+      'LinkedIn',
+      true,
+      undefined,
+      undefined,
+      { stepDelayMs: 0 }
+    );
+
+    expect(attemptCounts.get('Job Posting #1')).toBe(3);
+    expect(submittedJobs).toEqual(['Job Posting #2', 'Job Posting #3', 'Job Posting #4']);
+    runSpy.mockRestore();
+  }, 15000);
 });
