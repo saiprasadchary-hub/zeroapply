@@ -1,6 +1,6 @@
 {
-  "versionCode": 9,
-  "versionName": "1.4.0",
+  "versionCode": 10,
+  "versionName": "1.4.1",
   "apkUrl": "https://github.com/saiprasadchary-hub/zeroapply/releases/download/android-latest/zeroapply-latest.apk",
-  "notes": "Upgraded built-in offline AI to Qwen 2.5 1.5B (~1 GB) with adaptive long/code answers."
+  "notes": "Added background run permissions, foreground AutoApply service, Qwen 2.5 1.5B, and zero-bounce Liquid Glass."
 }

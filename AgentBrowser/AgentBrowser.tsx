@@ -793,7 +793,30 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
   const [automationStatus, setAutomationStatus] = useState('');
   useEffect(() => {
     void window.zeroApply?.setAutoApplyActive?.(isAutoApplying).catch(() => {});
-    return () => { void window.zeroApply?.setAutoApplyActive?.(false).catch(() => {}); };
+    const bgPlugin = (
+      window as unknown as {
+        Capacitor?: {
+          Plugins?: {
+            BackgroundKeepAlive?: {
+              startBackgroundService?: (opts: { title?: string; body?: string }) => Promise<void>;
+              stopBackgroundService?: () => Promise<void>;
+            };
+          };
+        };
+      }
+    ).Capacitor?.Plugins?.BackgroundKeepAlive;
+    if (isAutoApplying) {
+      void bgPlugin?.startBackgroundService?.({
+        title: 'ZeroApply AutoApply Active',
+        body: 'Applying to jobs in the background',
+      }).catch(() => {});
+    } else {
+      void bgPlugin?.stopBackgroundService?.().catch(() => {});
+    }
+    return () => {
+      void window.zeroApply?.setAutoApplyActive?.(false).catch(() => {});
+      void bgPlugin?.stopBackgroundService?.().catch(() => {});
+    };
   }, [isAutoApplying]);
   const [controlBarVisible, setControlBarVisible] = useState(() => isAgentControlBarEnabled());
   const [browserMode, setBrowserMode] = useState<BrowserMode>(() => normalizeBrowserMode(persona?.browserMode));
