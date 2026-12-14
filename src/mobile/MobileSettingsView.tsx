@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { RefreshCw, Cpu, ShieldCheck, LogOut, Palette, MousePointer2, Bot, ChevronDown, Check, RotateCcw, Download, Smartphone, Sparkles, MessageSquare, Send, X, LoaderCircle, Trash2, Mic, Volume2, FolderOpen } from 'lucide-react';
+import { RefreshCw, Cpu, ShieldCheck, LogOut, Palette, MousePointer2, Bot, ChevronDown, Check, RotateCcw, Download, Smartphone, Sparkles, MessageSquare, Send, LoaderCircle, Trash2, Mic, Volume2, FolderOpen, ArrowLeft } from 'lucide-react';
 import type { PersonaData, ApplyMode } from '../types';
 import { useAuth } from '../auth/AuthContext';
 import { FirebaseCloudSync } from '../services/firebase/cloudSyncService';
@@ -796,20 +796,34 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
           </button>
 
           {chatOpen && (
-            <div className="mt-1 rounded-2xl border border-slate-200/90 bg-white/90 p-3 flex flex-col gap-2.5 shadow-inner">
-              <div className="flex items-center justify-between border-b border-slate-100 pb-2">
-                <div className="flex items-center gap-1.5">
-                  <Sparkles size={13} className="text-cyan-600" />
-                  <span className="text-xs font-bold text-slate-900">Local AI Chat</span>
-                  <span className="text-[10px] font-mono text-slate-500">
-                    ({selectedModel === 'qwen-0.5b' ? 'Qwen 2.5 0.5B' : 'Qwen 2.5 1.5B'})
-                  </span>
+            <div className="fixed inset-0 z-[120] flex flex-col bg-[#f6f9fe] text-slate-900">
+              {/* Top ChatGPT-style Header with Back button on top left */}
+              <header className="shrink-0 flex items-center justify-between gap-2 border-b border-slate-200/80 bg-white/95 backdrop-blur-md px-3 py-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
+                <div className="flex items-center gap-2 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => setChatOpen(false)}
+                    className="h-9 w-9 shrink-0 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-800 flex items-center justify-center cursor-pointer active:scale-95 transition-transform"
+                    title="Back to Settings"
+                    aria-label="Back to Settings"
+                  >
+                    <ArrowLeft size={18} />
+                  </button>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <Sparkles size={14} className="text-cyan-600 shrink-0" />
+                      <span className="text-sm font-bold text-slate-900 truncate">ZeroApply AI</span>
+                    </div>
+                    <p className="text-[10px] font-mono text-slate-500 truncate">
+                      {customModelName || (selectedModel === 'qwen-0.5b' ? 'Qwen 2.5 0.5B • On-Device' : 'Qwen 2.5 1.5B • On-Device')}
+                    </p>
+                  </div>
                 </div>
-                  <div className="flex items-center gap-1">
+                <div className="flex items-center gap-1.5 shrink-0">
                   <button
                     type="button"
                     onClick={() => setUseResumeContext((v) => !v)}
-                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold border transition-colors ${
+                    className={`px-2.5 py-1 rounded-full text-[11px] font-bold border transition-colors cursor-pointer ${
                       useResumeContext
                         ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
                         : 'bg-slate-100 border-slate-200 text-slate-500'
@@ -825,36 +839,28 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
                         {
                           id: 'welcome',
                           role: 'assistant',
-                          text: 'Chat cleared. Ask me anything!',
+                          text: 'Chat cleared. Ask me anything about your resume, cover letters, or job questions!',
                         },
                       ])
                     }
-                    className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100"
+                    className="h-8 w-8 rounded-full text-slate-500 hover:text-slate-800 hover:bg-slate-100 flex items-center justify-center cursor-pointer"
                     title="Clear chat"
                     aria-label="Clear chat"
                   >
-                    <Trash2 size={13} />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setChatOpen(false)}
-                    className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100"
-                    title="Close chat"
-                    aria-label="Close chat"
-                  >
-                    <X size={14} />
+                    <Trash2 size={15} />
                   </button>
                 </div>
-              </div>
+              </header>
 
-              <div className="max-h-60 overflow-y-auto flex flex-col gap-2 pr-1">
+              {/* Full-Height Scrollable Conversation */}
+              <div className="flex-1 min-h-0 overflow-y-auto px-4 py-4 flex flex-col gap-3">
                 {chatMessages.map((m) => (
                   <div
                     key={m.id}
-                    className={`max-w-[88%] rounded-2xl px-3 py-2 text-xs leading-relaxed whitespace-pre-wrap ${
+                    className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 text-[13px] leading-relaxed whitespace-pre-wrap shadow-2xs ${
                       m.role === 'user'
                         ? 'self-end bg-[#0F172A] text-white rounded-br-sm'
-                        : 'self-start bg-slate-100 text-slate-900 rounded-bl-sm'
+                        : 'self-start bg-white border border-slate-200/80 text-slate-900 rounded-bl-sm'
                     }`}
                   >
                     <span>{m.text}</span>
@@ -862,70 +868,73 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
                       <button
                         type="button"
                         onClick={() => handleSpeakText(m.text)}
-                        className="ml-2 inline-flex align-middle text-slate-400 hover:text-cyan-700"
+                        className="ml-2 inline-flex align-middle text-slate-400 hover:text-cyan-700 cursor-pointer"
                         title="Read aloud"
                         aria-label="Read aloud"
                       >
-                        <Volume2 size={12} />
+                        <Volume2 size={13} />
                       </button>
                     )}
                   </div>
                 ))}
                 {chatSending && (
-                  <div className="self-start rounded-2xl rounded-bl-sm bg-slate-100 px-3 py-2 text-xs text-slate-600 flex items-center gap-1.5">
-                    <LoaderCircle size={13} className="animate-spin text-cyan-600" />
+                  <div className="self-start rounded-2xl rounded-bl-sm bg-white border border-slate-200/80 px-3.5 py-2.5 text-xs text-slate-600 flex items-center gap-2">
+                    <LoaderCircle size={14} className="animate-spin text-cyan-600" />
                     <span>Thinking locally...</span>
                   </div>
                 )}
                 <div ref={chatEndRef} />
               </div>
 
-              <div className="flex flex-wrap gap-1.5">
-                {['Summarize my skills', 'Draft a short intro', 'Why hire me?'].map((quick) => (
-                  <button
-                    key={quick}
-                    type="button"
-                    disabled={chatSending}
-                    onClick={() => void handleSendChat(undefined, quick)}
-                    className="rounded-full bg-slate-100 hover:bg-cyan-50 border border-slate-200 px-2.5 py-1 text-[10px] font-semibold text-slate-700 disabled:opacity-50"
-                  >
-                    {quick}
-                  </button>
-                ))}
-              </div>
+              {/* Bottom Quick Prompts + Pinned Composer */}
+              <div className="shrink-0 border-t border-slate-200/80 bg-white/95 backdrop-blur-md px-3 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+                <div className="flex flex-wrap gap-1.5 mb-2">
+                  {['Summarize my skills', 'Draft a short intro', 'Why hire me?'].map((quick) => (
+                    <button
+                      key={quick}
+                      type="button"
+                      disabled={chatSending}
+                      onClick={() => void handleSendChat(undefined, quick)}
+                      className="rounded-full bg-slate-100 hover:bg-cyan-50 border border-slate-200 px-3 py-1 text-[11px] font-semibold text-slate-700 disabled:opacity-50 cursor-pointer"
+                    >
+                      {quick}
+                    </button>
+                  ))}
+                </div>
 
-              <form onSubmit={(e) => void handleSendChat(e)} className="flex items-center gap-1.5 pt-1">
-                <button
-                  type="button"
-                  onClick={handleVoiceInput}
-                  disabled={chatSending}
-                  className={`h-8 w-8 shrink-0 rounded-full border flex items-center justify-center cursor-pointer transition-colors ${
-                    isListening
-                      ? 'bg-rose-500 border-rose-600 text-white animate-pulse'
-                      : 'bg-slate-100 border-slate-200 text-slate-700 hover:bg-slate-200'
-                  }`}
-                  title="Voice input"
-                  aria-label="Voice input"
-                >
-                  <Mic size={13} />
-                </button>
-                <input
-                  type="text"
-                  value={chatInput}
-                  onChange={(e) => setChatInput(e.target.value)}
-                  placeholder="Ask local AI anything..."
-                  className="liquid-glass-input flex-1 min-w-0 rounded-full px-3.5 py-2 text-xs text-slate-900 outline-none"
-                  disabled={chatSending}
-                />
-                <button
-                  type="submit"
-                  disabled={chatSending || !chatInput.trim()}
-                  className="obsidian-cta h-8 w-8 shrink-0 rounded-full flex items-center justify-center disabled:opacity-40 cursor-pointer"
-                  aria-label="Send message"
-                >
-                  <Send size={13} />
-                </button>
-              </form>
+                <form onSubmit={(e) => void handleSendChat(e)} className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleVoiceInput}
+                    disabled={chatSending}
+                    className={`h-10 w-10 shrink-0 rounded-full border flex items-center justify-center cursor-pointer transition-colors ${
+                      isListening
+                        ? 'bg-rose-500 border-rose-600 text-white animate-pulse'
+                        : 'bg-slate-100 border-slate-200 text-slate-700 hover:bg-slate-200'
+                    }`}
+                    title="Voice input"
+                    aria-label="Voice input"
+                  >
+                    <Mic size={16} />
+                  </button>
+                  <input
+                    type="text"
+                    value={chatInput}
+                    onChange={(e) => setChatInput(e.target.value)}
+                    placeholder="Message ZeroApply AI..."
+                    className="flex-1 min-w-0 rounded-full border border-slate-300 bg-slate-50 px-4 py-2.5 text-sm text-slate-900 outline-none focus:border-cyan-500 focus:bg-white"
+                    disabled={chatSending}
+                  />
+                  <button
+                    type="submit"
+                    disabled={chatSending || !chatInput.trim()}
+                    className="obsidian-cta h-10 w-10 shrink-0 rounded-full flex items-center justify-center disabled:opacity-40 cursor-pointer"
+                    aria-label="Send message"
+                  >
+                    <Send size={15} />
+                  </button>
+                </form>
+              </div>
             </div>
           )}
           {llmState.isLoading && (

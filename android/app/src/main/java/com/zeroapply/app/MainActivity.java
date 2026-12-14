@@ -39,8 +39,8 @@ public class MainActivity extends BridgeActivity {
         Window window = getWindow();
         if (window == null) return;
 
-        // Keep standard non-overlapping system bars where supported, plus explicit insets on Android 15/16+
-        WindowCompat.setDecorFitsSystemWindows(window, true);
+        // Use edge-to-edge + explicit WindowInsets (systemBars + ime) on contentRoot so Android never double-pads above the keyboard
+        WindowCompat.setDecorFitsSystemWindows(window, false);
         window.getDecorView().setBackgroundColor(STUDIO_CRYSTAL_BG);
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) {
             window.setStatusBarColor(STUDIO_CRYSTAL_BG);

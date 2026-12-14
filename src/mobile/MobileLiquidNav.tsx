@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Home, Globe, FileText, Bell, Settings } from 'lucide-react';
 import type { NavTab } from '../components/MobileBottomNav';
 
@@ -28,6 +28,68 @@ export const MobileLiquidNav: React.FC<MobileLiquidNavProps> = ({
   setActiveTab,
   attentionCount = 0,
 }) => {
+  const [keyboardOpen, setKeyboardOpen] = useState(false);
+  const maxViewportHeightRef = useRef<number>(
+    typeof window !== 'undefined' ? (window.visualViewport?.height || window.innerHeight) : 0
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    let blurTimer: number | null = null;
+
+    const isTextField = (el: Element | null): boolean => {
+      if (!el) return false;
+      const tag = el.tagName;
+      if (tag === 'TEXTAREA') return true;
+      if (tag === 'INPUT') {
+        const type = (el as HTMLInputElement).type?.toLowerCase() || 'text';
+        return !['checkbox', 'radio', 'range', 'file', 'button', 'submit', 'reset'].includes(type);
+      }
+      return (el as HTMLElement).isContentEditable === true;
+    };
+
+    const updateFromViewport = () => {
+      const h = window.visualViewport?.height || window.innerHeight;
+      if (h > maxViewportHeightRef.current) maxViewportHeightRef.current = h;
+      const shrunk = maxViewportHeightRef.current - h > 140;
+      setKeyboardOpen(shrunk || isTextField(document.activeElement));
+    };
+
+    const onFocusIn = (ev: FocusEvent) => {
+      if (blurTimer !== null) {
+        window.clearTimeout(blurTimer);
+        blurTimer = null;
+      }
+      if (isTextField(ev.target as Element | null)) {
+        setKeyboardOpen(true);
+      }
+    };
+
+    const onFocusOut = () => {
+      if (blurTimer !== null) window.clearTimeout(blurTimer);
+      blurTimer = window.setTimeout(() => {
+        const h = window.visualViewport?.height || window.innerHeight;
+        const shrunk = maxViewportHeightRef.current - h > 140;
+        setKeyboardOpen(shrunk || isTextField(document.activeElement));
+      }, 120);
+    };
+
+    window.visualViewport?.addEventListener('resize', updateFromViewport);
+    window.addEventListener('resize', updateFromViewport);
+    document.addEventListener('focusin', onFocusIn);
+    document.addEventListener('focusout', onFocusOut);
+
+    return () => {
+      if (blurTimer !== null) window.clearTimeout(blurTimer);
+      window.visualViewport?.removeEventListener('resize', updateFromViewport);
+      window.removeEventListener('resize', updateFromViewport);
+      document.removeEventListener('focusin', onFocusIn);
+      document.removeEventListener('focusout', onFocusOut);
+    };
+  }, []);
+
+  if (keyboardOpen) return null;
+
   const activeIndex = Math.max(
     0,
     NAV_ITEMS.findIndex((item) => item.id === activeTab)
