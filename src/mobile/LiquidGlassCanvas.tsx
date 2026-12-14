@@ -297,13 +297,17 @@ export const LiquidGlassCanvas: React.FC<LiquidGlassCanvasProps> = ({ paused = f
 
     const resizeCanvas = () => {
       const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
-      const w = Math.max(1, Math.floor(window.innerWidth * dpr));
-      const h = Math.max(1, Math.floor(window.innerHeight * dpr));
+      const rect = canvas.getBoundingClientRect();
+      const cssW = rect.width > 1 ? rect.width : window.innerWidth;
+      const cssH = rect.height > 1 ? rect.height : window.innerHeight;
+      const w = Math.max(1, Math.floor(cssW * dpr));
+      const h = Math.max(1, Math.floor(cssH * dpr));
       if (canvas.width !== w || canvas.height !== h) {
         canvas.width = w;
         canvas.height = h;
       }
       gl.viewport(0, 0, w, h);
+      rectsDirty = true;
       dirty = true;
     };
 
@@ -321,19 +325,26 @@ export const LiquidGlassCanvas: React.FC<LiquidGlassCanvasProps> = ({ paused = f
 
     const syncRects = () => {
       let count = 0;
-      const vw = window.innerWidth;
-      const vh = window.innerHeight;
+      const cRect = canvas.getBoundingClientRect();
+      const vw = cRect.width > 1 ? cRect.width : window.innerWidth;
+      const vh = cRect.height > 1 ? cRect.height : window.innerHeight;
+      const offX = cRect.left;
+      const offY = cRect.top;
       for (const el of trackedElements) {
         if (count >= MAX_GLASS_RECTS) break;
         if (!el.isConnected || el.offsetParent === null) continue;
         const r = el.getBoundingClientRect();
-        if (r.width <= 1 || r.height <= 1 || r.bottom < 0 || r.top > vh || r.right < 0 || r.left > vw) {
+        const relLeft = r.left - offX;
+        const relTop = r.top - offY;
+        const relRight = relLeft + r.width;
+        const relBottom = relTop + r.height;
+        if (r.width <= 1 || r.height <= 1 || relBottom < 0 || relTop > vh || relRight < 0 || relLeft > vw) {
           continue;
         }
         const rad = radiusCache.get(el) ?? 24;
         const idx = count * 4;
-        rectsBuf[idx] = r.left + r.width * 0.5;
-        rectsBuf[idx + 1] = r.top + r.height * 0.5;
+        rectsBuf[idx] = relLeft + r.width * 0.5;
+        rectsBuf[idx + 1] = relTop + r.height * 0.5;
         rectsBuf[idx + 2] = r.width * 0.5;
         rectsBuf[idx + 3] = r.height * 0.5;
         radiiBuf[count] = Math.min(rad, r.width * 0.5, r.height * 0.5);
@@ -341,6 +352,7 @@ export const LiquidGlassCanvas: React.FC<LiquidGlassCanvasProps> = ({ paused = f
       }
       rectCount = count;
       rectsDirty = false;
+      return { vw, vh };
     };
 
     const getScrollOffset = (): number => {
@@ -500,8 +512,8 @@ export const LiquidGlassCanvas: React.FC<LiquidGlassCanvasProps> = ({ paused = f
         Math.abs(targetPtrActive - ptrActive) > 0.01;
 
       if (dirty || stillAnimating) {
-        if (rectsDirty) syncRects();
-        gl.uniform2f(uResolution, window.innerWidth, window.innerHeight);
+        const { vw, vh } = syncRects();
+        gl.uniform2f(uResolution, vw, vh);
         gl.uniform1f(uTime, elapsed);
         gl.uniform1f(uScrollY, getScrollOffset());
         gl.uniform2f(uPointer, ptrX, ptrY);
@@ -553,7 +565,7 @@ export const LiquidGlassCanvas: React.FC<LiquidGlassCanvasProps> = ({ paused = f
     <canvas
       ref={canvasRef}
       aria-hidden="true"
-      className="md:hidden fixed inset-0 w-screen h-screen -z-10 pointer-events-none"
+      className="md:hidden fixed inset-0 w-full h-full -z-10 pointer-events-none"
     />
   );
 };
