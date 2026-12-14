@@ -132,14 +132,18 @@ void main() {
   float nLen = length(n);
   n = nLen > 1e-4 ? n / nLen : vec2(0.0, -1.0);
 
-  // Magnification + curved rim refraction + RGB chromatic dispersion
+  // Magnification + curved rim refraction + RGB chromatic dispersion (only on curved rim!)
   vec2 baseSample = rect.xy + localPos / ZOOM;
-  vec2 offset = -n * m * RIM_WIDTH * BEND;
-
-  float r = sampleCaustics(baseSample + offset * (1.0 - DISPERSION)).r;
-  float g = sampleCaustics(baseSample + offset).g;
-  float b = sampleCaustics(baseSample + offset * (1.0 + DISPERSION)).b;
-  vec3 glassCol = vec3(r, g, b);
+  vec3 glassCol;
+  if (m > 0.002) {
+    vec2 offset = -n * m * RIM_WIDTH * BEND;
+    float r = sampleCaustics(baseSample + offset * (1.0 - DISPERSION)).r;
+    float g = sampleCaustics(baseSample + offset).g;
+    float b = sampleCaustics(baseSample + offset * (1.0 + DISPERSION)).b;
+    glassCol = vec3(r, g, b);
+  } else {
+    glassCol = sampleCaustics(baseSample);
+  }
 
   // Light-Studio Crystal Veil & Inner Bevel vs. Dark Smoked-Glass Legibility Taming
   float interior = 1.0 - m * 0.72;
@@ -295,11 +299,14 @@ export const LiquidGlassCanvas: React.FC<LiquidGlassCanvasProps> = ({ paused = f
     let targetPtrActive = 0;
     let ptrActive = 0;
 
+    let cachedCanvasRect = { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
+
     const resizeCanvas = () => {
-      const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+      const dpr = Math.min(window.devicePixelRatio || 1, 1.25);
       const rect = canvas.getBoundingClientRect();
       const cssW = rect.width > 1 ? rect.width : window.innerWidth;
       const cssH = rect.height > 1 ? rect.height : window.innerHeight;
+      cachedCanvasRect = { left: rect.left, top: rect.top, width: cssW, height: cssH };
       const w = Math.max(1, Math.floor(cssW * dpr));
       const h = Math.max(1, Math.floor(cssH * dpr));
       if (canvas.width !== w || canvas.height !== h) {
@@ -307,7 +314,6 @@ export const LiquidGlassCanvas: React.FC<LiquidGlassCanvasProps> = ({ paused = f
         canvas.height = h;
       }
       gl.viewport(0, 0, w, h);
-      rectsDirty = true;
       dirty = true;
     };
 
@@ -325,11 +331,10 @@ export const LiquidGlassCanvas: React.FC<LiquidGlassCanvasProps> = ({ paused = f
 
     const syncRects = () => {
       let count = 0;
-      const cRect = canvas.getBoundingClientRect();
-      const vw = cRect.width > 1 ? cRect.width : window.innerWidth;
-      const vh = cRect.height > 1 ? cRect.height : window.innerHeight;
-      const offX = cRect.left;
-      const offY = cRect.top;
+      const vw = cachedCanvasRect.width;
+      const vh = cachedCanvasRect.height;
+      const offX = cachedCanvasRect.left;
+      const offY = cachedCanvasRect.top;
       for (const el of trackedElements) {
         if (count >= MAX_GLASS_RECTS) break;
         if (!el.isConnected || el.offsetParent === null) continue;
@@ -511,7 +516,7 @@ export const LiquidGlassCanvas: React.FC<LiquidGlassCanvasProps> = ({ paused = f
         Math.abs(targetPtrActive - ptrActive) > 0.01;
 
       if (dirty || stillAnimating) {
-        const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+        const dpr = Math.min(window.devicePixelRatio || 1, 1.25);
         const { vw, vh } = syncRects();
         const targetW = Math.max(1, Math.floor(vw * dpr));
         const targetH = Math.max(1, Math.floor(vh * dpr));
