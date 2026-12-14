@@ -8,6 +8,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
 import android.view.Window;
+import android.view.WindowManager;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 import androidx.core.graphics.Insets;
@@ -39,8 +40,10 @@ public class MainActivity extends BridgeActivity {
         Window window = getWindow();
         if (window == null) return;
 
-        // Use edge-to-edge + explicit WindowInsets (systemBars + ime) on contentRoot so Android never double-pads above the keyboard
-        WindowCompat.setDecorFitsSystemWindows(window, false);
+        // Let Android's SOFT_INPUT_ADJUST_RESIZE resize the WebView once above the keyboard
+        // without double-padding ime.bottom on contentRoot (which caused a white gap above the keyboard).
+        WindowCompat.setDecorFitsSystemWindows(window, true);
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         window.getDecorView().setBackgroundColor(STUDIO_CRYSTAL_BG);
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) {
             window.setStatusBarColor(STUDIO_CRYSTAL_BG);
@@ -54,23 +57,25 @@ public class MainActivity extends BridgeActivity {
             controller.setAppearanceLightNavigationBars(true);
         }
 
-        View contentRoot = findViewById(android.R.id.content);
-        if (contentRoot != null) {
-            contentRoot.setBackgroundColor(STUDIO_CRYSTAL_BG);
-            ViewCompat.setOnApplyWindowInsetsListener(contentRoot, (view, windowInsets) -> {
-                Insets bars = windowInsets.getInsets(
-                    WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout()
-                );
-                Insets ime = windowInsets.getInsets(WindowInsetsCompat.Type.ime());
-                view.setPadding(
-                    bars.left,
-                    bars.top,
-                    bars.right,
-                    Math.max(bars.bottom, ime.bottom)
-                );
-                return WindowInsetsCompat.CONSUMED;
-            });
-            ViewCompat.requestApplyInsets(contentRoot);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            View contentRoot = findViewById(android.R.id.content);
+            if (contentRoot != null) {
+                contentRoot.setBackgroundColor(STUDIO_CRYSTAL_BG);
+                ViewCompat.setOnApplyWindowInsetsListener(contentRoot, (view, windowInsets) -> {
+                    Insets bars = windowInsets.getInsets(
+                        WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout()
+                    );
+                    Insets ime = windowInsets.getInsets(WindowInsetsCompat.Type.ime());
+                    view.setPadding(
+                        bars.left,
+                        bars.top,
+                        bars.right,
+                        Math.max(bars.bottom, ime.bottom)
+                    );
+                    return WindowInsetsCompat.CONSUMED;
+                });
+                ViewCompat.requestApplyInsets(contentRoot);
+            }
         }
     }
 

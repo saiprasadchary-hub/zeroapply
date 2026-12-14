@@ -1,6 +1,6 @@
 {
-  "versionCode": 7,
-  "versionName": "1.3.2",
+  "versionCode": 8,
+  "versionName": "1.3.3",
   "apkUrl": "https://github.com/saiprasadchary-hub/zeroapply/releases/download/android-latest/zeroapply-latest.apk",
-  "notes": "Full-page ChatGPT-style AI Chat with top-left Back, fixed keyboard white gap, and auto-hide bottom nav when typing."
+  "notes": "Eliminated white space above Android keyboard + full-page ChatGPT-style AI Chat."
 }
