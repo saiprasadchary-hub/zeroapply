@@ -412,7 +412,9 @@ export const LiquidGlassCanvas: React.FC<LiquidGlassCanvasProps> = ({ paused = f
 
     const onScroll = () => {
       dirty = true;
-      scheduleFrame();
+      if (!isHidden && !pausedRef.current && isMobileViewport()) {
+        renderFrame(performance.now());
+      }
     };
 
     const onPauseToggle = () => {
@@ -477,7 +479,10 @@ export const LiquidGlassCanvas: React.FC<LiquidGlassCanvasProps> = ({ paused = f
     let elapsed = 0;
 
     const renderFrame = (now: number) => {
-      rafId = 0;
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
       if (isHidden || pausedRef.current || !isMobileViewport()) return;
 
       const isHighResponse = dirty || targetPtrActive > 0.1 || Math.abs(targetPtrX - ptrX) > 0.5;
