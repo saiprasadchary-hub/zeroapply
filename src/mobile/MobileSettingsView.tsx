@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { RefreshCw, Cpu, ShieldCheck, LogOut, Palette, MousePointer2, Bot, ChevronDown, Check, RotateCcw, Download, Smartphone, Sparkles, MessageSquare, Send, X, LoaderCircle, Trash2 } from 'lucide-react';
+import { RefreshCw, Cpu, ShieldCheck, LogOut, Palette, MousePointer2, Bot, ChevronDown, Check, RotateCcw, Download, Smartphone, Sparkles, MessageSquare, Send, X, LoaderCircle, Trash2, Mic, Volume2, FolderOpen } from 'lucide-react';
 import type { PersonaData, ApplyMode } from '../types';
 import { useAuth } from '../auth/AuthContext';
 import { FirebaseCloudSync } from '../services/firebase/cloudSyncService';
@@ -191,11 +191,15 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
   const [chatOpen, setChatOpen] = useState(false);
   const [chatInput, setChatInput] = useState('');
   const [chatSending, setChatSending] = useState(false);
+  const [useResumeContext, setUseResumeContext] = useState(true);
+  const [isListening, setIsListening] = useState(false);
+  const [customModelName, setCustomModelName] = useState<string | null>(null);
+  const [importingModel, setImportingModel] = useState(false);
   const [chatMessages, setChatMessages] = useState<Array<{ id: string; role: 'user' | 'assistant'; text: string }>>([
     {
       id: 'welcome',
       role: 'assistant',
-      text: 'Hi! I am your on-device Local AI. Ask me anything or test a job application answer.',
+      text: 'Hi! I am your on-device Local AI. Ask me anything about your resume, cover letters, or job questions.',
     },
   ]);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
@@ -356,14 +360,160 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
     void initWebLlmEngine('review-start').catch(() => {});
   }, [chatOpen, llmState.isReady, llmState.isLoading]);
 
-  const handleSendChat = async (event?: React.FormEvent) => {
+  useEffect(() => {
+    const androidLlm = (
+      window as unknown as {
+        Capacitor?: {
+          Plugins?: {
+            LocalLlm?: {
+              getModelInfo?: () => Promise<{ isCustom?: boolean; modelName?: string }>;
+            };
+          };
+        };
+      }
+    ).Capacitor?.Plugins?.LocalLlm;
+    if (androidLlm?.getModelInfo) {
+      void androidLlm.getModelInfo().then((info) => {
+        if (info?.isCustom && info.modelName) setCustomModelName(info.modelName);
+      }).catch(() => {});
+    }
+  }, []);
+
+  const buildResumeSystemPrompt = (): string => {
+    if (!useResumeContext) {
+      return 'You are ZeroApply Local AI. Reply concisely in 1-2 short sentences.';
+    }
+    const skills = (persona.techStack || []).slice(0, 12).join(', ');
+    const roles = (persona.targetRoles || []).slice(0, 5).join(', ');
+    const exp = persona.experienceYears ? `${persona.experienceYears} years` : 'Fresher';
+    return (
+      `You are ZeroApply Local AI helping ${persona.fullName || 'the user'} ` +
+      `(${exp}, ${persona.location || 'India'}, Skills: ${skills || 'Software'}, Target Roles: ${roles || 'Engineer'}). ` +
+      `Reply concisely and helpfully in 1-3 sentences.`
+    );
+  };
+
+  const handleVoiceInput = () => {
+    const win = window as unknown as {
+      SpeechRecognition?: new () => {
+        lang: string;
+        interimResults: boolean;
+        onresult: ((ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+        onerror: (() => void) | null;
+        onend: (() => void) | null;
+        start: () => void;
+      };
+      webkitSpeechRecognition?: new () => {
+        lang: string;
+        interimResults: boolean;
+        onresult: ((ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+        onerror: (() => void) | null;
+        onend: (() => void) | null;
+        start: () => void;
+      };
+    };
+    const Rec = win.SpeechRecognition || win.webkitSpeechRecognition;
+    if (!Rec) {
+      onSaveToast('Voice input is not supported on this device');
+      return;
+    }
+    const recognition = new Rec();
+    recognition.lang = 'en-US';
+    recognition.interimResults = false;
+    setIsListening(true);
+    recognition.onresult = (ev) => {
+      const spoken = ev.results?.[0]?.[0]?.transcript || '';
+      if (spoken) setChatInput((prev) => (prev ? `${prev} ${spoken}` : spoken));
+    };
+    recognition.onerror = () => setIsListening(false);
+    recognition.onend = () => setIsListening(false);
+    try {
+      recognition.start();
+    } catch {
+      setIsListening(false);
+    }
+  };
+
+  const handleSpeakText = (text: string) => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+      onSaveToast('Read aloud is not supported on this device');
+      return;
+    }
+    window.speechSynthesis.cancel();
+    const utter = new SpeechSynthesisUtterance(text);
+    utter.rate = 1.02;
+    window.speechSynthesis.speak(utter);
+  };
+
+  const handleImportCustomModel = async () => {
+    const androidLlm = (
+      window as unknown as {
+        Capacitor?: {
+          Plugins?: {
+            LocalLlm?: {
+              importCustomModel?: () => Promise<{ ready: boolean; modelName: string }>;
+            };
+          };
+        };
+      }
+    ).Capacitor?.Plugins?.LocalLlm;
+    if (!androidLlm?.importCustomModel) {
+      onSaveToast('Custom .gguf import is available in the Android APK');
+      return;
+    }
+    setImportingModel(true);
+    try {
+      const res = await androidLlm.importCustomModel();
+      if (res?.modelName) {
+        setCustomModelName(res.modelName);
+        setHealthText(`Custom GGUF Loaded: ${res.modelName}`);
+        onSaveToast(`Loaded ${res.modelName}`);
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Model import failed';
+      if (!/cancelled/i.test(msg)) onSaveToast(msg);
+    } finally {
+      setImportingModel(false);
+    }
+  };
+
+  const handleResetDefaultModel = async () => {
+    const androidLlm = (
+      window as unknown as {
+        Capacitor?: {
+          Plugins?: {
+            LocalLlm?: {
+              resetToDefaultModel?: () => Promise<{ ready: boolean; modelName: string }>;
+            };
+          };
+        };
+      }
+    ).Capacitor?.Plugins?.LocalLlm;
+    if (!androidLlm?.resetToDefaultModel) return;
+    setImportingModel(true);
+    try {
+      await androidLlm.resetToDefaultModel();
+      setCustomModelName(null);
+      setHealthText('Restored default Qwen 2.5 0.5B GGUF');
+      onSaveToast('Restored default Qwen 2.5 0.5B');
+    } catch (err) {
+      onSaveToast(err instanceof Error ? err.message : 'Reset failed');
+    } finally {
+      setImportingModel(false);
+    }
+  };
+
+  const handleSendChat = async (event?: React.FormEvent, overridePrompt?: string) => {
     event?.preventDefault();
-    const prompt = chatInput.trim();
+    const prompt = (overridePrompt ?? chatInput).trim();
     if (!prompt || chatSending) return;
     const userMsg = { id: `u-${Date.now()}`, role: 'user' as const, text: prompt };
     const replyId = `a-${Date.now() + 1}`;
+    const recentHistory = chatMessages
+      .filter((m) => m.id !== 'welcome' && m.text && !m.text.startsWith('Error:'))
+      .slice(-4);
     setChatMessages((prev) => [...prev, userMsg]);
-    setChatInput('');
+    if (!overridePrompt) setChatInput('');
     setChatSending(true);
 
     const androidLlm = (
@@ -398,8 +548,12 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
             ? await (listener as Promise<{ remove: () => Promise<void> }>)
             : (listener as { remove: () => void });
 
-        const fullPrompt = `<|im_start|>system\nYou are ZeroApply Local AI. Reply concisely in 1-2 short sentences.<|im_end|>\n<|im_start|>user\n${prompt}<|im_end|>\n<|im_start|>assistant\n`;
-        const res = await androidLlm.generateStream({ prompt: fullPrompt, maxTokens: 80, requestId });
+        const sys = buildResumeSystemPrompt();
+        const historyTurns = recentHistory
+          .map((m) => `<|im_start|>${m.role}\n${m.text}<|im_end|>\n`)
+          .join('');
+        const fullPrompt = `<|im_start|>system\n${sys}<|im_end|>\n${historyTurns}<|im_start|>user\n${prompt}<|im_end|>\n<|im_start|>assistant\n`;
+        const res = await androidLlm.generateStream({ prompt: fullPrompt, maxTokens: 96, requestId });
         const finalClean = (res?.text || '').trim() || 'I could not generate a response.';
         setChatMessages((prev) =>
           prev.map((m) => (m.id === replyId ? { ...m, text: finalClean } : m))
@@ -409,11 +563,15 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
 
       let reply = '';
       try {
+        const historyText = recentHistory
+          .map((m) => `${m.role === 'user' ? 'User' : 'Assistant'}: ${m.text}`)
+          .join('\n');
+        const contextualPrompt = historyText ? `${historyText}\nUser: ${prompt}` : prompt;
         reply = await generateWebLlmResponse(
-          prompt,
-          'You are ZeroApply Local AI. Reply concisely in 1-2 short sentences.',
+          contextualPrompt,
+          buildResumeSystemPrompt(),
           0.3,
-          80
+          96
         );
       } catch (err) {
         const ollamaOnline = await checkOllamaHealth(1500).catch(() => false);
@@ -607,6 +765,27 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
               Check Status
             </button>
           </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void handleImportCustomModel()}
+              disabled={importingModel}
+              className="flex-1 py-2 px-3 rounded-full bg-slate-100 border border-slate-300 text-[11px] font-bold text-slate-800 flex items-center justify-center gap-1.5 cursor-pointer hover:bg-slate-200/70 disabled:opacity-50"
+            >
+              <FolderOpen size={13} />
+              <span>{importingModel ? 'Importing...' : customModelName ? `Custom: ${customModelName}` : 'Import Custom .gguf'}</span>
+            </button>
+            {customModelName && (
+              <button
+                type="button"
+                onClick={() => void handleResetDefaultModel()}
+                disabled={importingModel}
+                className="py-2 px-3 rounded-full bg-rose-50 border border-rose-200 text-[11px] font-bold text-rose-700 cursor-pointer"
+              >
+                Reset
+              </button>
+            )}
+          </div>
           <button
             type="button"
             onClick={() => setChatOpen((open) => !open)}
@@ -626,7 +805,19 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
                     ({selectedModel === 'qwen-0.5b' ? 'Qwen 2.5 0.5B' : 'Qwen 2.5 1.5B'})
                   </span>
                 </div>
-                <div className="flex items-center gap-1">
+                  <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setUseResumeContext((v) => !v)}
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold border transition-colors ${
+                      useResumeContext
+                        ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
+                        : 'bg-slate-100 border-slate-200 text-slate-500'
+                    }`}
+                    title="Include your resume & persona in AI replies"
+                  >
+                    {useResumeContext ? 'Resume ON' : 'Resume OFF'}
+                  </button>
                   <button
                     type="button"
                     onClick={() =>
@@ -666,7 +857,18 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
                         : 'self-start bg-slate-100 text-slate-900 rounded-bl-sm'
                     }`}
                   >
-                    {m.text}
+                    <span>{m.text}</span>
+                    {m.role === 'assistant' && m.text && (
+                      <button
+                        type="button"
+                        onClick={() => handleSpeakText(m.text)}
+                        className="ml-2 inline-flex align-middle text-slate-400 hover:text-cyan-700"
+                        title="Read aloud"
+                        aria-label="Read aloud"
+                      >
+                        <Volume2 size={12} />
+                      </button>
+                    )}
                   </div>
                 ))}
                 {chatSending && (
@@ -678,7 +880,35 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
                 <div ref={chatEndRef} />
               </div>
 
+              <div className="flex flex-wrap gap-1.5">
+                {['Summarize my skills', 'Draft a short intro', 'Why hire me?'].map((quick) => (
+                  <button
+                    key={quick}
+                    type="button"
+                    disabled={chatSending}
+                    onClick={() => void handleSendChat(undefined, quick)}
+                    className="rounded-full bg-slate-100 hover:bg-cyan-50 border border-slate-200 px-2.5 py-1 text-[10px] font-semibold text-slate-700 disabled:opacity-50"
+                  >
+                    {quick}
+                  </button>
+                ))}
+              </div>
+
               <form onSubmit={(e) => void handleSendChat(e)} className="flex items-center gap-1.5 pt-1">
+                <button
+                  type="button"
+                  onClick={handleVoiceInput}
+                  disabled={chatSending}
+                  className={`h-8 w-8 shrink-0 rounded-full border flex items-center justify-center cursor-pointer transition-colors ${
+                    isListening
+                      ? 'bg-rose-500 border-rose-600 text-white animate-pulse'
+                      : 'bg-slate-100 border-slate-200 text-slate-700 hover:bg-slate-200'
+                  }`}
+                  title="Voice input"
+                  aria-label="Voice input"
+                >
+                  <Mic size={13} />
+                </button>
                 <input
                   type="text"
                   value={chatInput}

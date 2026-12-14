@@ -1,10 +1,18 @@
 package com.zeroapply.app;
 
+import android.app.Activity;
 import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.database.Cursor;
+import android.net.Uri;
+import android.provider.OpenableColumns;
+import androidx.activity.result.ActivityResult;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import java.io.File;
 import java.io.FileOutputStream;
@@ -20,6 +28,9 @@ public class LocalLlmPlugin extends Plugin {
 
     private static final String ASSET_MODEL_PATH = "models/qwen2.5-0.5b-instruct-q4_k_m.gguf";
     private static final String LOCAL_MODEL_NAME = "qwen2.5-0.5b-instruct-q4_k_m.gguf";
+    private static final String CUSTOM_MODEL_NAME = "custom_model.gguf";
+    private static final String PREFS_NAME = "zeroapply_llm_prefs";
+    private static final String KEY_CUSTOM_MODEL_LABEL = "custom_model_label";
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
 
     @Override
@@ -52,6 +63,12 @@ public class LocalLlmPlugin extends Plugin {
         if (!modelsDir.exists()) {
             modelsDir.mkdirs();
         }
+        SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        String customLabel = prefs.getString(KEY_CUSTOM_MODEL_LABEL, null);
+        File customFile = new File(modelsDir, CUSTOM_MODEL_NAME);
+        if (customLabel != null && !customLabel.isEmpty() && customFile.exists() && customFile.length() > 1024 * 1024) {
+            return customFile;
+        }
         File outFile = new File(modelsDir, LOCAL_MODEL_NAME);
         if (outFile.exists() && outFile.length() > 1024 * 1024) {
             return outFile;
@@ -66,6 +83,113 @@ public class LocalLlmPlugin extends Plugin {
             out.flush();
         }
         return outFile;
+    }
+
+    @PluginMethod
+    public void getModelInfo(PluginCall call) {
+        SharedPreferences prefs = getContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        String customLabel = prefs.getString(KEY_CUSTOM_MODEL_LABEL, "");
+        File customFile = new File(new File(getContext().getFilesDir(), "models"), CUSTOM_MODEL_NAME);
+        boolean isCustom = customLabel != null && !customLabel.isEmpty() && customFile.exists() && customFile.length() > 1024 * 1024;
+        JSObject ret = new JSObject();
+        ret.put("isCustom", isCustom);
+        ret.put("modelName", isCustom ? customLabel : LOCAL_MODEL_NAME);
+        ret.put("ready", nativeIsReady());
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void importCustomModel(PluginCall call) {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        startActivityForResult(call, intent, "onCustomModelPicked");
+    }
+
+    @ActivityCallback
+    private void onCustomModelPicked(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        if (result == null || result.getResultCode() != Activity.RESULT_OK || result.getData() == null || result.getData().getData() == null) {
+            call.reject("Model import cancelled");
+            return;
+        }
+        Uri uri = result.getData().getData();
+        String fileName = "custom.gguf";
+        try (Cursor cursor = getContext().getContentResolver().query(uri, null, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst()) {
+                int idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                if (idx >= 0) {
+                    String name = cursor.getString(idx);
+                    if (name != null && !name.isEmpty()) fileName = name;
+                }
+            }
+        } catch (Exception ignored) {}
+
+        final String finalName = fileName;
+        if (!finalName.toLowerCase().endsWith(".gguf")) {
+            call.reject("Please select a valid .gguf model file");
+            return;
+        }
+
+        executor.execute(() -> {
+            try {
+                File modelsDir = new File(getContext().getFilesDir(), "models");
+                if (!modelsDir.exists()) modelsDir.mkdirs();
+                File customFile = new File(modelsDir, CUSTOM_MODEL_NAME);
+                try (InputStream in = getContext().getContentResolver().openInputStream(uri);
+                     FileOutputStream out = new FileOutputStream(customFile)) {
+                    if (in == null) throw new IllegalStateException("Cannot read selected file");
+                    byte[] buf = new byte[1024 * 1024];
+                    int len;
+                    while ((len = in.read(buf)) > 0) {
+                        out.write(buf, 0, len);
+                    }
+                    out.flush();
+                }
+                boolean ok = nativeInitModel(customFile.getAbsolutePath());
+                if (!ok) {
+                    //noinspection ResultOfMethodCallIgnored
+                    customFile.delete();
+                    call.reject("Failed to load selected .gguf model");
+                    return;
+                }
+                getContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                    .edit()
+                    .putString(KEY_CUSTOM_MODEL_LABEL, finalName)
+                    .apply();
+                JSObject ret = new JSObject();
+                ret.put("ready", true);
+                ret.put("modelName", finalName);
+                call.resolve(ret);
+            } catch (Exception e) {
+                call.reject("Import error: " + e.getMessage(), e);
+            }
+        });
+    }
+
+    @PluginMethod
+    public void resetToDefaultModel(PluginCall call) {
+        executor.execute(() -> {
+            try {
+                getContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                    .edit()
+                    .remove(KEY_CUSTOM_MODEL_LABEL)
+                    .apply();
+                File customFile = new File(new File(getContext().getFilesDir(), "models"), CUSTOM_MODEL_NAME);
+                if (customFile.exists()) {
+                    //noinspection ResultOfMethodCallIgnored
+                    customFile.delete();
+                }
+                File modelFile = ensureModelFile(getContext());
+                boolean ok = nativeInitModel(modelFile.getAbsolutePath());
+                JSObject ret = new JSObject();
+                ret.put("ready", ok);
+                ret.put("modelName", LOCAL_MODEL_NAME);
+                call.resolve(ret);
+            } catch (Exception e) {
+                call.reject("Reset error: " + e.getMessage(), e);
+            }
+        });
     }
 
     @PluginMethod
