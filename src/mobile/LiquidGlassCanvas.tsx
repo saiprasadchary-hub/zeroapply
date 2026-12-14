@@ -84,102 +84,7 @@ float smoothRectSdf(vec2 p, vec2 halfSize, float rad) {
 void main() {
   vec2 cssPos = vec2(vUv.x * uResolution.x, (1.0 - vUv.y) * uResolution.y);
   vec3 bg = sampleCaustics(cssPos);
-
-  float minD = 1e6;
-  int hitIdx = -1;
-
-  for (int i = 0; i < ${MAX_GLASS_RECTS}; i++) {
-    if (i >= uCount) break;
-    vec4 rect = uRects[i];
-    float rad = uRadii[i];
-
-    // Contact shadow offset +10px downward
-    float shadowD = sdRoundedBox(cssPos - (rect.xy + vec2(0.0, 10.0)), rect.zw, rad);
-    float lightShadowAlpha = smoothstep(28.0, -3.0, shadowD) * 0.14;
-    vec3 lightShadowedBg = mix(bg, bg * vec3(0.74, 0.78, 0.85), lightShadowAlpha);
-    float darkShadowMask = smoothstep(28.0, -3.0, shadowD) * 0.34;
-    vec3 darkShadowedBg = bg * (1.0 - darkShadowMask);
-    bg = mix(lightShadowedBg, darkShadowedBg, uDark);
-
-    float d = sdRoundedBox(cssPos - rect.xy, rect.zw, rad);
-    if (d < minD) {
-      minD = d;
-      hitIdx = i;
-    }
-  }
-
-  if (hitIdx < 0 || minD >= 1.5) {
-    fragColor = vec4(bg, 1.0);
-    return;
-  }
-
-  vec4 rect = uRects[hitIdx];
-  float rad = uRadii[hitIdx];
-  vec2 localPos = cssPos - rect.xy;
-
-  float distInsideEdge = max(-minD, 0.0);
-  float t = clamp(distInsideEdge / RIM_WIDTH, 0.0, 1.0);
-  float omt = 1.0 - t;
-  float m = 1.0 - sqrt(max(0.0, 1.0 - omt * omt));
-
-  // Smoothed corner normal via finite differences
-  float eps = 1.5;
-  float gx = smoothRectSdf(localPos + vec2(eps, 0.0), rect.zw, rad) -
-             smoothRectSdf(localPos - vec2(eps, 0.0), rect.zw, rad);
-  float gy = smoothRectSdf(localPos + vec2(0.0, eps), rect.zw, rad) -
-             smoothRectSdf(localPos - vec2(0.0, eps), rect.zw, rad);
-  vec2 n = vec2(gx, gy);
-  float nLen = length(n);
-  n = nLen > 1e-4 ? n / nLen : vec2(0.0, -1.0);
-
-  // Magnification + curved rim refraction + RGB chromatic dispersion (only on curved rim!)
-  vec2 baseSample = rect.xy + localPos / ZOOM;
-  vec3 glassCol;
-  if (m > 0.002) {
-    vec2 offset = -n * m * RIM_WIDTH * BEND;
-    float r = sampleCaustics(baseSample + offset * (1.0 - DISPERSION)).r;
-    float g = sampleCaustics(baseSample + offset).g;
-    float b = sampleCaustics(baseSample + offset * (1.0 + DISPERSION)).b;
-    glassCol = vec3(r, g, b);
-  } else {
-    glassCol = sampleCaustics(baseSample);
-  }
-
-  // Light-Studio Crystal Veil & Inner Bevel vs. Dark Smoked-Glass Legibility Taming
-  float interior = 1.0 - m * 0.72;
-  vec3 lightGlass = mix(glassCol, vec3(0.976, 0.984, 0.996), 0.36 * interior);
-  float bevelMask = smoothstep(6.2, 1.4, distInsideEdge) * smoothstep(0.0, 1.8, distInsideEdge);
-  float downwardWeight = 0.42 + 0.58 * max(dot(n, vec2(0.15, 1.0)), 0.0);
-  lightGlass -= vec3(0.062, 0.056, 0.048) * bevelMask * downwardWeight;
-
-  vec3 darkGlass = glassCol + vec3(0.025, 0.032, 0.048) * (0.45 + 0.55 * m);
-  darkGlass -= max(darkGlass - 0.58, 0.0) * 0.7;
-
-  // Pointer-tracked specular rim + opposite-edge bounce + studio/ambient reflection
-  vec2 toPtr = uPointer - cssPos;
-  float ptrLen = length(toPtr);
-  vec2 ptrDir = ptrLen > 1.0 ? toPtr / ptrLen : normalize(vec2(-0.35, -0.94));
-  vec2 lightDir = normalize(mix(normalize(vec2(-0.35, -0.94)), ptrDir, uPointerActive));
-
-  float frontSpec = pow(max(dot(n, lightDir), 0.0), 5.0);
-  float backSpec = pow(max(dot(-n, lightDir), 0.0), 5.0) * 0.42;
-  float topKey = pow(max(dot(n, normalize(vec2(-0.35, -0.94))), 0.0), 3.0);
-
-  float rimLine = smoothstep(3.4, 0.0, distInsideEdge);
-  float rimGlow = pow(m, 2.2) * 0.36;
-
-  float lightSpecWeight = (frontSpec + backSpec + topKey * 0.45) * (rimLine + rimGlow) * HIGHLIGHT * 0.78;
-  lightGlass = mix(lightGlass, vec3(1.0), clamp(lightSpecWeight, 0.0, 1.0));
-
-  float ambientRim = 0.14;
-  float darkSpecStrength = (frontSpec + backSpec) * (rimLine * 1.15 + rimGlow) + ambientRim * rimLine;
-  darkGlass += vec3(0.95, 0.98, 1.0) * darkSpecStrength * HIGHLIGHT * (0.55 + 0.45 * uPointerActive);
-
-  glassCol = mix(lightGlass, darkGlass, uDark);
-
-  float edgeAlpha = smoothstep(0.5, -0.5, minD);
-  vec3 finalCol = mix(bg, clamp(glassCol, 0.0, 1.0), edgeAlpha);
-  fragColor = vec4(finalCol, 1.0);
+  fragColor = vec4(bg, 1.0);
 }
 `;
 
@@ -417,9 +322,7 @@ export const LiquidGlassCanvas: React.FC<LiquidGlassCanvasProps> = ({ paused = f
 
     const onScroll = () => {
       dirty = true;
-      if (!isHidden && !pausedRef.current && isMobileViewport()) {
-        renderFrame(performance.now());
-      }
+      scheduleFrame();
     };
 
     const onPauseToggle = () => {

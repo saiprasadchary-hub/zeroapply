@@ -3,6 +3,7 @@
 .mobile-liquid-stage {
   background: transparent;
   color: #09090b;
+  overscroll-behavior-y: contain;
 }
 
 [data-liquid-glass-active="fallback"] .mobile-liquid-stage {
@@ -46,11 +47,9 @@
 }
 
 [data-liquid-glass-active="webgl2"] [data-glass] {
-  background: transparent !important;
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
-  box-shadow: none !important;
-  border-color: transparent !important;
+  background: rgba(255, 255, 255, 0.34);
+  backdrop-filter: blur(18px) saturate(1.65);
+  -webkit-backdrop-filter: blur(18px) saturate(1.65);
 }
 
 [data-liquid-glass-active="fallback"] [data-glass] {
