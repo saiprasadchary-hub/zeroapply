@@ -411,8 +411,8 @@ export const LiquidGlassCanvas: React.FC<LiquidGlassCanvasProps> = ({ paused = f
     };
 
     const onScroll = () => {
-      rectsDirty = true;
       dirty = true;
+      scheduleFrame();
     };
 
     const onPauseToggle = () => {
@@ -455,15 +455,9 @@ export const LiquidGlassCanvas: React.FC<LiquidGlassCanvasProps> = ({ paused = f
       if (window.innerHeight > maxViewportHeight) {
         maxViewportHeight = window.innerHeight;
       }
-      const nextKb = vvHeight < maxViewportHeight * 0.78;
-      if (nextKb !== isKeyboardOpen) {
-        isKeyboardOpen = nextKb;
-        if (!isKeyboardOpen) {
-          rectsDirty = true;
-          dirty = true;
-          scheduleFrame();
-        }
-      }
+      isKeyboardOpen = vvHeight < maxViewportHeight * 0.78;
+      resizeCanvas();
+      scheduleFrame();
     };
 
     window.addEventListener('resize', resizeCanvas, { passive: true });
@@ -484,7 +478,7 @@ export const LiquidGlassCanvas: React.FC<LiquidGlassCanvasProps> = ({ paused = f
 
     const renderFrame = (now: number) => {
       rafId = 0;
-      if (isHidden || pausedRef.current || isKeyboardOpen || !isMobileViewport()) return;
+      if (isHidden || pausedRef.current || !isMobileViewport()) return;
 
       const isHighResponse = dirty || targetPtrActive > 0.1 || Math.abs(targetPtrX - ptrX) > 0.5;
       if (!isHighResponse && now - lastDrawMs < 32) {
@@ -495,7 +489,7 @@ export const LiquidGlassCanvas: React.FC<LiquidGlassCanvasProps> = ({ paused = f
       const dt = Math.min((now - lastTime) / 1000, 0.1);
       lastTime = now;
 
-      if (!prefersReduced) {
+      if (!prefersReduced && !isKeyboardOpen) {
         elapsed += dt;
       }
 
@@ -506,13 +500,21 @@ export const LiquidGlassCanvas: React.FC<LiquidGlassCanvasProps> = ({ paused = f
       ptrActive += (targetPtrActive - ptrActive) * actBlend;
 
       const stillAnimating =
-        !prefersReduced ||
+        (!prefersReduced && !isKeyboardOpen) ||
         Math.abs(targetPtrX - ptrX) > 0.2 ||
         Math.abs(targetPtrY - ptrY) > 0.2 ||
         Math.abs(targetPtrActive - ptrActive) > 0.01;
 
       if (dirty || stillAnimating) {
+        const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
         const { vw, vh } = syncRects();
+        const targetW = Math.max(1, Math.floor(vw * dpr));
+        const targetH = Math.max(1, Math.floor(vh * dpr));
+        if (canvas.width !== targetW || canvas.height !== targetH) {
+          canvas.width = targetW;
+          canvas.height = targetH;
+          gl.viewport(0, 0, targetW, targetH);
+        }
         gl.uniform2f(uResolution, vw, vh);
         gl.uniform1f(uTime, elapsed);
         gl.uniform1f(uScrollY, getScrollOffset());
@@ -527,13 +529,13 @@ export const LiquidGlassCanvas: React.FC<LiquidGlassCanvasProps> = ({ paused = f
         lastDrawMs = now;
       }
 
-      if (!prefersReduced || Math.abs(targetPtrActive - ptrActive) > 0.01) {
+      if ((!prefersReduced && !isKeyboardOpen) || Math.abs(targetPtrActive - ptrActive) > 0.01) {
         scheduleFrame();
       }
     };
 
     const scheduleFrame = () => {
-      if (!rafId && !isHidden && !pausedRef.current && !isKeyboardOpen) {
+      if (!rafId && !isHidden && !pausedRef.current) {
         rafId = requestAnimationFrame(renderFrame);
       }
     };
