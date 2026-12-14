@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { RefreshCw, Cpu, ShieldCheck, LogOut, Palette, MousePointer2, Bot, ChevronDown, Check, RotateCcw, Download, Smartphone, Sparkles, MessageSquare, Send, LoaderCircle, Trash2, Mic, Volume2, FolderOpen, ArrowLeft } from 'lucide-react';
 import type { PersonaData, ApplyMode } from '../types';
 import { useAuth } from '../auth/AuthContext';
@@ -788,15 +789,17 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
           </div>
           <button
             type="button"
-            onClick={() => setChatOpen((open) => !open)}
+            onClick={() => setChatOpen(true)}
             className="w-full py-2.5 px-3 rounded-full bg-cyan-50 border border-cyan-300/80 text-xs font-bold text-cyan-950 flex items-center justify-center gap-1.5 cursor-pointer hover:bg-cyan-100/70 transition-colors"
           >
             <MessageSquare size={14} className="text-cyan-700" />
-            <span>{chatOpen ? 'Hide AI Chat' : 'Chat with AI'}</span>
+            <span>Chat with AI</span>
           </button>
 
-          {chatOpen && (
-            <div className="fixed inset-0 z-[120] flex flex-col bg-[#f6f9fe] text-slate-900">
+          {chatOpen &&
+            typeof document !== 'undefined' &&
+            createPortal(
+              <div className="fixed inset-0 z-[9999] flex flex-col bg-[#f6f9fe] text-slate-900">
               {/* Top ChatGPT-style Header with Back button on top left */}
               <header className="shrink-0 flex items-center justify-between gap-2 border-b border-slate-200/80 bg-white/95 backdrop-blur-md px-3 py-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
                 <div className="flex items-center gap-2 min-w-0">
@@ -935,8 +938,9 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
                   </button>
                 </form>
               </div>
-            </div>
-          )}
+            </div>,
+              document.body
+            )}
           {llmState.isLoading && (
             <div className="w-full h-1.5 rounded-full bg-slate-200 overflow-hidden">
               <div
