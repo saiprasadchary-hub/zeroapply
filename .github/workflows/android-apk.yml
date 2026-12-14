@@ -61,9 +61,24 @@ jobs:
             "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf"
           ls -lh android/app/src/main/assets/models/qwen2.5-0.5b-instruct-q4_k_m.gguf
 
-      - name: Build Debug APK
+      - name: Cache llama.cpp Source (for -O3 + ARM dotprod native build)
+        uses: actions/cache@v4
+        id: cache-llama-cpp
+        with:
+          path: android/app/src/main/cpp/llama.cpp
+          key: llama-cpp-master-v1
+
+      - name: Clone llama.cpp if not cached
+        if: steps.cache-llama-cpp.outputs.cache-hit != 'true'
+        run: |
+          rm -rf android/app/src/main/cpp/llama.cpp
+          git clone --depth 1 https://github.com/ggml-org/llama.cpp android/app/src/main/cpp/llama.cpp
+
+      - name: Build Debug APK (with -O3 Release Native LLM)
         working-directory: android
-        run: ./gradlew assembleDebug --no-daemon
+        run: |
+          rm -f app/src/main/jniLibs/arm64-v8a/libzeroapply_llm.so
+          ./gradlew assembleDebug --no-daemon
 
       - name: Upload ZeroApply APK Artifact
         uses: actions/upload-artifact@v4

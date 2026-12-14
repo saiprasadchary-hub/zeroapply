@@ -3,6 +3,7 @@
 #include <vector>
 #include <mutex>
 #include <algorithm>
+#include <thread>
 #include "llama.h"
 
 namespace {
@@ -50,8 +51,11 @@ Java_com_zeroapply_app_LocalLlmPlugin_nativeInitModel(
     llama_context_params cparams = llama_context_default_params();
     cparams.n_ctx = kContextSize;
     cparams.n_batch = kBatchSize;
+    int hw = (int)std::thread::hardware_concurrency();
     cparams.n_threads = 4;
-    cparams.n_threads_batch = 4;
+    cparams.n_threads_batch = std::min(8, std::max(4, hw));
+    cparams.type_k = GGML_TYPE_Q8_0;
+    cparams.type_v = GGML_TYPE_Q8_0;
     g_ctx = llama_init_from_model(g_model, cparams);
     if (!g_ctx) {
         llama_model_free(g_model);

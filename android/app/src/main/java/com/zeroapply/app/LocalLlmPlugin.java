@@ -22,6 +22,22 @@ public class LocalLlmPlugin extends Plugin {
     private static final String LOCAL_MODEL_NAME = "qwen2.5-0.5b-instruct-q4_k_m.gguf";
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
 
+    @Override
+    public void load() {
+        // Pre-copy and pre-load the bundled GGUF model in the background on app launch
+        // so first chat / AutoApply inference has 0s model startup delay.
+        executor.execute(() -> {
+            try {
+                if (!nativeIsReady()) {
+                    File modelFile = ensureModelFile(getContext());
+                    nativeInitModel(modelFile.getAbsolutePath());
+                }
+            } catch (Exception ignored) {
+                // Lazy init on first generate() will retry if needed
+            }
+        });
+    }
+
     private native boolean nativeInitModel(String modelPath);
     private native boolean nativeIsReady();
     private native String nativeGenerate(String prompt, int maxTokens);

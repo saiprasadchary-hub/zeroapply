@@ -1,8 +1,15 @@
 cmake_minimum_required(VERSION 3.22.1)
 project(zeroapply_llm)
 
+set(CMAKE_BUILD_TYPE Release CACHE STRING "" FORCE)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+if(CMAKE_ANDROID_ARCH_ABI STREQUAL "arm64-v8a")
+    add_compile_options(-O3 -DNDEBUG -march=armv8.2-a+dotprod+fp16 -ffast-math -fno-finite-math-only)
+else()
+    add_compile_options(-O3 -DNDEBUG)
+endif()
 
 # Build llama.cpp as static libraries for Android without tools/examples/tests
 set(LLAMA_BUILD_COMMON ON CACHE BOOL "" FORCE)
