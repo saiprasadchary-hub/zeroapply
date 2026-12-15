@@ -271,22 +271,22 @@ const stealthPointer = getPointerOption('pointer_stealth');
 const aeroPointer = getPointerOption('pointer_sky_aero');
 const ceramicPointer = getPointerOption('pointer_orbital_ceramic');
 const starlightPointer = getPointerOption('pointer_obsidian_starlight');
-assert.equal(neonDeltaPointer.name, 'Cyber Neon Aurora Delta');
-assert.equal(stealthPointer.name, 'Precision Stealth Pointer');
-assert.equal(aeroPointer.name, 'Dual-Tone Aero Sky Pointer');
-assert.equal(ceramicPointer.name, 'Orbital Nova Ceramic');
-assert.equal(starlightPointer.name, 'Obsidian Celestial Starlight');
+assert.equal(neonDeltaPointer.name, 'Prism Pulse Arrow');
+assert.equal(stealthPointer.name, 'Obsidian Stealth Tip');
+assert.equal(aeroPointer.name, 'Cobalt Split Wing');
+assert.equal(ceramicPointer.name, 'Porcelain Comet Edge');
+assert.equal(starlightPointer.name, 'Nova Flare Blade');
 
 const grokAvatar = getAvatarOption('avatar_grok_bot');
 const cloudAvatar = getAvatarOption('avatar_cloud_bot');
 const sentinelAvatar = getAvatarOption('avatar_sentinel_bot');
 const mochiNekoAvatar = getAvatarOption('avatar_mochi_neko');
 const kuroStarAvatar = getAvatarOption('avatar_kuro_star');
-assert.equal(grokAvatar.name, 'xAI Grok Cyber Bot');
-assert.equal(cloudAvatar.name, 'Cloud Companion Bot');
-assert.equal(sentinelAvatar.name, 'Aero Sentinel Droid');
-assert.equal(mochiNekoAvatar.name, 'Aqua Hydro Droid');
-assert.equal(kuroStarAvatar.name, 'Kuro Star Celestial');
+assert.equal(grokAvatar.name, 'Cosmic Orb');
+assert.equal(cloudAvatar.name, 'Nimbus Puff');
+assert.equal(sentinelAvatar.name, 'Cobalt Buddy');
+assert.equal(mochiNekoAvatar.name, 'Dewdrop Spirit');
+assert.equal(kuroStarAvatar.name, 'Midnight Starlight');
 
 // 2. Storage getters & setters for independent selection
 saveStoredPointerId('pointer_neon_delta');

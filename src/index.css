@@ -800,6 +800,36 @@ html[data-text-size="large"] {
   font-size: 18px;
 }
 
+:root {
+  --za-accent: #0891b2;
+  --za-accent-soft: rgba(8, 145, 178, 0.14);
+}
+html[data-accent-color="cyan"] {
+  --za-accent: #0891b2;
+  --za-accent-soft: rgba(8, 145, 178, 0.14);
+}
+html[data-accent-color="indigo"] {
+  --za-accent: #4f46e5;
+  --za-accent-soft: rgba(79, 70, 229, 0.14);
+}
+html[data-accent-color="emerald"] {
+  --za-accent: #059669;
+  --za-accent-soft: rgba(5, 150, 105, 0.14);
+}
+html[data-accent-color="violet"] {
+  --za-accent: #7c3aed;
+  --za-accent-soft: rgba(124, 58, 237, 0.14);
+}
+html[data-accent-color="amber"] {
+  --za-accent: #d97706;
+  --za-accent-soft: rgba(217, 119, 6, 0.14);
+}
+
+.liquid-glass-input:focus {
+  border-color: var(--za-accent) !important;
+  box-shadow: 0 0 0 3px var(--za-accent-soft) !important;
+}
+
 html.dark body {
   background-color: #050811;
   color: #cbd5e1;

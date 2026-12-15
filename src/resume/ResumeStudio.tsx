@@ -12,9 +12,8 @@ import {
 } from './exportUtils';
 import { calculateAtsScore } from '../ats/atsScorer';
 import type { AtsScoreResult } from '../ats/types';
-import { generateLlmAtsFeedback, type LlmAtsFeedback } from './aiEnhancer';
 import { exportResumeToDocx } from './docxExporter';
-import { autoFixAndNormalizeResume, scanResumeForBuzzwords } from './resumeAutoFixer';
+import { autoFixAndNormalizeResume } from './resumeAutoFixer';
 import {
   getSavedResumeVersions,
   saveResumeVersion,
@@ -41,7 +40,6 @@ import {
   Plus,
   Trash2,
   ChevronDown,
-  ChevronUp,
   FileText,
   Briefcase,
   GraduationCap,
@@ -67,6 +65,8 @@ import {
 import { FirebaseCloudSync } from '../services/firebase/cloudSyncService';
 import { getSecureItem, setSecureItem } from '../services/secureStorage';
 import { useAuth } from '../auth/AuthContext';
+import { generateWebLlmResponse, initWebLlmEngine } from '../agent/llm/webLlmEngine';
+import { checkOllamaHealth, ollamaClient } from '../agent/localLlm/ollamaClient';
 
 const STORAGE_KEY = 'zeroapply_ats_resume_studio_document';
 
@@ -204,33 +204,46 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({
     return 100;
   });
   const userChangedZoomRef = useRef(false);
+  const pinchStateRef = useRef<{ startDist: number; startZoom: number } | null>(null);
   const previewFrameRef = useRef<HTMLDivElement | null>(null);
   const paperBoxRef = useRef<HTMLDivElement | null>(null);
   const [paperNaturalHeight, setPaperNaturalHeight] = useState<number>(1056);
   const [mobileResumeSubTab, setMobileResumeSubTab] = useState<'editor' | 'preview'>('editor');
-  const [showAtsDetails, setShowAtsDetails] = useState(false);
-  const [llmFeedback, setLlmFeedback] = useState<LlmAtsFeedback | null>(null);
-  const [isAnalyzingLlm, setIsAnalyzingLlm] = useState(false);
   const [isDocumentEditMode, setIsDocumentEditMode] = useState(false);
   const [showExportMenu, setShowExportMenu] = useState(false);
   const [showThemeModal, setShowThemeModal] = useState(false);
+  const [showAiEditModal, setShowAiEditModal] = useState(false);
+  const [aiEditPrompt, setAiEditPrompt] = useState('');
+  const [aiEditing, setAiEditing] = useState(false);
+  const [aiEditError, setAiEditError] = useState<string | null>(null);
+
+  const computeFitZoom = useCallback(() => {
+    if (typeof window === 'undefined' || window.innerWidth >= 768) return 100;
+    const frameW = previewFrameRef.current?.clientWidth || window.innerWidth;
+    const w = frameW > 120 ? frameW : window.innerWidth;
+    const fit = Math.floor(((w - 16) / 816) * 100);
+    return Math.max(36, Math.min(fit, 62));
+  }, []);
+
+  const resetFitZoom = useCallback(() => {
+    userChangedZoomRef.current = false;
+    setZoom(computeFitZoom());
+  }, [computeFitZoom]);
 
   useEffect(() => {
     const frame = previewFrameRef.current;
     if (!frame || typeof ResizeObserver === 'undefined') return;
     const syncFitZoom = () => {
       if (userChangedZoomRef.current || typeof window === 'undefined' || window.innerWidth >= 768) return;
-      const w = frame.clientWidth;
-      if (w > 120) {
-        const fit = Math.floor(((w - 16) / 816) * 100);
-        setZoom(Math.max(36, Math.min(fit, 62)));
+      if (frame.clientWidth > 120) {
+        setZoom(computeFitZoom());
       }
     };
     syncFitZoom();
     const ro = new ResizeObserver(syncFitZoom);
     ro.observe(frame);
     return () => ro.disconnect();
-  }, [mobileResumeSubTab]);
+  }, [mobileResumeSubTab, computeFitZoom]);
 
   useEffect(() => {
     const box = paperBoxRef.current;
@@ -367,9 +380,6 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({
     onSaveToast('🗑️ Deleted resume version.');
   };
 
-  // Buzzword issues
-  const buzzwordIssues = useMemo(() => scanResumeForBuzzwords(document), [document]);
-
   // Keyboard shortcut listener for Ctrl+Z / Ctrl+Y
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -424,37 +434,6 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({
     }
   }, [cloudReady, document, user?.uid]);
 
-  // Real-time LLM ATS Audit (debounced 1.2s on edit)
-  const triggerLlmAudit = async () => {
-    setIsAnalyzingLlm(true);
-    try {
-      const text = resumeToPlainText(document);
-      const feedback = await generateLlmAtsFeedback(text, document.contact.jobTitle);
-      setLlmFeedback(feedback);
-    } finally {
-      setIsAnalyzingLlm(false);
-    }
-  };
-
-  useEffect(() => {
-    if (!active) return;
-    let isMounted = true;
-    const timer = setTimeout(async () => {
-      setIsAnalyzingLlm(true);
-      const text = resumeToPlainText(document);
-      const feedback = await generateLlmAtsFeedback(text, document.contact.jobTitle);
-      if (isMounted) {
-        setLlmFeedback(feedback);
-        setIsAnalyzingLlm(false);
-      }
-    }, 1500);
-
-    return () => {
-      isMounted = false;
-      clearTimeout(timer);
-    };
-  }, [document, active]);
-
   // Compute live ATS score on every change
   const liveAtsScore: AtsScoreResult = useMemo(() => {
     const virtualPersona = resumeToPersona(document);
@@ -463,6 +442,153 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({
   }, [document]);
 
   // Import from active candidate profile
+  const openAiEditModal = () => {
+    setAiEditError(null);
+    setShowAiEditModal(true);
+    void initWebLlmEngine('review-start').catch(() => {});
+  };
+
+  const handleApplyAiResumeEdit = async (overridePrompt?: string) => {
+    const instruction = (overridePrompt ?? aiEditPrompt).trim();
+    if (!instruction || aiEditing) return;
+    setAiEditing(true);
+    setAiEditError(null);
+
+    try {
+      const compactExp = document.experience.slice(0, 4).map((e) => ({
+        role: e.role,
+        company: e.company,
+        bullets: e.bullets.filter((b) => b.trim()).slice(0, 5),
+      }));
+      const currentSkills = [
+        ...(document.skills.languages || []),
+        ...(document.skills.frontend || []),
+        ...(document.skills.backend || []),
+        ...(document.skills.databases || []),
+        ...(document.skills.cloudDevops || []),
+        ...(document.skills.tools || []),
+      ].slice(0, 24);
+
+      const sysPrompt =
+        'You are Cosmic Apply Resume Editor. Edit the user resume accurately based on their request. ' +
+        'Return ONLY valid JSON matching this schema (include only fields that need updates): ' +
+        '{"summary":"updated summary string","experience":[{"role":"...","bullets":["bullet 1","bullet 2"]}],"addSkills":["Skill1"]}. ' +
+        'Do not invent fake companies or dates. Keep language concise, metric-driven, and ATS-friendly.';
+
+      const userPrompt =
+        `User request: ${instruction}\n` +
+        `Current Title: ${document.contact.jobTitle || 'Software Engineer'}\n` +
+        `Current Summary: ${document.summary || ''}\n` +
+        `Current Skills: ${currentSkills.join(', ')}\n` +
+        `Current Experience: ${JSON.stringify(compactExp)}`;
+
+      let raw = '';
+      try {
+        raw = await generateWebLlmResponse(userPrompt, sysPrompt, 0.25, 900);
+      } catch (localErr) {
+        const ollamaOnline = await checkOllamaHealth(1500).catch(() => false);
+        if (ollamaOnline) {
+          raw = await ollamaClient.generate(`${sysPrompt}\n\n${userPrompt}`);
+        } else {
+          throw localErr;
+        }
+      }
+
+      const cleaned = (raw || '').trim();
+      if (!cleaned) {
+        throw new Error('Local AI returned an empty reply. Please try again.');
+      }
+
+      const jsonMatch = cleaned.match(/\{[\s\S]*\}/);
+      let updatedCount = 0;
+
+      if (jsonMatch) {
+        try {
+          const parsed = JSON.parse(jsonMatch[0]) as {
+            summary?: string;
+            experience?: Array<{ role?: string; bullets?: string[] }>;
+            addSkills?: string[];
+          };
+          setDocument((prev) => {
+            const next = { ...prev, updatedAt: Date.now() };
+            if (typeof parsed.summary === 'string' && parsed.summary.trim().length > 15) {
+              next.summary = parsed.summary.trim();
+              updatedCount++;
+            }
+            if (Array.isArray(parsed.experience) && parsed.experience.length > 0 && prev.experience.length > 0) {
+              next.experience = prev.experience.map((exp, idx) => {
+                const patch = parsed.experience?.[idx];
+                if (!patch) return exp;
+                const cleanBullets = Array.isArray(patch.bullets)
+                  ? patch.bullets.map((b) => String(b).replace(/^[-•*]\s*/, '').trim()).filter(Boolean)
+                  : [];
+                if (cleanBullets.length > 0) updatedCount++;
+                return {
+                  ...exp,
+                  role: typeof patch.role === 'string' && patch.role.trim() ? patch.role.trim() : exp.role,
+                  bullets: cleanBullets.length > 0 ? cleanBullets : exp.bullets,
+                };
+              });
+            }
+            if (Array.isArray(parsed.addSkills) && parsed.addSkills.length > 0) {
+              const existingSet = new Set([
+                ...(prev.skills.languages || []),
+                ...(prev.skills.frontend || []),
+                ...(prev.skills.backend || []),
+                ...(prev.skills.databases || []),
+                ...(prev.skills.cloudDevops || []),
+                ...(prev.skills.tools || []),
+                ...(prev.skills.custom || []),
+              ].map((s) => s.toLowerCase()));
+              const fresh = parsed.addSkills
+                .map((s) => String(s).trim())
+                .filter((s) => s && !existingSet.has(s.toLowerCase()));
+              if (fresh.length > 0) {
+                next.skills = {
+                  ...prev.skills,
+                  tools: [...(prev.skills.tools || []), ...fresh],
+                };
+                updatedCount++;
+              }
+            }
+            return next;
+          });
+        } catch {
+          // Fall through to plain text application below
+        }
+      }
+
+      if (updatedCount === 0) {
+        const plain = cleaned.replace(/^```[\w]*\n?|\n?```$/g, '').trim();
+        const bulletLines = plain
+          .split('\n')
+          .map((l) => l.replace(/^[-•*]\s*/, '').trim())
+          .filter((l) => l.length > 10);
+        if (/bullet|experience|role|achievement|metric/i.test(instruction) && bulletLines.length >= 2 && document.experience.length > 0) {
+          setDocument((prev) => ({
+            ...prev,
+            updatedAt: Date.now(),
+            experience: prev.experience.map((exp, idx) => (idx === 0 ? { ...exp, bullets: bulletLines.slice(0, 6) } : exp)),
+          }));
+        } else {
+          setDocument((prev) => ({
+            ...prev,
+            updatedAt: Date.now(),
+            summary: plain.slice(0, 600),
+          }));
+        }
+      }
+
+      setAiEditPrompt('');
+      setShowAiEditModal(false);
+      onSaveToast('Updated resume with Local AI (tap Undo anytime)');
+    } catch (err) {
+      setAiEditError(err instanceof Error ? err.message : 'Local AI could not edit right now.');
+    } finally {
+      setAiEditing(false);
+    }
+  };
+
   const handleImportFromPersona = () => {
     if (confirm('Import data from your active candidate persona? This will populate the resume fields.')) {
       const imported = personaToResume(persona, document);
@@ -778,19 +904,30 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({
 
           <div className="h-4 w-px bg-zinc-200 hidden md:block" />
 
-          {/* Desktop Unified Themes Trigger */}
-          <button
-            type="button"
-            onClick={() => setShowThemeModal(true)}
-            className="hidden md:inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200/80 border border-slate-200 text-xs font-semibold text-slate-800 transition-all active:scale-95 shrink-0 cursor-pointer"
-            title="Select Resume Theme"
-          >
-            <Palette size={13} className="text-slate-600" />
-            <span>Themes</span>
-            <span className="px-1.5 py-0.5 rounded-md bg-white border border-slate-200 text-[10px] font-bold text-slate-700">
-              {activeTemplateMeta.shortLabel}
-            </span>
-          </button>
+          {/* Desktop Unified Themes + Edit with AI Triggers */}
+          <div className="hidden md:flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowThemeModal(true)}
+              className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200/80 border border-slate-200 text-xs font-semibold text-slate-800 transition-all active:scale-95 shrink-0 cursor-pointer"
+              title="Select Resume Theme"
+            >
+              <Palette size={13} className="text-slate-600" />
+              <span>Themes</span>
+              <span className="px-1.5 py-0.5 rounded-md bg-white border border-slate-200 text-[10px] font-bold text-slate-700">
+                {activeTemplateMeta.shortLabel}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={openAiEditModal}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-black text-white text-xs font-semibold transition-all active:scale-95 shrink-0 cursor-pointer shadow-2xs"
+              title="Edit your resume using on-device Local AI"
+            >
+              <Wand2 size={13} className="text-cyan-300" />
+              <span>Edit with AI</span>
+            </button>
+          </div>
         </div>
 
         {/* Right: Actions */}
@@ -1836,30 +1973,18 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({
               </span>
             </div>
 
-            {/* Right: Zoom & Suggestions Toggle */}
+            {/* Right: Direct Edit, Undo/Redo & Zoom Controls */}
             <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 flex-nowrap">
               <button
-                onClick={() => setShowAtsDetails(!showAtsDetails)}
-                className={`px-2 sm:px-2.5 py-1 rounded-lg border text-xs font-bold flex items-center gap-1 transition-all shrink-0 ${
-                  showAtsDetails
-                    ? 'bg-cyan-50 text-cyan-800 border-cyan-400'
-                    : 'bg-zinc-100 text-zinc-700 border-zinc-300 hover:bg-zinc-200'
-                }`}
-              >
-                <span>ATS<span className="hidden sm:inline"> Feedback</span></span>
-                {showAtsDetails ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
-              </button>
-
-              <button
                 onClick={() => setIsDocumentEditMode(!isDocumentEditMode)}
-                className={`px-2 sm:px-2.5 py-1 rounded-lg border text-xs font-bold flex items-center gap-1 sm:gap-1.5 transition-all shrink-0 ${
+                className={`min-h-[32px] px-2.5 sm:px-3 py-1 rounded-lg border text-xs font-bold flex items-center gap-1.5 transition-all shrink-0 cursor-pointer ${
                   isDocumentEditMode
                     ? 'bg-gradient-to-r from-cyan-600 to-blue-600 border-cyan-500 text-white shadow-xs'
                     : 'bg-zinc-100 text-zinc-700 border-zinc-300 hover:bg-zinc-200'
                 }`}
-                title="Toggle Direct WYSIWYG Document Editor (Click anywhere on page to edit directly)"
+                title="Toggle Direct Document Editor (Tap any text on page to edit)"
               >
-                <Edit3 size={12} className={isDocumentEditMode ? 'text-white' : 'text-cyan-600'} />
+                <Edit3 size={13} className={isDocumentEditMode ? 'text-white' : 'text-cyan-600'} />
                 <span className="hidden sm:inline">{isDocumentEditMode ? 'Direct Edit: ON' : 'Edit Document'}</span>
                 <span className="sm:hidden">{isDocumentEditMode ? 'Editing' : 'Edit'}</span>
               </button>
@@ -1870,7 +1995,7 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({
                   type="button"
                   onClick={handleUndo}
                   disabled={historyIdx <= 0}
-                  className="p-1 text-zinc-600 hover:text-zinc-900 disabled:opacity-30 disabled:hover:text-zinc-600 transition-colors"
+                  className="p-1.5 text-zinc-600 hover:text-zinc-900 disabled:opacity-30 disabled:hover:text-zinc-600 transition-colors"
                   title="Undo (Ctrl+Z)"
                 >
                   <Undo2 size={13} />
@@ -1879,7 +2004,7 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({
                   type="button"
                   onClick={handleRedo}
                   disabled={historyIdx >= history.length - 1}
-                  className="p-1 text-zinc-600 hover:text-zinc-900 disabled:opacity-30 disabled:hover:text-zinc-600 transition-colors"
+                  className="p-1.5 text-zinc-600 hover:text-zinc-900 disabled:opacity-30 disabled:hover:text-zinc-600 transition-colors"
                   title="Redo (Ctrl+Y / Ctrl+Shift+Z)"
                 >
                   <Redo2 size={13} />
@@ -1888,47 +2013,66 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({
 
               <div className="h-4 w-px bg-zinc-300 mx-0.5 sm:mx-1 shrink-0" />
 
-              <div className="flex items-center gap-0.5 sm:gap-1 bg-zinc-100 p-0.5 rounded-lg border border-zinc-300 shrink-0">
+              <div className="flex items-center gap-0.5 bg-zinc-100 p-0.5 rounded-lg border border-zinc-300 shrink-0">
                 <button
+                  type="button"
                   onClick={() => {
                     userChangedZoomRef.current = true;
-                    setZoom((z) => Math.max(35, z - 5));
+                    setZoom((z) => Math.max(30, z - 15));
                   }}
-                  className="p-1 text-zinc-600 hover:text-zinc-900"
+                  className="min-w-[30px] min-h-[28px] flex items-center justify-center rounded-md text-zinc-700 hover:bg-white hover:text-zinc-950 active:scale-95 transition cursor-pointer"
                   title="Zoom Out"
+                  aria-label="Zoom Out"
                 >
-                  <ZoomOut size={13} />
+                  <ZoomOut size={14} />
                 </button>
-                <span className="text-[10px] font-mono font-bold px-1 text-zinc-700 min-w-[32px] sm:min-w-[34px] text-center">
-                  {zoom}%
-                </span>
                 <button
+                  type="button"
+                  onClick={resetFitZoom}
+                  className="text-[11px] font-mono font-bold px-1.5 py-1 rounded-md text-zinc-800 hover:bg-white min-w-[40px] text-center cursor-pointer"
+                  title="Reset zoom to fit screen"
+                >
+                  {zoom}%
+                </button>
+                <button
+                  type="button"
                   onClick={() => {
                     userChangedZoomRef.current = true;
-                    setZoom((z) => Math.min(130, z + 5));
+                    setZoom((z) => Math.min(200, z + 15));
                   }}
-                  className="p-1 text-zinc-600 hover:text-zinc-900"
+                  className="min-w-[30px] min-h-[28px] flex items-center justify-center rounded-md text-zinc-700 hover:bg-white hover:text-zinc-950 active:scale-95 transition cursor-pointer"
                   title="Zoom In"
+                  aria-label="Zoom In"
                 >
-                  <ZoomIn size={13} />
+                  <ZoomIn size={14} />
                 </button>
               </div>
             </div>
           </div>
 
-          {/* Mobile Themes Popup Trigger & Quick Layout Actions */}
-          <div className="md:hidden bg-slate-50/95 border-b border-slate-200 px-3 py-2 flex items-center justify-between gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => setShowThemeModal(true)}
-              className="min-h-[34px] px-3 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-semibold inline-flex items-center gap-2 shadow-2xs active:scale-95 transition-all cursor-pointer"
-            >
-              <Palette size={13} className="text-slate-200" />
-              <span>Themes</span>
-              <span className="px-1.5 py-0.5 rounded-md bg-white/15 text-[10px] font-medium text-white">
-                {activeTemplateMeta.shortLabel}
-              </span>
-            </button>
+          {/* Mobile Themes & Edit with AI Popup Triggers */}
+          <div className="md:hidden bg-slate-50/95 border-b border-slate-200 px-3 py-2 flex items-center justify-between gap-2 shrink-0 overflow-x-auto no-scrollbar">
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setShowThemeModal(true)}
+                className="min-h-[34px] px-2.5 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-2xs active:scale-95 transition-all cursor-pointer shrink-0"
+              >
+                <Palette size={13} className="text-slate-200" />
+                <span>Themes</span>
+                <span className="px-1.5 py-0.5 rounded-md bg-white/15 text-[10px] font-medium text-white">
+                  {activeTemplateMeta.shortLabel}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={openAiEditModal}
+                className="min-h-[34px] px-2.5 py-1.5 rounded-xl bg-cyan-50 border border-cyan-300/80 text-cyan-950 text-xs font-semibold inline-flex items-center gap-1.5 active:scale-95 transition-all cursor-pointer shrink-0"
+              >
+                <Wand2 size={13} className="text-cyan-700" />
+                <span>Edit with AI</span>
+              </button>
+            </div>
             <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
@@ -1947,138 +2091,35 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({
             </div>
           </div>
 
-          {/* Expandable Real-Time LLM ATS Audit Drawer */}
-          {showAtsDetails && (
-            <div className="bg-white border-b border-zinc-300 p-4 shadow-lg animate-slideDown max-h-80 overflow-y-auto shrink-0 z-10 space-y-3">
-              <div className="flex items-center justify-between flex-wrap gap-2">
-                <div className="flex items-center gap-2">
-                  <div className="p-1.5 bg-gradient-to-r from-cyan-600 to-blue-600 rounded-lg text-white">
-                    <Sparkles size={14} className={isAnalyzingLlm ? 'animate-spin' : ''} />
-                  </div>
-                  <div>
-                    <h4 className="font-extrabold text-sm text-zinc-900 flex items-center gap-2">
-                      <span>Real-Time AI ATS Recruiter Critique</span>
-                      <span className="text-[10px] font-mono font-bold bg-cyan-50 text-cyan-700 border border-cyan-200 px-2 py-0.5 rounded-full">
-                        {llmFeedback?.source === 'ollama' ? 'Qwen 2.5 LLM' : 'On-Device AI'}
-                      </span>
-                    </h4>
-                    <p className="text-[11px] text-zinc-500 font-medium">
-                      Audited against Workday, Greenhouse, Ashby, and Lever ranking weights.
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  {llmFeedback && (
-                    <span className="text-xs font-mono font-bold bg-emerald-50 text-emerald-800 px-2.5 py-1 rounded-lg border border-emerald-200">
-                      {llmFeedback.predictedPassRate}% Est. Pass Rate
-                    </span>
-                  )}
-                  <button
-                    onClick={triggerLlmAudit}
-                    disabled={isAnalyzingLlm}
-                    className="px-2.5 py-1 bg-zinc-100 hover:bg-zinc-200 text-zinc-700 rounded-lg text-xs font-bold flex items-center gap-1 transition-all disabled:opacity-50"
-                    title="Re-run Local AI ATS Audit"
-                  >
-                    <RefreshCw size={11} className={isAnalyzingLlm ? 'animate-spin' : ''} />
-                    <span>{isAnalyzingLlm ? 'Analyzing...' : 'Re-audit'}</span>
-                  </button>
-                </div>
-              </div>
-
-              {/* AI Summary Banner */}
-              {llmFeedback?.summary && (
-                <div className="bg-zinc-50 border border-zinc-200 rounded-xl p-3 text-xs text-zinc-800 leading-relaxed font-medium">
-                  <span className="font-bold text-zinc-900 block mb-0.5">Executive Feedback:</span>
-                  <p>{llmFeedback.summary}</p>
-                </div>
-              )}
-
-              {/* Strengths & Missing Keywords Columns */}
-              {llmFeedback && (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-xs">
-                  {llmFeedback.strengths?.length > 0 && (
-                    <div className="bg-emerald-50/60 border border-emerald-200/80 rounded-xl p-2.5 space-y-1">
-                      <span className="font-bold text-emerald-900 block text-[11px]">
-                        ✓ Standout Technical Strengths:
-                      </span>
-                      <ul className="list-disc list-outside pl-4 space-y-0.5 text-emerald-800 text-[11px]">
-                        {llmFeedback.strengths.map((str, idx) => (
-                          <li key={idx}>{str}</li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
-
-                  {llmFeedback.missingKeywords?.length > 0 && (
-                    <div className="bg-amber-50/60 border border-amber-200/80 rounded-xl p-2.5 space-y-1">
-                      <span className="font-bold text-amber-900 block text-[11px]">
-                        ⚠ Suggested High-Value Keywords:
-                      </span>
-                      <div className="flex flex-wrap gap-1 pt-0.5">
-                        {llmFeedback.missingKeywords.map((kw, idx) => (
-                          <span
-                            key={idx}
-                            className="bg-white border border-amber-300 text-amber-900 text-[10px] font-semibold px-2 py-0.5 rounded-md"
-                          >
-                            + {kw}
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* Buzzwords & Passive Voice Inspector */}
-              {buzzwordIssues.length > 0 && (
-                <div className="bg-amber-50/70 border border-amber-300 rounded-xl p-3 space-y-1.5 text-xs">
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold text-amber-900 flex items-center gap-1.5">
-                      <Wand2 size={13} className="text-amber-700" />
-                      <span>{buzzwordIssues.length} Passive Cliché / Buzzwords Detected</span>
-                    </span>
-                    <button
-                      type="button"
-                      onClick={handleAutoFix}
-                      className="px-2 py-0.5 bg-amber-600 hover:bg-amber-700 text-white rounded text-[10px] font-bold"
-                    >
-                      1-Click Auto-Fix All
-                    </button>
-                  </div>
-                  <div className="flex flex-wrap gap-1.5 pt-1">
-                    {buzzwordIssues.map((issue, idx) => (
-                      <span
-                        key={idx}
-                        className="bg-white border border-amber-200 text-amber-900 text-[10px] font-medium px-2 py-0.5 rounded shadow-2xs"
-                        title={`Replace "${issue.original}" with "${issue.suggested}" in ${issue.location}`}
-                      >
-                        <span className="line-through text-red-600 mr-1">{issue.original}</span>
-                        <span className="text-emerald-700 font-bold">➔ {issue.suggested}</span>
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {/* Action Recommendations */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-2 pt-0.5">
-                {(llmFeedback?.recommendations || liveAtsScore.actionPlan.map(a => a.instruction)).slice(0, 4).map((rec: string, idx: number) => (
-                  <div key={idx} className="bg-white border border-zinc-200 rounded-xl p-2.5 text-xs space-y-0.5 shadow-2xs">
-                    <span className="font-bold text-zinc-900 block text-[11px]">
-                      Recommendation #{idx + 1}
-                    </span>
-                    <p className="text-zinc-600 text-[11px] leading-snug">{rec}</p>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* Document Canvas Container with Exact Proportional Scaling */}
+          {/* Document Canvas Container with Exact Proportional Scaling & Pinch-to-Zoom */}
           <div
             ref={previewFrameRef}
-            className="flex-1 min-h-0 w-full overflow-auto p-2.5 sm:p-8 touch-pan-x touch-pan-y"
+            onTouchStart={(e) => {
+              if (e.touches.length === 2) {
+                const dx = e.touches[0].clientX - e.touches[1].clientX;
+                const dy = e.touches[0].clientY - e.touches[1].clientY;
+                pinchStateRef.current = { startDist: Math.hypot(dx, dy), startZoom: zoom };
+              }
+            }}
+            onTouchMove={(e) => {
+              if (e.touches.length === 2 && pinchStateRef.current) {
+                const dx = e.touches[0].clientX - e.touches[1].clientX;
+                const dy = e.touches[0].clientY - e.touches[1].clientY;
+                const dist = Math.hypot(dx, dy);
+                if (pinchStateRef.current.startDist > 10) {
+                  userChangedZoomRef.current = true;
+                  const ratio = dist / pinchStateRef.current.startDist;
+                  const next = Math.max(30, Math.min(200, Math.round(pinchStateRef.current.startZoom * ratio)));
+                  setZoom(next);
+                }
+              }
+            }}
+            onTouchEnd={(e) => {
+              if (e.touches.length < 2) {
+                pinchStateRef.current = null;
+              }
+            }}
+            className="flex-1 min-h-0 w-full overflow-auto p-2.5 sm:p-8 touch-pan-x touch-pan-y touch-pinch-zoom"
           >
             <div
               style={{
@@ -2094,7 +2135,7 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({
                   transform: `scale(${zoom / 100})`,
                   transformOrigin: 'top left',
                 }}
-                className="w-[816px] transition-transform duration-150"
+                className="w-[816px]"
               >
                 {isDocumentEditMode ? (
                   <DocumentCanvas
@@ -2247,6 +2288,106 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({
                 className="min-h-[40px] px-5 py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold active:scale-95 transition cursor-pointer"
               >
                 Done
+              </button>
+            </div>
+          </div>
+        </div>,
+        globalThis.document.body
+      )}
+
+      {/* Local AI Resume Editor Popup (Portaled above bottom nav pill) */}
+      {showAiEditModal && typeof document !== 'undefined' && typeof globalThis.document !== 'undefined' && createPortal(
+        <div
+          className="za-sheet-backdrop fixed inset-0 z-[10001] bg-slate-950/55 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"
+          onClick={() => !aiEditing && setShowAiEditModal(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Edit Resume with Local AI"
+        >
+          <div
+            className="za-sheet-panel bg-slate-50 w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl shadow-2xl border border-slate-200/80 max-h-[85vh] flex flex-col overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="md:hidden w-10 h-1 rounded-full bg-slate-300 mx-auto mt-2.5 mb-0.5 shrink-0" />
+            <div className="px-5 py-3.5 bg-white border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
+              <div className="flex items-center gap-2.5">
+                <div className="h-8 w-8 rounded-xl bg-slate-900 text-cyan-300 flex items-center justify-center">
+                  <Wand2 size={15} />
+                </div>
+                <div>
+                  <h3 className="font-bold text-sm text-slate-900">Edit with Local AI</h3>
+                  <p className="text-[11px] text-slate-500">Private on-device editing • Undo supported</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={aiEditing}
+                onClick={() => setShowAiEditModal(false)}
+                className="p-2 rounded-xl text-slate-500 hover:bg-slate-100 hover:text-slate-900 transition cursor-pointer disabled:opacity-40"
+                aria-label="Close AI editor"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="p-4 sm:p-5 space-y-3.5 overflow-y-auto">
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  'Make summary stronger and concise',
+                  'Rewrite bullets with clear impact metrics',
+                  'Shorten text to fit 1 page cleanly',
+                  'Tailor for Senior Full Stack role',
+                ].map((chip) => (
+                  <button
+                    key={chip}
+                    type="button"
+                    disabled={aiEditing}
+                    onClick={() => setAiEditPrompt(chip)}
+                    className="px-3 py-1.5 rounded-full bg-white border border-slate-200 hover:border-slate-400 text-[11px] font-semibold text-slate-700 cursor-pointer transition disabled:opacity-50"
+                  >
+                    {chip}
+                  </button>
+                ))}
+              </div>
+
+              <div>
+                <label className="text-xs font-semibold text-slate-700 block mb-1.5">
+                  What should Local AI change in your resume?
+                </label>
+                <textarea
+                  value={aiEditPrompt}
+                  onChange={(e) => setAiEditPrompt(e.target.value)}
+                  rows={4}
+                  disabled={aiEditing}
+                  placeholder="e.g. Make my executive summary punchier and tighten my experience bullets around React, Node.js, and performance..."
+                  className="w-full rounded-2xl border border-slate-200 bg-white p-3.5 text-[14px] sm:text-xs text-slate-900 outline-none focus:border-slate-900 leading-relaxed"
+                />
+              </div>
+
+              {aiEditError && (
+                <p className="text-xs font-medium text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2">
+                  {aiEditError}
+                </p>
+              )}
+            </div>
+
+            <div className="px-5 py-3 bg-white border-t border-slate-200 flex items-center justify-end gap-2 shrink-0">
+              <button
+                type="button"
+                disabled={aiEditing}
+                onClick={() => setShowAiEditModal(false)}
+                className="min-h-[40px] px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer disabled:opacity-40"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={aiEditing || !aiEditPrompt.trim()}
+                onClick={() => void handleApplyAiResumeEdit()}
+                className="min-h-[40px] px-5 py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold inline-flex items-center gap-1.5 active:scale-95 transition cursor-pointer disabled:opacity-50"
+              >
+                <Sparkles size={13} className={aiEditing ? 'animate-spin' : 'text-cyan-300'} />
+                <span>{aiEditing ? 'Editing with AI...' : 'Apply Changes'}</span>
               </button>
             </div>
           </div>

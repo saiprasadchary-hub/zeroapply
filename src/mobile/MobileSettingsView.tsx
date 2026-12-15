@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { RefreshCw, Cpu, ShieldCheck, LogOut, Palette, MousePointer2, Bot, ChevronDown, Check, RotateCcw, Download, Smartphone, Sparkles, MessageSquare, Send, Trash2, Mic, Volume2, FolderOpen, ArrowLeft, Copy } from 'lucide-react';
+import { RefreshCw, LogOut, Palette, MousePointer2, Bot, ChevronDown, Check, Sparkles, MessageSquare, Send, Trash2, Mic, Volume2, ArrowLeft, Copy } from 'lucide-react';
 import { ChatMessageContent, copyTextSafely } from './ChatMessageContent';
 import type { PersonaData, ApplyMode } from '../types';
 import { useAuth } from '../auth/AuthContext';
@@ -19,16 +19,11 @@ import {
   subscribeWebLlmState,
   type WebLlmEngineState,
 } from '../agent/llm/webLlmEngine';
-import { ApplicationLogger } from '../agent/tracker/applicationLogger';
 import {
-  CURSOR_THEMES,
   CURSOR_POINTER_OPTIONS,
   CURSOR_AVATAR_OPTIONS,
-  DEFAULT_CURSOR_ID,
   MIN_AVATAR_SCALE,
   MAX_AVATAR_SCALE,
-  loadStoredCursorId,
-  saveStoredCursorId,
   loadStoredPointerId,
   saveStoredPointerId,
   loadStoredAvatarId,
@@ -37,10 +32,8 @@ import {
   saveStoredDisplayMode,
   loadStoredAvatarScale,
   saveStoredAvatarScale,
-  getCursorTheme,
   getPointerOption,
   getAvatarOption,
-  getCursorSvgMarkup,
   getCustomCombinedCursorMarkup,
   type CursorPointerId,
   type CursorAvatarId,
@@ -89,23 +82,23 @@ function StudioVisualPicker<T extends string>({
   const options = isOpen ? getOptions() : [];
   return (
     <div className="flex flex-col gap-1.5">
-      <span className="text-[11px] font-semibold text-slate-600 flex items-center gap-1">
+      <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 flex items-center gap-1">
         {icon}
         <span>{label}</span>
       </span>
       <button
         type="button"
         onClick={onToggle}
-        className="liquid-glass-input w-full rounded-xl px-3 py-2 flex items-center justify-between gap-2 text-left cursor-pointer"
+        className="liquid-glass-input w-full rounded-xl px-3 py-2.5 flex items-center justify-between gap-2 text-left cursor-pointer"
       >
         <div className="min-w-0">
-          <span className="text-xs font-bold text-slate-900 block truncate">{selectedName}</span>
-          <span className="text-[10px] text-slate-500 block truncate">{selectedSub}</span>
+          <span className="text-xs font-bold text-slate-900 dark:text-white block truncate">{selectedName}</span>
+          <span className="text-[10px] text-slate-500 dark:text-slate-400 block truncate">{selectedSub}</span>
         </div>
-        <ChevronDown size={15} className={`text-slate-500 shrink-0 transition-transform ${isOpen ? 'rotate-180' : ''}`} />
+        <ChevronDown size={15} className={`text-slate-500 dark:text-slate-300 shrink-0 transition-transform ${isOpen ? 'rotate-180' : ''}`} />
       </button>
       {isOpen && (
-        <div className="rounded-xl border border-slate-200 bg-white/95 max-h-56 overflow-y-auto divide-y divide-slate-100 shadow-md">
+        <div className="rounded-xl border border-slate-200 dark:border-white/15 bg-white/95 dark:bg-slate-900/95 max-h-60 overflow-y-auto divide-y divide-slate-100 dark:divide-white/10 shadow-md">
           {options.map((item) => {
             const selected = item.id === selectedId;
             return (
@@ -114,7 +107,7 @@ function StudioVisualPicker<T extends string>({
                 type="button"
                 onClick={() => onSelect(item)}
                 className={`w-full px-2.5 py-2 flex items-center justify-between gap-2 text-left cursor-pointer ${
-                  selected ? 'bg-slate-900/5' : 'hover:bg-slate-50'
+                  selected ? 'bg-slate-900/5 dark:bg-white/10' : 'hover:bg-slate-50 dark:hover:bg-white/5'
                 }`}
               >
                 <div className="flex items-center gap-2.5 min-w-0">
@@ -122,11 +115,11 @@ function StudioVisualPicker<T extends string>({
                     <div className="w-full h-full pointer-events-none" dangerouslySetInnerHTML={{ __html: item.svg }} />
                   </div>
                   <div className="min-w-0">
-                    <span className="text-xs font-bold text-slate-900 block truncate">{item.name}</span>
-                    <span className="text-[10px] text-slate-500 block truncate">{item.subtitle}</span>
+                    <span className="text-xs font-bold text-slate-900 dark:text-white block truncate">{item.name}</span>
+                    <span className="text-[10px] text-slate-500 dark:text-slate-400 block truncate">{item.subtitle}</span>
                   </div>
                 </div>
-                {selected && <Check size={14} className="text-emerald-600 shrink-0" />}
+                {selected && <Check size={14} className="text-emerald-600 dark:text-emerald-400 shrink-0" />}
               </button>
             );
           })}
@@ -157,21 +150,13 @@ const SETTING_TOGGLES: Array<{ key: keyof AppSettings; label: string }> = [
   { key: 'reducedMotion', label: 'Reduced motion' },
 ];
 
-interface BeforeInstallPromptEvent extends Event {
-  prompt: () => Promise<void>;
-  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
-}
-
-const MODEL_DOWNLOAD_URLS: Record<'qwen-0.5b' | 'qwen-1.5b', { label: string; url: string }> = {
-  'qwen-0.5b': {
-    label: 'qwen2.5-0.5b-instruct-q4_k_m.gguf',
-    url: 'https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf?download=true',
-  },
-  'qwen-1.5b': {
-    label: 'qwen2.5-1.5b-instruct-q4_k_m.gguf',
-    url: 'https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf?download=true',
-  },
-};
+const ACCENT_SWATCHES: Array<{ id: AppSettings['accentColor']; label: string; hex: string }> = [
+  { id: 'cyan', label: 'Cyan', hex: '#0891b2' },
+  { id: 'indigo', label: 'Indigo', hex: '#4f46e5' },
+  { id: 'emerald', label: 'Emerald', hex: '#059669' },
+  { id: 'violet', label: 'Violet', hex: '#7c3aed' },
+  { id: 'amber', label: 'Amber', hex: '#d97706' },
+];
 
 export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
   persona,
@@ -180,23 +165,17 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
 }) => {
   const { user, isGuest, logout } = useAuth();
   const [settings, setSettings] = useState<AppSettings>(() => loadStoredSettings());
-  const [cursorId, setCursorId] = useState<string>(() => loadStoredCursorId());
   const [pointerId, setPointerId] = useState<CursorPointerId>(() => loadStoredPointerId());
   const [avatarId, setAvatarId] = useState<CursorAvatarId>(() => loadStoredAvatarId());
   const [displayMode, setDisplayMode] = useState<CursorDisplayMode>(() => loadStoredDisplayMode());
   const [avatarScale, setAvatarScale] = useState<number>(() => loadStoredAvatarScale());
-  const [openStudioPicker, setOpenStudioPicker] = useState<'theme' | 'pointer' | 'avatar' | null>(null);
-  const [selectedModel, setSelectedModel] = useState<'qwen-0.5b' | 'qwen-1.5b'>('qwen-1.5b');
-  const [installedOllamaModels, setInstalledOllamaModels] = useState<string[]>([]);
-  const [activeOllamaModel, setActiveOllamaModel] = useState<string>(() => ollamaClient.getActiveModelName());
-  const [healthText, setHealthText] = useState<string>('Ready • On-device rules + Local LLM');
+  const [openStudioPicker, setOpenStudioPicker] = useState<'pointer' | 'avatar' | null>(null);
   const [chatOpen, setChatOpen] = useState(false);
   const [chatInput, setChatInput] = useState('');
   const [chatSending, setChatSending] = useState(false);
   const [useResumeContext, setUseResumeContext] = useState(true);
   const [isListening, setIsListening] = useState(false);
   const [customModelName, setCustomModelName] = useState<string | null>(null);
-  const [importingModel, setImportingModel] = useState(false);
   const [chatMessages, setChatMessages] = useState<Array<{ id: string; role: 'user' | 'assistant'; text: string }>>([
     {
       id: 'welcome',
@@ -207,83 +186,24 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
   const chatEndRef = useRef<HTMLDivElement | null>(null);
   const [syncing, setSyncing] = useState(false);
   const [llmState, setLlmState] = useState<WebLlmEngineState>(() => getWebLlmState());
-  const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
-  const [isInstalled, setIsInstalled] = useState<boolean>(() =>
-    typeof window !== 'undefined' && window.matchMedia?.('(display-mode: standalone)').matches
-  );
 
-  const activeTheme = useMemo(() => getCursorTheme(cursorId), [cursorId]);
   const activePointerOpt = useMemo(() => getPointerOption(pointerId), [pointerId]);
   const activeAvatarOpt = useMemo(() => getAvatarOption(avatarId), [avatarId]);
-  const [offlineReady, setOfflineReady] = useState<boolean>(() =>
-    typeof navigator !== 'undefined' && Boolean(navigator.serviceWorker?.controller)
+  const liveCombinedStudioSvg = useMemo(
+    () =>
+      formatStudioThumbSvg(
+        getCustomCombinedCursorMarkup(pointerId, avatarId, 'settings-live-combo', displayMode, avatarScale),
+        '4 2 58 58'
+      ),
+    [pointerId, avatarId, displayMode, avatarScale]
   );
 
   useEffect(() => {
     const unsubLlm = subscribeWebLlmState(setLlmState);
-    const handleBeforeInstall = (e: Event) => {
-      e.preventDefault();
-      setInstallPrompt(e as BeforeInstallPromptEvent);
-    };
-    const handleAppInstalled = () => {
-      setIsInstalled(true);
-      setInstallPrompt(null);
-      onSaveToast('Cosmic Apply Web App installed');
-    };
-    const handleOfflineReady = () => setOfflineReady(true);
-    window.addEventListener('beforeinstallprompt', handleBeforeInstall);
-    window.addEventListener('appinstalled', handleAppInstalled);
-    window.addEventListener('zeroapply_offline_ready', handleOfflineReady);
-    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
-      void navigator.serviceWorker.ready.then(() => setOfflineReady(true)).catch(() => {});
-    }
-    void ollamaClient
-      .fetchInstalledModels()
-      .then((models) => {
-        if (Array.isArray(models) && models.length > 0) {
-          setInstalledOllamaModels(models);
-        }
-      })
-      .catch(() => {});
     return () => {
       unsubLlm();
-      window.removeEventListener('beforeinstallprompt', handleBeforeInstall);
-      window.removeEventListener('appinstalled', handleAppInstalled);
-      window.removeEventListener('zeroapply_offline_ready', handleOfflineReady);
     };
-  }, [onSaveToast]);
-
-  const handleInstallWebApp = async () => {
-    if (installPrompt) {
-      await installPrompt.prompt();
-      const choice = await installPrompt.userChoice;
-      if (choice.outcome === 'accepted') {
-        setIsInstalled(true);
-      }
-      setInstallPrompt(null);
-      return;
-    }
-    onSaveToast('Tap Browser Menu (⋮ / Share) → Add to Home Screen to install');
-  };
-
-  const handleDownloadLocalLlm = async () => {
-    const hasNativeBridge =
-      typeof window !== 'undefined' &&
-      (Boolean(window.zeroApply?.startEmbeddedLlm) ||
-        Boolean((window as unknown as { Capacitor?: { Plugins?: { LocalLlm?: unknown } } }).Capacitor?.Plugins?.LocalLlm));
-    if (hasNativeBridge) {
-      try {
-        await initWebLlmEngine('review-start');
-        onSaveToast('Built-in Local LLM loaded & ready');
-      } catch (err: unknown) {
-        onSaveToast(err instanceof Error ? err.message : 'Failed to load Local LLM');
-      }
-      return;
-    }
-    const target = MODEL_DOWNLOAD_URLS[selectedModel];
-    window.open(target.url, '_blank', 'noopener,noreferrer');
-    onSaveToast(`Downloading ${target.label}...`);
-  };
+  }, []);
 
   const updateSettings = (patch: Partial<AppSettings>) => {
     const next = { ...settings, ...patch };
@@ -301,53 +221,6 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
     const ok = await FirebaseCloudSync.savePersona(persona, user.uid);
     setSyncing(false);
     onSaveToast(ok ? 'Synced to Firebase Cloud' : 'Cloud sync failed');
-  };
-
-  const handleTestInference = async () => {
-    setHealthText('Checking local inference...');
-    const androidLlm = (
-      window as unknown as {
-        Capacitor?: {
-          Plugins?: {
-            LocalLlm?: {
-              initModel: () => Promise<{ ready: boolean }>;
-              isReady: () => Promise<{ ready: boolean }>;
-              generate: (opts: { prompt: string; maxTokens?: number }) => Promise<{ text: string }>;
-            };
-          };
-        };
-      }
-    ).Capacitor?.Plugins?.LocalLlm;
-    if (androidLlm) {
-      try {
-        const status = await androidLlm.isReady();
-        if (!status?.ready) {
-          setHealthText('Loading bundled Qwen2.5 0.5B GGUF...');
-          await initWebLlmEngine('review-start');
-        }
-        const reply = await androidLlm.generate({ prompt: 'Reply with only the word OK.', maxTokens: 8 });
-        const sample = (reply?.text || '').trim() || 'ready';
-        setHealthText(`Android On-Device Qwen2.5 0.5B: Running ("${sample}")`);
-        return;
-      } catch (err: unknown) {
-        setHealthText(err instanceof Error ? `Local LLM error: ${err.message}` : 'Local LLM failed to initialize');
-        return;
-      }
-    }
-    const ollamaOk = await checkOllamaHealth(2000).catch(() => false);
-    const webState = getWebLlmState();
-    if (ollamaOk) {
-      setHealthText(`Ollama Online (${activeOllamaModel})`);
-    } else if (webState.isReady) {
-      setHealthText('WebLLM On-Device Engine: Ready');
-    } else {
-      setHealthText('Tier 1–2 Rules Active (0 ms) • Local LLM standby');
-    }
-  };
-
-  const handleClearLogs = () => {
-    ApplicationLogger.clearLogs();
-    onSaveToast('Application logs cleared');
   };
 
   useEffect(() => {
@@ -471,64 +344,6 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
     const utter = new SpeechSynthesisUtterance(text);
     utter.rate = 1.02;
     window.speechSynthesis.speak(utter);
-  };
-
-  const handleImportCustomModel = async () => {
-    const androidLlm = (
-      window as unknown as {
-        Capacitor?: {
-          Plugins?: {
-            LocalLlm?: {
-              importCustomModel?: () => Promise<{ ready: boolean; modelName: string }>;
-            };
-          };
-        };
-      }
-    ).Capacitor?.Plugins?.LocalLlm;
-    if (!androidLlm?.importCustomModel) {
-      onSaveToast('Custom .gguf import is available in the Android APK');
-      return;
-    }
-    setImportingModel(true);
-    try {
-      const res = await androidLlm.importCustomModel();
-      if (res?.modelName) {
-        setCustomModelName(res.modelName);
-        setHealthText(`Custom GGUF Loaded: ${res.modelName}`);
-        onSaveToast(`Loaded ${res.modelName}`);
-      }
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Model import failed';
-      if (!/cancelled/i.test(msg)) onSaveToast(msg);
-    } finally {
-      setImportingModel(false);
-    }
-  };
-
-  const handleResetDefaultModel = async () => {
-    const androidLlm = (
-      window as unknown as {
-        Capacitor?: {
-          Plugins?: {
-            LocalLlm?: {
-              resetToDefaultModel?: () => Promise<{ ready: boolean; modelName: string }>;
-            };
-          };
-        };
-      }
-    ).Capacitor?.Plugins?.LocalLlm;
-    if (!androidLlm?.resetToDefaultModel) return;
-    setImportingModel(true);
-    try {
-      await androidLlm.resetToDefaultModel();
-      setCustomModelName(null);
-      setHealthText('Restored default Qwen 2.5 1.5B GGUF');
-      onSaveToast('Restored default Qwen 2.5 1.5B');
-    } catch (err) {
-      onSaveToast(err instanceof Error ? err.message : 'Reset failed');
-    } finally {
-      setImportingModel(false);
-    }
   };
 
   const handleSendChat = async (event?: React.FormEvent, overridePrompt?: string) => {
@@ -667,11 +482,8 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
     <div className="mobile-liquid-stage min-h-full w-full overflow-y-auto pb-24">
       <header className="px-4 pt-4 pb-3 flex items-center justify-between max-w-md mx-auto">
         <div>
-          <h1 className="text-base font-bold text-[#09090B]">Settings &amp; Local AI</h1>
-          <p className="font-mono text-[11px] text-slate-600">Zero Cloud LLM • 100% On-Device</p>
-        </div>
-        <div data-glass className="liquid-crystal-card px-3 py-1 rounded-full">
-          <span className="font-mono text-[11px] font-bold text-slate-900">v1.0.0</span>
+          <h1 className="text-lg font-bold tracking-tight text-slate-900 dark:text-white">Settings</h1>
+          <p className="text-xs text-slate-500 dark:text-slate-400">Account, Cosmic AI, appearance, and automation</p>
         </div>
       </header>
 
@@ -725,124 +537,29 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
           </div>
         </section>
 
-        {/* Local Model Manager */}
+        {/* Chat with AI */}
         <section data-glass className="liquid-crystal-card rounded-2xl p-4 flex flex-col gap-3">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-bold text-[#09090B] flex items-center gap-1.5">
-              <Cpu size={15} />
-              <span>Local Model Manager</span>
-            </h2>
-            <span className="px-2.5 py-0.5 rounded-full bg-[#0F172A] text-white text-[10px] font-bold">
-              Ready
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-bold text-[#09090B] dark:text-white flex items-center gap-1.5">
+                <MessageSquare size={15} />
+                <span>Cosmic Apply AI</span>
+              </h2>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                Private on-device chat for resumes, cover letters, and interview prep
+              </p>
+            </div>
+            <span className="px-2.5 py-0.5 rounded-full bg-slate-900 text-white dark:bg-white dark:text-slate-950 text-[10px] font-bold shrink-0">
+              {llmState.isLoading ? `${llmState.progressPercent || 0}%` : llmState.isReady ? 'Ready' : 'Offline AI'}
             </span>
           </div>
 
-          <div className="flex flex-col gap-2">
-            <label
-              className={`rounded-xl p-3 flex items-center justify-between border cursor-pointer ${
-                selectedModel === 'qwen-0.5b'
-                  ? 'bg-white border-[#0F172A]'
-                  : 'bg-slate-50/70 border-slate-200'
-              }`}
-            >
-              <div>
-                <p className="text-xs font-bold text-slate-900">Qwen 2.5 0.5B Q4_K_M</p>
-                <p className="text-[11px] text-slate-600">Default • 4 GB RAM phones • ~400 MB</p>
-              </div>
-              <input
-                type="radio"
-                name="mobile-local-model"
-                checked={selectedModel === 'qwen-0.5b'}
-                onChange={() => setSelectedModel('qwen-0.5b')}
-              />
-            </label>
-
-            <label
-              className={`rounded-xl p-3 flex items-center justify-between border cursor-pointer ${
-                selectedModel === 'qwen-1.5b'
-                  ? 'bg-white border-[#0F172A]'
-                  : 'bg-slate-50/70 border-slate-200'
-              }`}
-            >
-              <div>
-                <p className="text-xs font-bold text-slate-900">Qwen 2.5 1.5B Q4_K_M</p>
-                <p className="text-[11px] text-slate-600">Optional • 6+ GB RAM / Desktop • ~1.0 GB</p>
-              </div>
-              <input
-                type="radio"
-                name="mobile-local-model"
-                checked={selectedModel === 'qwen-1.5b'}
-                onChange={() => setSelectedModel('qwen-1.5b')}
-              />
-            </label>
-          </div>
-
-          {installedOllamaModels.length > 0 && (
-            <label className="flex flex-col gap-1">
-              <span className="text-[11px] font-semibold text-slate-600">Desktop Ollama Model</span>
-              <select
-                value={activeOllamaModel}
-                onChange={(e) => {
-                  setActiveOllamaModel(e.target.value);
-                  ollamaClient.setActiveModelName(e.target.value);
-                  onSaveToast(`Active model set to ${e.target.value}`);
-                }}
-                className="liquid-glass-input rounded-xl px-2.5 py-1.5 text-xs"
-              >
-                {installedOllamaModels.map((m) => (
-                  <option key={m} value={m}>
-                    {m}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={handleDownloadLocalLlm}
-              disabled={llmState.isLoading}
-              className="obsidian-cta py-2.5 px-3 rounded-full text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
-            >
-              <Download size={13} />
-              <span>{llmState.isLoading ? `${llmState.progressPercent || 0}%` : llmState.isReady ? 'LLM Loaded' : 'Download LLM'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={handleTestInference}
-              className="py-2.5 px-3 rounded-full bg-slate-100 border border-slate-300 text-xs font-bold text-slate-900 cursor-pointer"
-            >
-              Check Status
-            </button>
-          </div>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => void handleImportCustomModel()}
-              disabled={importingModel}
-              className="flex-1 py-2 px-3 rounded-full bg-slate-100 border border-slate-300 text-[11px] font-bold text-slate-800 flex items-center justify-center gap-1.5 cursor-pointer hover:bg-slate-200/70 disabled:opacity-50"
-            >
-              <FolderOpen size={13} />
-              <span>{importingModel ? 'Importing...' : customModelName ? `Custom: ${customModelName}` : 'Import Custom .gguf'}</span>
-            </button>
-            {customModelName && (
-              <button
-                type="button"
-                onClick={() => void handleResetDefaultModel()}
-                disabled={importingModel}
-                className="py-2 px-3 rounded-full bg-rose-50 border border-rose-200 text-[11px] font-bold text-rose-700 cursor-pointer"
-              >
-                Reset
-              </button>
-            )}
-          </div>
           <button
             type="button"
             onClick={() => setChatOpen(true)}
-            className="w-full py-2.5 px-3 rounded-full bg-cyan-50 border border-cyan-300/80 text-xs font-bold text-cyan-950 flex items-center justify-center gap-1.5 cursor-pointer hover:bg-cyan-100/70 transition-colors"
+            className="obsidian-cta w-full min-h-[44px] py-2.5 px-4 rounded-xl text-xs font-bold flex items-center justify-center gap-2 cursor-pointer active:scale-[0.98] transition-transform"
           >
-            <MessageSquare size={14} className="text-cyan-700" />
+            <MessageSquare size={15} />
             <span>Chat with AI</span>
           </button>
 
@@ -868,7 +585,7 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
                       <span className="text-sm font-bold text-slate-900 truncate">Cosmic Apply AI</span>
                     </div>
                     <p className="text-[10px] font-mono text-slate-500 truncate">
-                      {customModelName || (selectedModel === 'qwen-0.5b' ? 'Qwen 2.5 0.5B • On-Device' : 'Qwen 2.5 1.5B • On-Device')}
+                      {customModelName || 'Qwen 2.5 1.5B • On-Device'}
                     </p>
                   </div>
                 </div>
@@ -1031,116 +748,94 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
             </div>,
               document.body
             )}
-          {llmState.isLoading && (
-            <div className="w-full h-1.5 rounded-full bg-slate-200 overflow-hidden">
-              <div
-                className="h-full bg-[#0F172A] transition-all duration-200"
-                style={{ width: `${Math.min(100, Math.max(5, llmState.progressPercent || 10))}%` }}
-              />
-            </div>
-          )}
-          <p className="font-mono text-[11px] text-slate-700">
-            {llmState.isLoading ? llmState.progressText || 'Loading local model...' : healthText}
-          </p>
-        </section>
-
-        {/* Install Web App (PWA) & Desktop/Mobile Installer */}
-        <section data-glass className="liquid-crystal-card rounded-2xl p-4 flex flex-col gap-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-sm font-bold text-[#09090B] flex items-center gap-1.5">
-              <Smartphone size={15} />
-              <span>Download &amp; Install App</span>
-            </h2>
-            <div className="flex items-center gap-1.5">
-              {offlineReady && (
-                <span className="px-2 py-0.5 rounded-full bg-sky-100 text-sky-800 text-[10px] font-bold">
-                  Offline Ready
-                </span>
-              )}
-              {isInstalled && (
-                <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">
-                  Installed
-                </span>
-              )}
-            </div>
-          </div>
-          <p className="text-[11px] text-slate-600">
-            Install the full app for offline access (Resume Studio, ATS Check, Profile, Alerts &amp; Settings). Internet is only needed when applying to jobs.
-          </p>
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={handleInstallWebApp}
-              className="obsidian-cta py-2.5 px-3 rounded-full text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
-            >
-              <Smartphone size={13} />
-              <span>{isInstalled ? 'Installed' : 'Install Web App'}</span>
-            </button>
-            <a
-              href="https://zero-apply.web.app"
-              target="_blank"
-              rel="noreferrer"
-              className="py-2.5 px-3 rounded-full bg-slate-100 border border-slate-300 text-xs font-bold text-slate-900 flex items-center justify-center gap-1.5"
-            >
-              <Download size={13} />
-              <span>Desktop / APK</span>
-            </a>
-          </div>
         </section>
 
         {/* Appearance & Cursor Studio */}
-        <section data-glass className="liquid-crystal-card rounded-2xl p-4 flex flex-col gap-3">
-          <h2 className="text-sm font-bold text-[#09090B] flex items-center gap-1.5">
+        <section data-glass className="liquid-crystal-card rounded-2xl p-4 flex flex-col gap-3.5">
+          <h2 className="text-sm font-bold text-[#09090B] dark:text-white flex items-center gap-1.5">
             <Palette size={15} />
             <span>Appearance &amp; Cursor Studio</span>
           </h2>
-          <div className="grid grid-cols-3 gap-2">
-            <label className="flex flex-col gap-1">
-              <span className="text-[10px] font-semibold text-slate-600">Theme</span>
-              <select
-                value={settings.theme}
-                onChange={(e) => updateSettings({ theme: e.target.value as AppSettings['theme'] })}
-                className="liquid-glass-input rounded-xl px-2 py-1.5 text-xs"
-              >
-                <option value="light">Light</option>
-                <option value="dark">Dark</option>
-                <option value="system">System</option>
-              </select>
-            </label>
-            <label className="flex flex-col gap-1">
-              <span className="text-[10px] font-semibold text-slate-600">Text Size</span>
-              <select
-                value={settings.textSize}
-                onChange={(e) => updateSettings({ textSize: e.target.value as AppSettings['textSize'] })}
-                className="liquid-glass-input rounded-xl px-2 py-1.5 text-xs"
-              >
-                <option value="small">Small</option>
-                <option value="medium">Medium</option>
-                <option value="large">Large</option>
-              </select>
-            </label>
-            <label className="flex flex-col gap-1">
-              <span className="text-[10px] font-semibold text-slate-600">Accent</span>
-              <select
-                value={settings.accentColor}
-                onChange={(e) => updateSettings({ accentColor: e.target.value as AppSettings['accentColor'] })}
-                className="liquid-glass-input rounded-xl px-2 py-1.5 text-xs"
-              >
-                <option value="cyan">Cyan</option>
-                <option value="indigo">Indigo</option>
-                <option value="emerald">Emerald</option>
-                <option value="violet">Violet</option>
-                <option value="amber">Amber</option>
-              </select>
-            </label>
+
+          {/* Theme Pill Buttons */}
+          <div className="flex flex-col gap-1.5">
+            <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">Theme</span>
+            <div className="grid grid-cols-3 gap-1.5 bg-slate-100 dark:bg-white/10 p-1 rounded-xl">
+              {(['light', 'dark', 'system'] as const).map((t) => {
+                const active = settings.theme === t;
+                return (
+                  <button
+                    key={t}
+                    type="button"
+                    onClick={() => updateSettings({ theme: t })}
+                    className={`min-h-[34px] rounded-lg text-xs font-semibold capitalize transition cursor-pointer ${
+                      active
+                        ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-950 shadow-2xs'
+                        : 'text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    {t}
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
-          {/* Liquid Glass Mode Toggle (Default Always ON) */}
+          {/* Text Size Pill Buttons */}
+          <div className="flex flex-col gap-1.5">
+            <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">Text Size</span>
+            <div className="grid grid-cols-3 gap-1.5 bg-slate-100 dark:bg-white/10 p-1 rounded-xl">
+              {(['small', 'medium', 'large'] as const).map((sz) => {
+                const active = settings.textSize === sz;
+                return (
+                  <button
+                    key={sz}
+                    type="button"
+                    onClick={() => updateSettings({ textSize: sz })}
+                    className={`min-h-[34px] rounded-lg text-xs font-semibold capitalize transition cursor-pointer ${
+                      active
+                        ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-950 shadow-2xs'
+                        : 'text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    {sz}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Accent Color Swatches */}
+          <div className="flex flex-col gap-1.5">
+            <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">Accent Color</span>
+            <div className="flex flex-wrap gap-1.5">
+              {ACCENT_SWATCHES.map((swatch) => {
+                const active = settings.accentColor === swatch.id;
+                return (
+                  <button
+                    key={swatch.id}
+                    type="button"
+                    onClick={() => updateSettings({ accentColor: swatch.id })}
+                    className={`min-h-[34px] px-3 rounded-full border text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer ${
+                      active
+                        ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-950 dark:border-white shadow-2xs'
+                        : 'bg-white/85 dark:bg-white/10 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-white/15'
+                    }`}
+                  >
+                    <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: swatch.hex }} />
+                    <span>{swatch.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Liquid Glass Mode Toggle */}
           <div className="flex items-center justify-between gap-3 pt-1">
             <div className="min-w-0">
-              <span className="text-xs font-semibold text-slate-800 block">Liquid Glass Mode</span>
-              <span className="text-[10px] text-slate-500 block">
-                Refractive water &amp; glass effect (turn off for solid UI)
+              <span className="text-xs font-semibold text-slate-800 dark:text-white block">Liquid Glass Mode</span>
+              <span className="text-[10px] text-slate-500 dark:text-slate-400 block">
+                Refractive glass cards (turn off for solid UI)
               </span>
             </div>
             <button
@@ -1151,7 +846,6 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
               onClick={() => {
                 const nextVal = settings.liquidGlassEnabled === false;
                 updateSettings({ liquidGlassEnabled: nextVal });
-                onSaveToast(nextVal ? 'Liquid Glass Mode enabled' : 'Liquid Glass Mode turned off');
               }}
               className={`relative w-11 h-6 rounded-full transition-colors duration-150 shrink-0 cursor-pointer ${
                 settings.liquidGlassEnabled !== false ? 'bg-[#0F172A]' : 'bg-slate-300'
@@ -1164,33 +858,6 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
               />
             </button>
           </div>
-
-          <StudioVisualPicker
-            label="Cursor Theme"
-            icon={<Sparkles size={11} />}
-            selectedId={cursorId}
-            selectedName={activeTheme.name}
-            selectedSub={activeTheme.tag}
-            isOpen={openStudioPicker === 'theme'}
-            onToggle={() => setOpenStudioPicker((prev) => (prev === 'theme' ? null : 'theme'))}
-            getOptions={() =>
-              CURSOR_THEMES.map((t) => ({
-                id: t.id,
-                name: t.name,
-                subtitle: t.description,
-                svg: formatStudioThumbSvg(
-                  getCursorSvgMarkup(t, `mob-theme-${t.id}`, 'combined', pointerId, avatarId, 1),
-                  '10 4 50 52'
-                ),
-              }))
-            }
-            onSelect={(item) => {
-              setCursorId(item.id);
-              saveStoredCursorId(item.id);
-              updateSettings({ cursorTheme: item.id });
-              setOpenStudioPicker(null);
-            }}
-          />
 
           <StudioVisualPicker
             label="Cursor Pointer"
@@ -1214,7 +881,7 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
             onSelect={(item) => {
               setPointerId(item.id);
               saveStoredPointerId(item.id);
-              onSaveToast(`Pointer updated: ${item.name}`);
+              onSaveToast(`Pointer: ${item.name}`);
               setOpenStudioPicker(null);
             }}
           />
@@ -1241,47 +908,93 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
             onSelect={(item) => {
               setAvatarId(item.id);
               saveStoredAvatarId(item.id);
-              onSaveToast(`Avatar updated: ${item.name}`);
+              onSaveToast(`Avatar: ${item.name}`);
               setOpenStudioPicker(null);
             }}
           />
-          <div className="grid grid-cols-2 gap-2">
-            <label className="flex flex-col gap-1">
-              <span className="text-[11px] font-semibold text-slate-600">Display Mode</span>
-              <select
-                value={displayMode}
-                onChange={(e) => {
-                  const val = e.target.value as CursorDisplayMode;
-                  setDisplayMode(val);
-                  saveStoredDisplayMode(val);
-                  onSaveToast('Cursor display mode updated');
-                }}
-                className="liquid-glass-input w-full rounded-xl px-2.5 py-2 text-xs"
-              >
-                <option value="combined">Pointer + Avatar</option>
-                <option value="cursor">Pointer Only</option>
-                <option value="avatar">Avatar Only</option>
-              </select>
-            </label>
-            <label className="flex flex-col gap-1">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-semibold text-slate-600">Avatar Scale</span>
-                <span className="font-mono text-[10px] font-bold text-slate-800">{avatarScale.toFixed(1)}×</span>
-              </div>
-              <input
-                type="range"
-                min={MIN_AVATAR_SCALE}
-                max={MAX_AVATAR_SCALE}
-                step={0.1}
-                value={avatarScale}
-                onChange={(e) => {
-                  const val = Number(e.target.value);
-                  setAvatarScale(val);
-                  saveStoredAvatarScale(val);
-                }}
-                className="w-full accent-[#0F172A] mt-1.5"
+
+          {/* Display Mode Buttons */}
+          <div className="flex flex-col gap-1.5">
+            <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">Display Mode</span>
+            <div className="grid grid-cols-3 gap-1.5 bg-slate-100 dark:bg-white/10 p-1 rounded-xl">
+              {(
+                [
+                  { id: 'combined', label: 'Both' },
+                  { id: 'cursor', label: 'Pointer' },
+                  { id: 'avatar', label: 'Avatar' },
+                ] as const
+              ).map((m) => {
+                const active = displayMode === m.id;
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => {
+                      setDisplayMode(m.id);
+                      saveStoredDisplayMode(m.id);
+                      onSaveToast(`Display mode: ${m.label}`);
+                    }}
+                    className={`min-h-[34px] rounded-lg text-xs font-semibold transition cursor-pointer ${
+                      active
+                        ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-950 shadow-2xs'
+                        : 'text-slate-600 dark:text-slate-300'
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Avatar Scale */}
+          <label className="flex flex-col gap-1">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">Avatar Scale</span>
+              <span className="font-mono text-[11px] font-bold text-slate-800 dark:text-white">{avatarScale.toFixed(1)}×</span>
+            </div>
+            <input
+              type="range"
+              min={MIN_AVATAR_SCALE}
+              max={MAX_AVATAR_SCALE}
+              step={0.1}
+              value={avatarScale}
+              onChange={(e) => {
+                const val = Number(e.target.value);
+                setAvatarScale(val);
+                saveStoredAvatarScale(val);
+              }}
+              className="w-full accent-[#0F172A] dark:accent-white mt-0.5"
+            />
+          </label>
+
+          {/* Live Combined Preview (Pointer + Companion Avatar together just like live AutoApply) */}
+          <div className="rounded-2xl bg-[#0B1220] border border-slate-700/80 p-3 flex items-center gap-3.5">
+            <div className="w-16 h-16 rounded-xl bg-slate-950/90 border border-white/10 flex items-center justify-center shrink-0 overflow-hidden p-1.5">
+              <div
+                className="w-full h-full pointer-events-none"
+                dangerouslySetInnerHTML={{ __html: liveCombinedStudioSvg }}
               />
-            </label>
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                Live Applying Duo
+              </div>
+              <div className="text-xs font-bold text-white truncate mt-0.5">
+                {displayMode === 'avatar'
+                  ? activeAvatarOpt.name
+                  : displayMode === 'cursor'
+                  ? activePointerOpt.name
+                  : `${activePointerOpt.name} + ${activeAvatarOpt.name}`}
+              </div>
+              <div className="text-[10.5px] text-slate-400 truncate mt-0.5">
+                {displayMode === 'combined'
+                  ? 'Both cursor pointer & avatar active while applying'
+                  : displayMode === 'cursor'
+                  ? 'Showing pointer only while applying'
+                  : 'Showing companion avatar only while applying'}
+              </div>
+            </div>
           </div>
         </section>
 
@@ -1349,54 +1062,6 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
               );
             })}
           </div>
-        </section>
-
-        {/* Diagnostics & Storage Guard */}
-        <section data-glass className="liquid-crystal-card rounded-2xl p-4 flex flex-col gap-2.5">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-bold text-[#09090B] flex items-center gap-1.5">
-              <ShieldCheck size={15} className="text-emerald-700" />
-              <span>Diagnostics &amp; Storage</span>
-            </h2>
-            <span className="font-mono text-[11px] font-semibold text-emerald-700">Healthy</span>
-          </div>
-          <p className="text-[11px] text-slate-600">
-            Bridge: WebView / Electron • Local Storage &amp; Firebase Sync active
-          </p>
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                const json = ApplicationLogger.exportToJson();
-                const blob = new Blob([json], { type: 'application/json' });
-                const url = URL.createObjectURL(blob);
-                const a = document.createElement('a');
-                a.href = url;
-                a.download = 'zeroapply-logs.json';
-                a.click();
-                URL.revokeObjectURL(url);
-                onSaveToast('Logs exported');
-              }}
-              className="py-2 rounded-full bg-slate-100 border border-slate-300 text-xs font-bold text-slate-900 cursor-pointer"
-            >
-              Export Logs
-            </button>
-            <button
-              type="button"
-              onClick={handleClearLogs}
-              className="py-2 rounded-full bg-rose-50 border border-rose-200 text-xs font-bold text-rose-700 cursor-pointer"
-            >
-              Clear Logs
-            </button>
-          </div>
-          <button
-            type="button"
-            onClick={handleResetDefaults}
-            className="w-full py-2 rounded-full bg-slate-100 border border-slate-300 text-xs font-bold text-slate-900 flex items-center justify-center gap-1.5 cursor-pointer"
-          >
-            <RotateCcw size={13} />
-            <span>Reset Preferences to Defaults</span>
-          </button>
         </section>
       </div>
     </div>
