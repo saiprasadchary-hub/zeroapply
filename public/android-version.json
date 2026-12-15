@@ -1,6 +1,6 @@
 {
-  "versionCode": 20,
-  "versionName": "1.5.1",
+  "versionCode": 21,
+  "versionName": "1.5.2",
   "apkUrl": "https://github.com/saiprasadchary-hub/zeroapply/releases/download/android-latest/zeroapply-latest.apk",
-  "notes": "Cleaner Resume editor & preview, simpler Alerts, and updated notifications."
+  "notes": "Upgraded in-app browser with hardware back navigation, long-press link menu, file/blob downloads, print & share, Resume themes, and simpler Alerts."
 }

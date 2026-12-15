@@ -31,6 +31,7 @@ import {
   Copy,
   Trash2,
   Check,
+  Share2,
 } from 'lucide-react';
 import type { PersonaData } from '../src/types';
 import { AgentEngine } from '../src/agent/orchestrator/agentEngine';
@@ -119,6 +120,8 @@ interface NativeBrowserPluginApi {
   openExternal?: (opts: { tabId: string; url?: string }) => Promise<void>;
   findInPage?: (opts: { tabId: string; query: string; step?: boolean; forward?: boolean }) => Promise<void>;
   stopFindInPage?: (opts: { tabId: string }) => Promise<void>;
+  shareUrl?: (opts: { tabId: string; url?: string; title?: string }) => Promise<void>;
+  printPage?: (opts: { tabId: string }) => Promise<void>;
   saveResumeFile?: (opts: { fileName: string; base64Data: string }) => Promise<void>;
   getSessionStatus?: () => Promise<Record<string, boolean>>;
   addListener?: (eventName: string, cb: (data: any) => void) => Promise<{ remove: () => Promise<void> }> | { remove: () => void };
@@ -586,10 +589,12 @@ const AndroidNativeWebView: React.FC<{
   onNavigate: (tabId: string, url: string) => void;
   onTitle: (tabId: string, title: string) => void;
   onLoading: (tabId: string, loading: boolean) => void;
+  onProgress?: (tabId: string, progress: number) => void;
+  onNavFlags?: (tabId: string, flags: { canGoBack: boolean; canGoForward: boolean }) => void;
   onError: (tabId: string, message?: string) => void;
   onFound?: (tabId: string, active: number, total: number) => void;
   onNewWindow?: (tabId: string, url: string) => void;
-}> = ({ tab, active, browserTabVisible, onReady, onNavigate, onTitle, onLoading, onError, onFound, onNewWindow }) => {
+}> = ({ tab, active, browserTabVisible, onReady, onNavigate, onTitle, onLoading, onProgress, onNavFlags, onError, onFound, onNewWindow }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const stateRef = useRef({
     url: tab.loadUrl,
@@ -598,8 +603,8 @@ const AndroidNativeWebView: React.FC<{
     loading: false,
   });
   const requestedUrlRef = useRef(tab.loadUrl);
-  const callbacksRef = useRef({ onReady, onNavigate, onTitle, onLoading, onError, onFound, onNewWindow });
-  callbacksRef.current = { onReady, onNavigate, onTitle, onLoading, onError, onFound, onNewWindow };
+  const callbacksRef = useRef({ onReady, onNavigate, onTitle, onLoading, onProgress, onNavFlags, onError, onFound, onNewWindow });
+  callbacksRef.current = { onReady, onNavigate, onTitle, onLoading, onProgress, onNavFlags, onError, onFound, onNewWindow };
 
   useEffect(() => {
     const plugin = getNativeBrowserPlugin();
@@ -631,6 +636,7 @@ const AndroidNativeWebView: React.FC<{
       findInPage: (query: string, opts?: { findNext?: boolean; forward?: boolean }) =>
         plugin.findInPage?.({ tabId: tab.id, query, step: Boolean(opts?.findNext), forward: opts?.forward ?? true }),
       stopFindInPage: () => plugin.stopFindInPage?.({ tabId: tab.id }),
+      print: () => plugin.printPage?.({ tabId: tab.id }),
       executeJavaScript: async (code: string) => {
         const res = await plugin.executeJavaScript({ tabId: tab.id, code });
         if (!res?.resultJson || res.resultJson === 'null' || res.resultJson === 'undefined') return null;
@@ -661,8 +667,16 @@ const AndroidNativeWebView: React.FC<{
             stateRef.current.loading = ev.loading;
             callbacksRef.current.onLoading(tab.id, ev.loading);
           }
-          stateRef.current.canGoBack = Boolean(ev.canGoBack);
-          stateRef.current.canGoForward = Boolean(ev.canGoForward);
+          if (typeof ev.progress === 'number') {
+            callbacksRef.current.onProgress?.(tab.id, ev.progress);
+          }
+          const nextCanBack = Boolean(ev.canGoBack);
+          const nextCanFwd = Boolean(ev.canGoForward);
+          if (stateRef.current.canGoBack !== nextCanBack || stateRef.current.canGoForward !== nextCanFwd) {
+            stateRef.current.canGoBack = nextCanBack;
+            stateRef.current.canGoForward = nextCanFwd;
+            callbacksRef.current.onNavFlags?.(tab.id, { canGoBack: nextCanBack, canGoForward: nextCanFwd });
+          }
           if (ev.error) callbacksRef.current.onError(tab.id, String(ev.error));
         })
       );
@@ -800,6 +814,8 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
   const [findResult, setFindResult] = useState({ active: 0, total: 0 });
   const [browserMenuOpen, setBrowserMenuOpen] = useState(false);
   const [desktopMode, setDesktopMode] = useState(true);
+  const [tabProgressMap, setTabProgressMap] = useState<Record<string, number>>({});
+  const [tabNavFlags, setTabNavFlags] = useState<Record<string, { canGoBack: boolean; canGoForward: boolean }>>({});
   const [bookmarksOpen, setBookmarksOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [copiedUrl, setCopiedUrl] = useState(false);
@@ -1860,14 +1876,10 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
     };
   }, [onSaveToast, openBrowserTab, selectedPlatform]);
 
-  const navigate = (event: React.FormEvent) => {
-    event.preventDefault();
-    const normalized = resolveOmniboxInput(address);
-    if (!normalized) {
-      onSaveToast('Enter a website address or search terms.');
-      return;
-    }
-    updateTab(activeTabId, {
+  const navigateToUrl = useCallback((rawUrl: string) => {
+    const normalized = resolveOmniboxInput(rawUrl);
+    if (!normalized) return;
+    updateTab(activeTabIdRef.current, {
       url: normalized,
       loadUrl: normalized,
       title: titleFromUrl(normalized),
@@ -1875,14 +1887,29 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
       error: undefined,
     });
     setAddress(normalized);
+  }, [updateTab]);
+
+  const navigate = (event: React.FormEvent) => {
+    event.preventDefault();
+    const normalized = resolveOmniboxInput(address);
+    if (!normalized) {
+      onSaveToast('Enter a website address or search terms.');
+      return;
+    }
+    navigateToUrl(normalized);
   };
 
-  const go = (method: 'goBack' | 'goForward' | 'reload') => {
+  const go = (method: 'goBack' | 'goForward' | 'reload' | 'stop') => {
     const view = webviewRefs.current.get(activeTabId);
     if (!view) return;
     if (method === 'goBack' && !view.canGoBack()) return;
     if (method === 'goForward' && !view.canGoForward()) return;
     if (method === 'reload') updateTab(activeTabId, { loading: true, error: undefined });
+    if (method === 'stop') {
+      updateTab(activeTabId, { loading: false });
+      view.stop?.();
+      return;
+    }
     view[method]();
   };
 
@@ -2425,18 +2452,38 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
         </div>
         
         {/* High-Tech Cockpit Address & Portal Bar */}
-        <div className="bg-[#F1F5F9] border-b border-zinc-200/90 px-3 py-2 flex items-center justify-between gap-2.5 shrink-0 shadow-2xs">
+        <div className="bg-[#F1F5F9] border-b border-zinc-200/90 px-2 sm:px-3 py-2 flex items-center justify-between gap-1.5 sm:gap-2.5 shrink-0 shadow-2xs relative">
           
           {/* Navigation Controls */}
-          <div className="flex items-center gap-1 text-zinc-600">
-            <button type="button" onClick={() => go('goBack')} className="p-1.5 hover:bg-zinc-200 text-zinc-700 rounded-lg transition-colors" title="Back">
+          <div className="flex items-center gap-0.5 sm:gap-1 text-zinc-600">
+            <button
+              type="button"
+              onClick={() => go('goBack')}
+              disabled={isAndroidNativeBrowser && tabNavFlags[activeTabId] ? !tabNavFlags[activeTabId].canGoBack : false}
+              className="p-1.5 hover:bg-zinc-200 text-zinc-700 rounded-lg transition-colors disabled:opacity-35"
+              title="Back"
+              aria-label="Back"
+            >
               <ArrowLeft size={14} />
             </button>
-            <button type="button" onClick={() => go('goForward')} className="p-1.5 hover:bg-zinc-200 text-zinc-700 rounded-lg transition-colors" title="Forward">
+            <button
+              type="button"
+              onClick={() => go('goForward')}
+              disabled={isAndroidNativeBrowser && tabNavFlags[activeTabId] ? !tabNavFlags[activeTabId].canGoForward : false}
+              className="p-1.5 hover:bg-zinc-200 text-zinc-700 rounded-lg transition-colors disabled:opacity-35"
+              title="Forward"
+              aria-label="Forward"
+            >
               <ArrowRight size={14} />
             </button>
-            <button type="button" onClick={() => go('reload')} className="p-1.5 hover:bg-zinc-200 text-zinc-700 rounded-lg transition-colors" title="Reload">
-              <RotateCw size={14} />
+            <button
+              type="button"
+              onClick={() => go(activeTab?.loading ? 'stop' : 'reload')}
+              className="p-1.5 hover:bg-zinc-200 text-zinc-700 rounded-lg transition-colors"
+              title={activeTab?.loading ? 'Stop loading' : 'Reload'}
+              aria-label={activeTab?.loading ? 'Stop loading' : 'Reload'}
+            >
+              {activeTab?.loading ? <X size={14} /> : <RotateCw size={14} />}
             </button>
             <button
               type="button"
@@ -2458,6 +2505,8 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
             <input
               ref={addressInputRef}
               value={address}
+              inputMode="url"
+              enterKeyHint="go"
               onChange={(event) => setAddress(event.target.value)}
               onFocus={(event) => event.currentTarget.select()}
               className="font-mono text-xs text-zinc-800 bg-transparent w-full outline-none truncate"
@@ -2532,7 +2581,7 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
             <select
               value={selectedPlatform}
               onChange={(event) => selectPlatform(event.target.value as (typeof PLATFORMS)[number]['id'])}
-              className="bg-white border border-zinc-200/90 rounded-xl px-2 sm:px-2.5 py-1.5 text-xs font-bold text-zinc-800 outline-none focus:border-cyan-500 cursor-pointer shadow-2xs max-w-[100px] sm:max-w-none"
+              className="bg-white border border-zinc-200/90 rounded-xl px-2 sm:px-2.5 py-1.5 text-[11.5px] sm:text-xs font-bold text-zinc-800 outline-none focus:border-cyan-500 cursor-pointer shadow-2xs max-w-[118px] sm:max-w-none"
               aria-label="Job platform"
             >
               {PLATFORMS.map((platform) => (
@@ -2585,16 +2634,16 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
                 <MoreVertical size={16} />
               </button>
               {browserMenuOpen && (
-                <div className="absolute right-0 top-9 z-50 w-60 rounded-xl border border-zinc-200 bg-white p-1.5 text-xs text-zinc-800 shadow-xl" role="menu">
-                  <button type="button" onClick={() => { openNewTab(); setBrowserMenuOpen(false); }} className="w-full rounded-lg px-3 py-2 text-left hover:bg-zinc-100">New tab <span className="float-right text-zinc-400">Ctrl+T</span></button>
+                <div className="absolute right-0 top-9 z-50 w-60 max-h-[68vh] overflow-y-auto rounded-xl border border-zinc-200 bg-white p-1.5 text-xs text-zinc-800 shadow-xl" role="menu">
+                  <button type="button" onClick={() => { openNewTab(); setBrowserMenuOpen(false); }} className="w-full rounded-lg px-3 py-2 text-left hover:bg-zinc-100">New tab <span className="hidden md:inline float-right text-zinc-400">Ctrl+T</span></button>
                   <button type="button" onClick={() => { duplicateActiveTab(); setBrowserMenuOpen(false); }} className="w-full rounded-lg px-3 py-2 text-left hover:bg-zinc-100">Duplicate tab</button>
-                  <button type="button" onClick={() => { reopenClosedTab(); setBrowserMenuOpen(false); }} className="w-full rounded-lg px-3 py-2 text-left hover:bg-zinc-100">Reopen closed tab <span className="float-right text-zinc-400">Ctrl+Shift+T</span></button>
+                  <button type="button" onClick={() => { reopenClosedTab(); setBrowserMenuOpen(false); }} className="w-full rounded-lg px-3 py-2 text-left hover:bg-zinc-100">Reopen closed tab <span className="hidden md:inline float-right text-zinc-400">Ctrl+Shift+T</span></button>
                   <div className="my-1 border-t border-zinc-100" />
                   <button type="button" onClick={() => { scrollActivePage('top'); setBrowserMenuOpen(false); }} className="w-full rounded-lg px-3 py-2 text-left hover:bg-zinc-100">Scroll to top</button>
                   <button type="button" onClick={() => { scrollActivePage('bottom'); setBrowserMenuOpen(false); }} className="w-full rounded-lg px-3 py-2 text-left hover:bg-zinc-100">Scroll to bottom</button>
                   <div className="my-1 border-t border-zinc-100" />
-                  <button type="button" onClick={openFind} className="w-full rounded-lg px-3 py-2 text-left hover:bg-zinc-100">Find in page <span className="float-right text-zinc-400">Ctrl+F</span></button>
-                  <button type="button" onClick={() => { void printActivePage(); setBrowserMenuOpen(false); }} className="w-full rounded-lg px-3 py-2 text-left hover:bg-zinc-100">Print <span className="float-right text-zinc-400">Ctrl+P</span></button>
+                  <button type="button" onClick={openFind} className="w-full rounded-lg px-3 py-2 text-left hover:bg-zinc-100">Find in page <span className="hidden md:inline float-right text-zinc-400">Ctrl+F</span></button>
+                  <button type="button" onClick={() => { void printActivePage(); setBrowserMenuOpen(false); }} className="w-full rounded-lg px-3 py-2 text-left hover:bg-zinc-100">Print <span className="hidden md:inline float-right text-zinc-400">Ctrl+P</span></button>
                   <div className="my-1 border-t border-zinc-100" />
                   <div className="flex items-center justify-between gap-2 rounded-lg px-3 py-1.5">
                     <span>Zoom</span>
@@ -2653,6 +2702,30 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
                   >
                     <span className="flex items-center gap-2">{copiedUrl ? <Check size={14} className="text-emerald-600" /> : <Copy size={14} className="text-zinc-500" />}{copiedUrl ? 'Copied link' : 'Copy page URL'}</span>
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const curUrl = activeTab?.url || address;
+                      const curTitle = activeTab?.title || '';
+                      setBrowserMenuOpen(false);
+                      if (isAndroidNativeBrowser) {
+                        const plugin = getNativeBrowserPlugin();
+                        if (plugin?.shareUrl && activeTab?.id) {
+                          void plugin.shareUrl({ tabId: activeTab.id, url: curUrl, title: curTitle }).catch(() => {});
+                          return;
+                        }
+                      }
+                      if (curUrl && typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+                        void navigator.share({ title: curTitle, url: curUrl }).catch(() => {});
+                      } else if (curUrl && navigator.clipboard?.writeText) {
+                        void navigator.clipboard.writeText(curUrl).catch(() => {});
+                        onSaveToast('Page link copied');
+                      }
+                    }}
+                    className="w-full flex items-center gap-2 rounded-lg px-3 py-2 text-left hover:bg-zinc-100"
+                  >
+                    <Share2 size={14} className="text-zinc-500" />Share page
+                  </button>
                   {isAndroidNativeBrowser && (
                     <>
                       <button
@@ -2700,7 +2773,7 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
                         }}
                         className="w-full flex items-center gap-2 rounded-lg px-3 py-2 text-left text-rose-600 hover:bg-rose-50"
                       >
-                        <Trash2 size={14} />Clear cookies &amp; reload
+                        <Trash2 size={14} />Clear cookies &amp; site data
                       </button>
                     </>
                   )}
@@ -2730,6 +2803,14 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
         </div>
 
         {/* Agent Cockpit Command Bar */}
+        {activeTab?.loading && (
+          <div className="h-[2px] w-full bg-zinc-200/80 overflow-hidden shrink-0">
+            <div
+              className="h-full bg-cyan-600 transition-all duration-200"
+              style={{ width: `${Math.max(12, tabProgressMap[activeTabId] || 20)}%` }}
+            />
+          </div>
+        )}
         {controlBarVisible && (
           <AgentControlBar
             agentState={agentContext.currentState}
@@ -2892,7 +2973,7 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
                       <button
                         type="button"
                         onClick={() => {
-                          navigateTo(b.url);
+                          navigateToUrl(b.url);
                           setBookmarksOpen(false);
                         }}
                         className="flex-1 min-w-0 text-left"
@@ -2925,7 +3006,7 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
                     key={`${h.url}-${h.visitedAt}`}
                     type="button"
                     onClick={() => {
-                      navigateTo(h.url);
+                      navigateToUrl(h.url);
                       setHistoryOpen(false);
                     }}
                     className="w-full flex flex-col rounded-lg px-2 py-1.5 text-left hover:bg-zinc-100"
@@ -2971,6 +3052,8 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
                 onNavigate={handleWebviewNavigate}
                 onTitle={handleWebviewTitle}
                 onLoading={handleWebviewLoading}
+                onProgress={(id, pct) => setTabProgressMap((prev) => (prev[id] === pct ? prev : { ...prev, [id]: pct }))}
+                onNavFlags={(id, flags) => setTabNavFlags((prev) => ({ ...prev, [id]: flags }))}
                 onError={handleWebviewError}
                 onFound={handleFindResult}
                 onNewWindow={handleNewWindow}

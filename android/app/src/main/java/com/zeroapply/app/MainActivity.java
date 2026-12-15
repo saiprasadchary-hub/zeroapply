@@ -12,6 +12,7 @@ import android.provider.Settings;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
+import androidx.activity.OnBackPressedCallback;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 import androidx.core.graphics.Insets;
@@ -20,6 +21,7 @@ import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 import com.getcapacitor.BridgeActivity;
+import com.getcapacitor.PluginHandle;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -40,6 +42,20 @@ public class MainActivity extends BridgeActivity {
         NativeAuthPlugin.handleDeepLinkIntent(this, getIntent());
         handleNotificationTapIntent(getIntent());
         requestAllAppPermissions();
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                PluginHandle browserHandle = getBridge() != null ? getBridge().getPlugin("NativeBrowser") : null;
+                if (browserHandle != null && browserHandle.getInstance() instanceof NativeBrowserPlugin) {
+                    if (((NativeBrowserPlugin) browserHandle.getInstance()).handleHardwareBack()) {
+                        return;
+                    }
+                }
+                setEnabled(false);
+                getOnBackPressedDispatcher().onBackPressed();
+                setEnabled(true);
+            }
+        });
     }
 
     private void configureSystemBarsAndInsets() {

@@ -5,6 +5,9 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.Dialog;
 import android.app.DownloadManager;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -14,18 +17,24 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Environment;
 import android.os.Message;
+import android.print.PrintAttributes;
+import android.print.PrintDocumentAdapter;
+import android.print.PrintManager;
+import android.provider.MediaStore;
 import android.text.InputType;
 import android.util.Base64;
 import android.util.Log;
 import androidx.core.content.FileProvider;
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.OutputStream;
 import android.util.LruCache;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.ConsoleMessage;
 import android.webkit.CookieManager;
+import android.webkit.GeolocationPermissions;
 import android.webkit.HttpAuthHandler;
 import android.webkit.JavascriptInterface;
 import android.webkit.JsPromptResult;
@@ -85,10 +94,13 @@ public class NativeBrowserPlugin extends Plugin {
         String url = "https://www.linkedin.com/jobs";
         String title = "";
         boolean loading = false;
+        int progress = 0;
         boolean desktopMode = true;
     }
 
     private ValueCallback<Uri[]> pendingFileCallback;
+    private View fullscreenView;
+    private WebChromeClient.CustomViewCallback fullscreenCallback;
 
     private final Map<String, TabState> tabs = new ConcurrentHashMap<>();
     private final Map<String, PluginCall> pendingJsCalls = new ConcurrentHashMap<>();
@@ -115,6 +127,64 @@ public class NativeBrowserPlugin extends Plugin {
             PluginCall call = pendingJsCalls.remove(id);
             if (call == null) return;
             call.reject(message != null ? message : "JavaScript execution failed");
+        }
+
+        @JavascriptInterface
+        public void saveDownload(String dataUrlOrBase64, String fileName, String mimeType) {
+            if (getActivity() == null) return;
+            getActivity().runOnUiThread(() -> saveBase64ToDownloads(dataUrlOrBase64, fileName, mimeType));
+        }
+    }
+
+    private void saveBase64ToDownloads(String dataUrlOrBase64, String rawName, String rawMime) {
+        if (dataUrlOrBase64 == null || dataUrlOrBase64.isEmpty()) return;
+        try {
+            String cleanB64 = dataUrlOrBase64;
+            String detectedMime = (rawMime != null && !rawMime.isEmpty()) ? rawMime : "application/octet-stream";
+            if (cleanB64.startsWith("data:")) {
+                int comma = cleanB64.indexOf(',');
+                if (comma > 5) {
+                    String header = cleanB64.substring(5, comma);
+                    int semi = header.indexOf(';');
+                    if (semi > 0) detectedMime = header.substring(0, semi);
+                    cleanB64 = cleanB64.substring(comma + 1);
+                }
+            }
+            byte[] bytes = Base64.decode(cleanB64, Base64.DEFAULT);
+            String fileName = (rawName != null && !rawName.isEmpty())
+                ? rawName.replaceAll("[^a-zA-Z0-9._-]", "_")
+                : ("download_" + System.currentTimeMillis());
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                ContentValues cv = new ContentValues();
+                cv.put(MediaStore.Downloads.DISPLAY_NAME, fileName);
+                cv.put(MediaStore.Downloads.MIME_TYPE, detectedMime);
+                cv.put(MediaStore.Downloads.IS_PENDING, 1);
+                Uri uri = getContext().getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
+                if (uri != null) {
+                    try (OutputStream os = getContext().getContentResolver().openOutputStream(uri)) {
+                        if (os != null) {
+                            os.write(bytes);
+                            os.flush();
+                        }
+                    }
+                    cv.clear();
+                    cv.put(MediaStore.Downloads.IS_PENDING, 0);
+                    getContext().getContentResolver().update(uri, cv, null, null);
+                }
+            } else {
+                File dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+                if (!dir.exists()) dir.mkdirs();
+                File out = new File(dir, fileName);
+                try (FileOutputStream fos = new FileOutputStream(out)) {
+                    fos.write(bytes);
+                    fos.flush();
+                }
+            }
+            Toast.makeText(getContext(), "Saved " + fileName + " to Downloads", Toast.LENGTH_SHORT).show();
+        } catch (Exception e) {
+            Log.w("NativeBrowser", "Blob download failed: " + e.getMessage());
+            Toast.makeText(getContext(), "Could not save download", Toast.LENGTH_SHORT).show();
         }
     }
 
@@ -156,16 +226,33 @@ public class NativeBrowserPlugin extends Plugin {
 
     private void attachRealBrowserHandlers(WebView wv, String tabId) {
         wv.setDownloadListener((url, userAgent, contentDisposition, mimetype, contentLength) -> {
-            if (url == null || !(url.startsWith("http://") || url.startsWith("https://"))) return;
+            if (url == null || url.isEmpty()) return;
+            String filename = URLUtil.guessFileName(url, contentDisposition, mimetype);
+            if (url.startsWith("data:")) {
+                saveBase64ToDownloads(url, filename, mimetype);
+                return;
+            }
+            if (url.startsWith("blob:")) {
+                String quotedUrl = org.json.JSONObject.quote(url);
+                String quotedName = org.json.JSONObject.quote(filename);
+                String quotedMime = org.json.JSONObject.quote(mimetype != null ? mimetype : "application/octet-stream");
+                String js = "(function(){fetch(" + quotedUrl + ").then(function(r){return r.blob();}).then(function(b){"
+                    + "var fr=new FileReader();fr.onloadend=function(){if(window.__zaNativeBridge&&fr.result){"
+                    + "window.__zaNativeBridge.saveDownload(String(fr.result)," + quotedName + ",b.type||" + quotedMime + ");}};"
+                    + "fr.readAsDataURL(b);}).catch(function(){});})();";
+                wv.evaluateJavascript(js, null);
+                return;
+            }
+            if (!(url.startsWith("http://") || url.startsWith("https://"))) return;
             try {
                 DownloadManager dm = (DownloadManager) getContext().getSystemService(Context.DOWNLOAD_SERVICE);
                 if (dm == null) return;
-                String filename = URLUtil.guessFileName(url, contentDisposition, mimetype);
                 DownloadManager.Request req = new DownloadManager.Request(Uri.parse(url));
                 if (mimetype != null && !mimetype.isEmpty()) req.setMimeType(mimetype);
                 String cookies = CookieManager.getInstance().getCookie(url);
                 if (cookies != null && !cookies.isEmpty()) req.addRequestHeader("Cookie", cookies);
                 if (userAgent != null && !userAgent.isEmpty()) req.addRequestHeader("User-Agent", userAgent);
+                if (wv.getUrl() != null && !wv.getUrl().isEmpty()) req.addRequestHeader("Referer", wv.getUrl());
                 req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
                 req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, filename);
                 dm.enqueue(req);
@@ -184,6 +271,110 @@ public class NativeBrowserPlugin extends Plugin {
             data.put("matches", numberOfMatches);
             notifyListeners("findResult", data);
         });
+        if (tabId != null) {
+            wv.setOnLongClickListener(v -> {
+                WebView.HitTestResult hit = wv.getHitTestResult();
+                if (hit == null) return false;
+                int type = hit.getType();
+                String extra = hit.getExtra();
+                if (extra == null || !(extra.startsWith("http://") || extra.startsWith("https://"))) {
+                    return false;
+                }
+                boolean isLink = type == WebView.HitTestResult.SRC_ANCHOR_TYPE
+                    || type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE;
+                boolean isImage = type == WebView.HitTestResult.IMAGE_TYPE
+                    || type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE;
+                if (!isLink && !isImage) return false;
+                showLinkContextMenu(tabId, extra, isLink, isImage);
+                return true;
+            });
+        }
+    }
+
+    private void showLinkContextMenu(String tabId, String url, boolean isLink, boolean isImage) {
+        if (getActivity() == null || getActivity().isFinishing()) return;
+        java.util.List<String> labels = new java.util.ArrayList<>();
+        java.util.List<Runnable> actions = new java.util.ArrayList<>();
+        if (isLink) {
+            labels.add("Open in new tab");
+            actions.add(() -> emitNewWindow(tabId, url));
+        }
+        labels.add("Copy link address");
+        actions.add(() -> {
+            ClipboardManager cb = (ClipboardManager) getContext().getSystemService(Context.CLIPBOARD_SERVICE);
+            if (cb != null) {
+                cb.setPrimaryClip(ClipData.newPlainText("URL", url));
+                Toast.makeText(getContext(), "Link copied", Toast.LENGTH_SHORT).show();
+            }
+        });
+        labels.add("Share link");
+        actions.add(() -> launchShareSheet(url, ""));
+        labels.add("Open in Chrome");
+        actions.add(() -> {
+            try {
+                getActivity().startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+            } catch (Exception ignored) {}
+        });
+        if (isImage) {
+            labels.add("Download image");
+            actions.add(() -> {
+                try {
+                    DownloadManager dm = (DownloadManager) getContext().getSystemService(Context.DOWNLOAD_SERVICE);
+                    if (dm != null) {
+                        DownloadManager.Request req = new DownloadManager.Request(Uri.parse(url));
+                        req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+                        req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, URLUtil.guessFileName(url, null, "image/*"));
+                        dm.enqueue(req);
+                        Toast.makeText(getContext(), "Downloading image", Toast.LENGTH_SHORT).show();
+                    }
+                } catch (Exception ignored) {}
+            });
+        }
+        new AlertDialog.Builder(getActivity())
+            .setTitle(url.length() > 54 ? url.substring(0, 54) + "..." : url)
+            .setItems(labels.toArray(new String[0]), (d, idx) -> {
+                if (idx >= 0 && idx < actions.size()) actions.get(idx).run();
+            })
+            .show();
+    }
+
+    private void launchShareSheet(String url, String title) {
+        if (getActivity() == null || url == null || url.isEmpty()) return;
+        try {
+            Intent send = new Intent(Intent.ACTION_SEND);
+            send.setType("text/plain");
+            if (title != null && !title.isEmpty()) send.putExtra(Intent.EXTRA_SUBJECT, title);
+            send.putExtra(Intent.EXTRA_TEXT, url);
+            getActivity().startActivity(Intent.createChooser(send, "Share link"));
+        } catch (Exception ignored) {}
+    }
+
+    public boolean handleHardwareBack() {
+        if (fullscreenView != null) {
+            getActivity().runOnUiThread(this::exitFullscreenView);
+            return true;
+        }
+        for (TabState state : tabs.values()) {
+            if (state != null && state.webView != null
+                    && state.webView.getVisibility() == View.VISIBLE
+                    && state.webView.canGoBack()) {
+                getActivity().runOnUiThread(() -> state.webView.goBack());
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void exitFullscreenView() {
+        if (fullscreenView != null && getActivity() != null) {
+            ViewGroup root = (ViewGroup) getActivity().findViewById(android.R.id.content);
+            if (root != null) root.removeView(fullscreenView);
+            fullscreenView = null;
+        }
+        if (fullscreenCallback != null) {
+            try { fullscreenCallback.onCustomViewHidden(); } catch (Exception ignored) {}
+            fullscreenCallback = null;
+        }
     }
 
     private boolean handleSpecialSchemeUrl(WebView view, String url) {
@@ -931,9 +1122,51 @@ public class NativeBrowserPlugin extends Plugin {
             }
 
             @Override
+            public void onProgressChanged(WebView view, int newProgress) {
+                state.progress = newProgress;
+                emitState(tabId, state, null);
+            }
+
+            @Override
             public void onReceivedTitle(WebView view, String title) {
                 if (title != null) state.title = title;
                 emitState(tabId, state, null);
+            }
+
+            @Override
+            public void onGeolocationPermissionsShowPrompt(String origin, GeolocationPermissions.Callback callback) {
+                if (getActivity() == null || getActivity().isFinishing()) {
+                    callback.invoke(origin, false, false);
+                    return;
+                }
+                new AlertDialog.Builder(getActivity())
+                    .setTitle("Location Access")
+                    .setMessage("Allow " + (origin != null ? origin : "this website") + " to know your location?")
+                    .setPositiveButton("Allow", (d, w) -> callback.invoke(origin, true, false))
+                    .setNegativeButton("Block", (d, w) -> callback.invoke(origin, false, false))
+                    .setOnCancelListener(d -> callback.invoke(origin, false, false))
+                    .show();
+            }
+
+            @Override
+            public void onShowCustomView(View view, CustomViewCallback callback) {
+                if (view == null || getActivity() == null) return;
+                exitFullscreenView();
+                fullscreenView = view;
+                fullscreenCallback = callback;
+                ViewGroup root = (ViewGroup) getActivity().findViewById(android.R.id.content);
+                if (root != null) {
+                    view.setBackgroundColor(Color.BLACK);
+                    root.addView(view, new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT
+                    ));
+                }
+            }
+
+            @Override
+            public void onHideCustomView() {
+                exitFullscreenView();
             }
 
             @Override
@@ -1004,6 +1237,7 @@ public class NativeBrowserPlugin extends Plugin {
         data.put("url", state.url);
         data.put("title", state.title);
         data.put("loading", state.loading);
+        data.put("progress", state.progress);
         data.put("canGoBack", state.webView != null && state.webView.canGoBack());
         data.put("canGoForward", state.webView != null && state.webView.canGoForward());
         if (error != null) data.put("error", error);
@@ -1150,6 +1384,7 @@ public class NativeBrowserPlugin extends Plugin {
             ret.put("url", state != null ? state.url : "");
             ret.put("title", state != null ? state.title : "");
             ret.put("loading", state != null && state.loading);
+            ret.put("progress", state != null ? state.progress : 0);
             ret.put("canGoBack", state != null && state.webView != null && state.webView.canGoBack());
             ret.put("canGoForward", state != null && state.webView != null && state.webView.canGoForward());
             call.resolve(ret);
@@ -1216,6 +1451,13 @@ public class NativeBrowserPlugin extends Plugin {
         String tabId = tabIdFrom(call);
         boolean shouldReload = call.getBoolean("reload", true);
         getActivity().runOnUiThread(() -> {
+            try { WebStorage.getInstance().deleteAllData(); } catch (Exception ignored) {}
+            TabState activeTabState = tabs.get(tabId);
+            if (activeTabState != null && activeTabState.webView != null) {
+                activeTabState.webView.clearCache(true);
+                activeTabState.webView.clearFormData();
+                activeTabState.webView.clearHistory();
+            }
             CookieManager cm = CookieManager.getInstance();
             cm.removeAllCookies(ignored -> {
                 cm.flush();
@@ -1227,6 +1469,51 @@ public class NativeBrowserPlugin extends Plugin {
                 }
                 call.resolve();
             });
+        });
+    }
+
+    @PluginMethod
+    public void shareUrl(PluginCall call) {
+        String tabId = tabIdFrom(call);
+        String explicitUrl = call.getString("url", "");
+        String explicitTitle = call.getString("title", "");
+        getActivity().runOnUiThread(() -> {
+            TabState state = tabs.get(tabId);
+            String target = (explicitUrl != null && !explicitUrl.isEmpty())
+                ? explicitUrl
+                : (state != null ? state.url : "");
+            String title = (explicitTitle != null && !explicitTitle.isEmpty())
+                ? explicitTitle
+                : (state != null ? state.title : "");
+            launchShareSheet(target, title);
+            call.resolve();
+        });
+    }
+
+    @PluginMethod
+    public void printPage(PluginCall call) {
+        String tabId = tabIdFrom(call);
+        getActivity().runOnUiThread(() -> {
+            TabState state = tabs.get(tabId);
+            if (state == null || state.webView == null || getActivity() == null) {
+                call.reject("No active page to print");
+                return;
+            }
+            try {
+                PrintManager pm = (PrintManager) getActivity().getSystemService(Context.PRINT_SERVICE);
+                if (pm == null) {
+                    call.reject("Print service unavailable");
+                    return;
+                }
+                String docName = (state.title != null && !state.title.isEmpty())
+                    ? state.title
+                    : "Cosmic Apply Page";
+                PrintDocumentAdapter adapter = state.webView.createPrintDocumentAdapter(docName);
+                pm.print(docName, adapter, new PrintAttributes.Builder().build());
+                call.resolve();
+            } catch (Exception e) {
+                call.reject("Print failed: " + e.getMessage());
+            }
         });
     }
 
