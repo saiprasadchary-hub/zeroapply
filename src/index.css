@@ -929,4 +929,20 @@ html.dark #ats-resume-canvas .bg-slate-50 {
   body.za-kbd-open .mobile-nav-spacer {
     padding-bottom: 0 !important;
   }
+
+  .za-format-toolbar {
+    top: auto !important;
+    left: 8px !important;
+    right: 8px !important;
+    bottom: 88px !important;
+    max-width: none !important;
+    width: auto !important;
+    flex-wrap: nowrap !important;
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  body.za-kbd-open .za-format-toolbar {
+    bottom: 8px !important;
+  }
 }

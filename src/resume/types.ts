@@ -1,4 +1,4 @@
-export type ResumeTemplateId = 'harvard' | 'modern' | 'executive';
+export type ResumeTemplateId = 'harvard' | 'modern' | 'executive' | 'compact' | 'editorial';
 export type ResumeFontFamily = 'sans' | 'serif' | 'mono';
 export type ResumeFontSize = 'compact' | 'standard' | 'spacious';
 

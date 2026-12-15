@@ -193,7 +193,8 @@ export const DocumentCanvas: React.FC<DocumentCanvasProps> = ({
     index?: number,
     text: string = ''
   ) => {
-    const rect = e.currentTarget.getBoundingClientRect();
+    const targetEl = e.currentTarget;
+    const rect = targetEl.getBoundingClientRect();
     setToolbarPos({
       top: rect.top,
       left: Math.max(20, rect.left),
@@ -202,8 +203,15 @@ export const DocumentCanvas: React.FC<DocumentCanvasProps> = ({
       section,
       id,
       index,
-      text: text || e.currentTarget.innerText || (e.currentTarget as any).value || '',
+      text: text || targetEl.innerText || (targetEl as any).value || '',
     });
+    if (typeof window !== 'undefined' && window.innerWidth < 768) {
+      window.requestAnimationFrame(() => {
+        try {
+          targetEl.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        } catch {}
+      });
+    }
   };
 
   // Format active text (Bold, Italic, Underline, Clean, STAR, Expand, Condense, Link, Case, Split)
@@ -1618,6 +1626,7 @@ export const DocumentCanvas: React.FC<DocumentCanvasProps> = ({
               ? () => handleDeleteBullet(activeContext.id!, activeContext.index!)
               : undefined
           }
+          onClose={() => setActiveContext(null)}
         />
       )}
 
@@ -1634,11 +1643,28 @@ export const DocumentCanvas: React.FC<DocumentCanvasProps> = ({
           ref={canvasRef}
           id="ats-resume-canvas"
           className={`relative bg-white text-zinc-900 w-full max-w-[850px] mx-auto ${marginClass} shadow-lg border border-zinc-200 print:shadow-none print:border-none print:p-0 ${fontClass} ${spacingClass} ${lineSpacingClass} ${
-            isEditMode ? 'ring-2 ring-cyan-500/50 shadow-2xl' : ''
+            isEditMode ? 'ring-2 ring-slate-900/20 shadow-2xl' : ''
           }`}
         >
+          {/* Editorial Top Stripe when Editorial theme is active */}
+          {doc.settings.templateId === 'editorial' && (
+            <div
+              className="h-2 -mx-7 sm:-mx-10 -mt-7 sm:-mt-10 mb-3 rounded-t-sm"
+              style={{ backgroundColor: doc.settings.accentColor || '#4f46e5' }}
+            />
+          )}
+
           {/* 1. Header / Contact Block */}
-          <div className="text-center space-y-1 pb-2 border-b border-zinc-900">
+          <div
+            className={`space-y-1 pb-2 border-b-2 ${
+              doc.settings.templateId === 'modern' ||
+              doc.settings.templateId === 'compact' ||
+              doc.settings.templateId === 'editorial'
+                ? 'text-left'
+                : 'text-center'
+            }`}
+            style={{ borderColor: doc.settings.accentColor || '#0f172a' }}
+          >
             <h1 className="text-2xl sm:text-3xl font-bold tracking-tight uppercase">
               <EditableField
                 value={doc.contact.fullName}
@@ -1651,12 +1677,26 @@ export const DocumentCanvas: React.FC<DocumentCanvasProps> = ({
                 }
                 isEditMode={isEditMode}
                 placeholder="YOUR FULL NAME"
-                className="text-center font-bold"
+                className={
+                  doc.settings.templateId === 'modern' ||
+                  doc.settings.templateId === 'compact' ||
+                  doc.settings.templateId === 'editorial'
+                    ? 'text-left font-bold'
+                    : 'text-center font-bold'
+                }
                 onFocus={(e) => handleFieldFocus(e, 'contact.fullName', undefined, undefined, doc.contact.fullName)}
               />
             </h1>
 
-            <div className="flex flex-wrap items-center justify-center gap-x-2.5 gap-y-0.5 text-[11px] text-zinc-700 pt-0.5">
+            <div
+              className={`flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-zinc-700 pt-0.5 ${
+                doc.settings.templateId === 'modern' ||
+                doc.settings.templateId === 'compact' ||
+                doc.settings.templateId === 'editorial'
+                  ? 'justify-start'
+                  : 'justify-center'
+              }`}
+            >
               <EditableField
                 value={doc.contact.location}
                 onChange={(val) =>

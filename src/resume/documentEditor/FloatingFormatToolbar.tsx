@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Bold,
   Italic,
@@ -37,6 +38,7 @@ interface FloatingFormatToolbarProps {
   onApplyFormat: (formatType: FloatingFormatType, payload?: string) => void;
   onAddBullet?: () => void;
   onDeleteCurrent?: () => void;
+  onClose?: () => void;
 }
 
 export const FloatingFormatToolbar: React.FC<FloatingFormatToolbarProps> = ({
@@ -45,6 +47,7 @@ export const FloatingFormatToolbar: React.FC<FloatingFormatToolbarProps> = ({
   onApplyFormat,
   onAddBullet,
   onDeleteCurrent,
+  onClose,
 }) => {
   const [showLinkInput, setShowLinkInput] = useState(false);
   const [linkUrl, setLinkUrl] = useState('');
@@ -164,7 +167,7 @@ export const FloatingFormatToolbar: React.FC<FloatingFormatToolbarProps> = ({
     savedRangeRef.current = null;
   };
 
-  return (
+  const toolbarContent = (
     <div
       id="floating-format-toolbar"
       onPointerDown={(e) => {
@@ -178,10 +181,10 @@ export const FloatingFormatToolbar: React.FC<FloatingFormatToolbarProps> = ({
         top: `${Math.max(12, position.top - 52)}px`,
         left: `${Math.min(
           Math.max(10, position.left),
-          typeof window !== 'undefined' ? Math.max(10, window.innerWidth - 310) : Math.max(10, position.left)
+          typeof window !== 'undefined' ? Math.max(10, window.innerWidth - 340) : Math.max(10, position.left)
         )}px`,
       }}
-      className="fixed z-50 bg-zinc-900/95 backdrop-blur-md text-white border border-zinc-700 shadow-2xl rounded-2xl p-1.5 flex items-center gap-1 animate-fadeIn text-xs select-none max-w-[calc(100vw-20px)] flex-wrap sm:flex-nowrap"
+      className="za-format-toolbar fixed z-[10000] bg-zinc-900/95 backdrop-blur-md text-white border border-zinc-700 shadow-2xl rounded-2xl p-1.5 flex items-center gap-1 animate-fadeIn text-xs select-none max-w-[calc(100vw-20px)] flex-wrap sm:flex-nowrap"
     >
       {showLinkInput ? (
         /* Inline Link Input Mode */
@@ -424,14 +427,37 @@ export const FloatingFormatToolbar: React.FC<FloatingFormatToolbarProps> = ({
                 e.stopPropagation();
                 onDeleteCurrent();
               }}
-              className="p-1.5 hover:bg-red-900/50 rounded-lg text-zinc-400 hover:text-red-400 transition-colors"
+              className="p-1.5 hover:bg-red-900/50 rounded-lg text-zinc-400 hover:text-red-400 transition-colors shrink-0"
               title="Delete item"
             >
               <Trash2 size={13} />
+            </button>
+          )}
+
+          {onClose && (
+            <button
+              type="button"
+              onPointerDown={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+              }}
+              onClick={(e) => {
+                e.stopPropagation();
+                (document.activeElement as HTMLElement | null)?.blur?.();
+                onClose();
+              }}
+              className="md:hidden ml-auto px-2.5 py-1 bg-white text-slate-950 rounded-lg text-[11px] font-bold shrink-0"
+            >
+              Done
             </button>
           )}
         </>
       )}
     </div>
   );
+
+  if (typeof document !== 'undefined') {
+    return createPortal(toolbarContent, document.body);
+  }
+  return toolbarContent;
 };

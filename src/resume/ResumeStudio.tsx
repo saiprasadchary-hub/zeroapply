@@ -24,6 +24,8 @@ import {
 import { HarvardClassic } from './templates/HarvardClassic';
 import { ModernTech } from './templates/ModernTech';
 import { ExecutiveMinimal } from './templates/ExecutiveMinimal';
+import { CompactCrisp } from './templates/CompactCrisp';
+import { EditorialClean } from './templates/EditorialClean';
 import { DocumentCanvas } from './documentEditor/DocumentCanvas';
 import { CustomSectionBuilder } from './tools/CustomSectionBuilder';
 import { exportResumeToLatex } from './exporters/latexExporter';
@@ -64,6 +66,65 @@ import { getSecureItem, setSecureItem } from '../services/secureStorage';
 import { useAuth } from '../auth/AuthContext';
 
 const STORAGE_KEY = 'zeroapply_ats_resume_studio_document';
+
+const RESUME_TEMPLATES: Array<{
+  id: ResumeTemplateId;
+  name: string;
+  shortLabel: string;
+  tagline: string;
+  align: 'center' | 'left' | 'band';
+  defaultAccent: string;
+}> = [
+  {
+    id: 'harvard',
+    name: 'Harvard Classic',
+    shortLabel: 'Harvard',
+    tagline: 'Centered classic ATS format for engineering & finance',
+    align: 'center',
+    defaultAccent: '#0f172a',
+  },
+  {
+    id: 'modern',
+    name: 'Modern Tech',
+    shortLabel: 'Modern',
+    tagline: 'Left accent markers & bold skill pills for software roles',
+    align: 'left',
+    defaultAccent: '#0891b2',
+  },
+  {
+    id: 'executive',
+    name: 'Executive Minimal',
+    shortLabel: 'Executive',
+    tagline: 'Clean Swiss headings tailored for leadership & product',
+    align: 'center',
+    defaultAccent: '#334155',
+  },
+  {
+    id: 'compact',
+    name: 'Crisp 1-Page ATS',
+    shortLabel: 'Crisp',
+    tagline: 'High-density left header designed to fit everything cleanly',
+    align: 'left',
+    defaultAccent: '#059669',
+  },
+  {
+    id: 'editorial',
+    name: 'Clean Studio',
+    shortLabel: 'Studio',
+    tagline: 'Refined top accent stripe with soft header card',
+    align: 'band',
+    defaultAccent: '#4f46e5',
+  },
+];
+
+const THEME_ACCENT_SWATCHES = [
+  { label: 'Obsidian', color: '#0f172a' },
+  { label: 'Cobalt', color: '#2563eb' },
+  { label: 'Teal', color: '#0891b2' },
+  { label: 'Emerald', color: '#059669' },
+  { label: 'Indigo', color: '#4f46e5' },
+  { label: 'Rose', color: '#be123c' },
+];
 
 interface ResumeStudioProps {
   active?: boolean;
@@ -503,6 +564,10 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({
         return <ModernTech document={document} />;
       case 'executive':
         return <ExecutiveMinimal document={document} />;
+      case 'compact':
+        return <CompactCrisp document={document} />;
+      case 'editorial':
+        return <EditorialClean document={document} />;
       case 'harvard':
       default:
         return <HarvardClassic document={document} />;
@@ -536,29 +601,24 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({
 
           {/* Desktop Template Switcher */}
           <div className="hidden md:flex items-center gap-1 bg-zinc-100/90 p-1 rounded-xl border border-zinc-200/70 text-xs font-semibold shrink-0">
-            {(
-              [
-                { id: 'harvard', label: 'Harvard Classic' },
-                { id: 'modern', label: 'Modern Tech' },
-                { id: 'executive', label: 'Executive Minimal' },
-              ] as Array<{ id: ResumeTemplateId; label: string }>
-            ).map((tpl) => (
+            {RESUME_TEMPLATES.map((tpl) => (
               <button
                 key={tpl.id}
                 type="button"
                 onClick={() =>
                   setDocument((prev) => ({
                     ...prev,
+                    updatedAt: Date.now(),
                     settings: { ...prev.settings, templateId: tpl.id },
                   }))
                 }
-                className={`px-3 py-1 rounded-lg transition-all text-xs shrink-0 ${
+                className={`px-2.5 py-1 rounded-lg transition-all text-xs shrink-0 ${
                   document.settings.templateId === tpl.id
                     ? 'bg-white text-zinc-900 shadow-2xs font-bold border border-zinc-200/60'
                     : 'text-zinc-500 hover:text-zinc-900 font-medium'
                 }`}
               >
-                {tpl.label}
+                {tpl.shortLabel}
               </button>
             ))}
           </div>
@@ -853,7 +913,7 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({
                 { id: 'summary', label: 'Summary', icon: FileText },
                 { id: 'projects', label: 'Projects', icon: Sparkles },
                 { id: 'education', label: 'Education', icon: GraduationCap },
-                { id: 'settings', label: 'Style', icon: Sliders },
+                { id: 'settings', label: 'Theme', icon: Sliders },
                 { id: 'custom_sections', label: 'Custom', icon: PlusCircle },
               ].map((tab) => {
                 const Icon = tab.icon;
@@ -1526,21 +1586,133 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({
               </div>
             )}
 
-            {/* 7. STYLE & TYPOGRAPHY SETTINGS */}
+            {/* 7. THEME, RESUME TYPES & TYPOGRAPHY SETTINGS */}
             {activeSection === 'settings' && (
-              <div className="space-y-4 animate-fadeIn">
+              <div className="space-y-5 animate-fadeIn">
                 <div>
-                  <h3 className="font-extrabold text-sm text-zinc-900 tracking-tight">
-                    Document Typography &amp; Layout
+                  <h3 className="font-bold text-base sm:text-sm text-slate-900 tracking-tight">
+                    Resume Theme &amp; Type
                   </h3>
-                  <p className="text-[11px] text-zinc-500 font-medium">
-                    Configure clean font families and density.
+                  <p className="text-xs sm:text-[11px] text-slate-500">
+                    Tap any resume type below to switch layout immediately.
                   </p>
                 </div>
 
-                <div className="space-y-3">
+                {/* Clickable Resume Types Selector */}
+                <div className="space-y-2.5">
+                  <div className="grid grid-cols-1 gap-2.5">
+                    {RESUME_TEMPLATES.map((tpl) => {
+                      const selected = document.settings.templateId === tpl.id;
+                      return (
+                        <button
+                          key={tpl.id}
+                          type="button"
+                          onClick={() => {
+                            setDocument((prev) => ({
+                              ...prev,
+                              updatedAt: Date.now(),
+                              settings: {
+                                ...prev.settings,
+                                templateId: tpl.id,
+                                accentColor: tpl.defaultAccent,
+                              },
+                            }));
+                            onSaveToast(`Applied ${tpl.name} theme`);
+                          }}
+                          className={`w-full text-left p-3 rounded-2xl border transition-all flex items-center gap-3 cursor-pointer ${
+                            selected
+                              ? 'border-slate-900 bg-slate-900 text-white shadow-sm'
+                              : 'border-slate-200 bg-white hover:border-slate-300 text-slate-900'
+                          }`}
+                        >
+                          {/* Mini Paper Layout Thumbnail */}
+                          <div className="w-11 h-14 rounded-lg bg-white border border-slate-200 shrink-0 p-1.5 flex flex-col gap-1 overflow-hidden shadow-2xs">
+                            {tpl.align === 'band' && (
+                              <div className="h-1 w-full rounded-full" style={{ backgroundColor: tpl.defaultAccent }} />
+                            )}
+                            <div
+                              className={`flex flex-col gap-0.5 ${
+                                tpl.align === 'center' ? 'items-center' : 'items-start'
+                              }`}
+                            >
+                              <div className="h-1.5 w-6 rounded-xs bg-slate-800" />
+                              <div className="h-0.5 w-8 rounded-xs bg-slate-300" />
+                            </div>
+                            <div className="h-px w-full bg-slate-200 my-0.5" />
+                            <div className="flex items-center gap-1">
+                              <span
+                                className="h-1 w-1 rounded-xs shrink-0"
+                                style={{ backgroundColor: tpl.defaultAccent }}
+                              />
+                              <div className="h-1 w-5 rounded-xs bg-slate-500" />
+                            </div>
+                            <div className="h-0.5 w-full rounded-xs bg-slate-200" />
+                            <div className="h-0.5 w-4/5 rounded-xs bg-slate-200" />
+                            <div className="h-0.5 w-full rounded-xs bg-slate-200" />
+                          </div>
+
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[13px] font-bold truncate">{tpl.name}</span>
+                              {selected && (
+                                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-white text-slate-950 shrink-0">
+                                  Selected
+                                </span>
+                              )}
+                            </div>
+                            <p
+                              className={`text-[11px] leading-snug mt-0.5 ${
+                                selected ? 'text-slate-300' : 'text-slate-500'
+                              }`}
+                            >
+                              {tpl.tagline}
+                            </p>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Accent Color Picker */}
+                <div>
+                  <label className="text-xs font-bold text-slate-700 block mb-2">
+                    Accent Color
+                  </label>
+                  <div className="flex items-center gap-2.5 flex-wrap">
+                    {THEME_ACCENT_SWATCHES.map((swatch) => {
+                      const active = (document.settings.accentColor || '#0f172a').toLowerCase() === swatch.color.toLowerCase();
+                      return (
+                        <button
+                          key={swatch.color}
+                          type="button"
+                          onClick={() =>
+                            setDocument((prev) => ({
+                              ...prev,
+                              updatedAt: Date.now(),
+                              settings: { ...prev.settings, accentColor: swatch.color },
+                            }))
+                          }
+                          className={`min-h-[36px] px-3 py-1.5 rounded-full border text-xs font-semibold flex items-center gap-2 cursor-pointer transition ${
+                            active
+                              ? 'border-slate-900 bg-slate-100 text-slate-900 shadow-2xs'
+                              : 'border-slate-200 bg-white text-slate-600'
+                          }`}
+                        >
+                          <span
+                            className="w-3 h-3 rounded-full shrink-0 border border-black/10"
+                            style={{ backgroundColor: swatch.color }}
+                          />
+                          <span>{swatch.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="space-y-3 pt-1">
                   <div>
-                    <label className="text-xs font-bold text-zinc-700 block mb-1.5">
+                    <label className="text-xs font-bold text-slate-700 block mb-1.5">
                       Font Family
                     </label>
                     <div className="flex gap-2">
@@ -1553,21 +1725,21 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({
                               settings: { ...prev.settings, fontFamily: font },
                             }))
                           }
-                          className={`flex-1 py-2 rounded-xl text-xs font-bold capitalize border transition-all ${
+                          className={`flex-1 min-h-[40px] py-2 rounded-xl text-xs font-semibold capitalize border transition-all cursor-pointer ${
                             document.settings.fontFamily === font
-                              ? 'bg-zinc-900 text-white border-zinc-900 shadow-2xs'
-                              : 'bg-zinc-50 text-zinc-700 border-zinc-200 hover:bg-zinc-100'
+                              ? 'bg-slate-900 text-white border-slate-900 shadow-2xs'
+                              : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
                           }`}
                         >
-                          {font === 'serif' ? 'Times / Serif (ATS Standard)' : font === 'sans' ? 'Inter / Sans' : 'Modern Mono'}
+                          {font === 'serif' ? 'Serif' : font === 'sans' ? 'Sans' : 'Mono'}
                         </button>
                       ))}
                     </div>
                   </div>
 
                   <div>
-                    <label className="text-xs font-bold text-zinc-700 block mb-1.5">
-                      Text Density &amp; Spacing
+                    <label className="text-xs font-bold text-slate-700 block mb-1.5">
+                      Text Spacing
                     </label>
                     <div className="flex gap-2">
                       {(['compact', 'standard', 'spacious'] as const).map((sz) => (
@@ -1579,10 +1751,10 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({
                               settings: { ...prev.settings, fontSize: sz },
                             }))
                           }
-                          className={`flex-1 py-2 rounded-xl text-xs font-bold capitalize border transition-all ${
+                          className={`flex-1 min-h-[40px] py-2 rounded-xl text-xs font-semibold capitalize border transition-all cursor-pointer ${
                             document.settings.fontSize === sz
-                              ? 'bg-zinc-900 text-white border-zinc-900 shadow-2xs'
-                              : 'bg-zinc-50 text-zinc-700 border-zinc-200 hover:bg-zinc-100'
+                              ? 'bg-slate-900 text-white border-slate-900 shadow-2xs'
+                              : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
                           }`}
                         >
                           {sz}
@@ -1743,19 +1915,14 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({
           {/* Mobile Template & Quick Layout Strip */}
           <div className="md:hidden bg-slate-50/95 border-b border-slate-200 px-3 py-2 flex items-center justify-between gap-2 shrink-0 overflow-x-auto no-scrollbar">
             <div className="flex items-center gap-1 bg-slate-200/75 p-0.5 rounded-xl shrink-0">
-              {(
-                [
-                  { id: 'harvard', label: 'Harvard' },
-                  { id: 'modern', label: 'Modern' },
-                  { id: 'executive', label: 'Executive' },
-                ] as Array<{ id: ResumeTemplateId; label: string }>
-              ).map((tpl) => (
+              {RESUME_TEMPLATES.map((tpl) => (
                 <button
                   key={tpl.id}
                   type="button"
                   onClick={() =>
                     setDocument((prev) => ({
                       ...prev,
+                      updatedAt: Date.now(),
                       settings: { ...prev.settings, templateId: tpl.id },
                     }))
                   }
@@ -1765,7 +1932,7 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({
                       : 'text-slate-600'
                   }`}
                 >
-                  {tpl.label}
+                  {tpl.shortLabel}
                 </button>
               ))}
             </div>
