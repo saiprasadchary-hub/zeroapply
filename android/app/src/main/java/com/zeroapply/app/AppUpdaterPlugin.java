@@ -50,6 +50,56 @@ public class AppUpdaterPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void clearUpdateNotifications(PluginCall call) {
+        cleanupInstalledUpdateArtifacts(getContext(), true);
+        call.resolve();
+    }
+
+    static void cleanupInstalledUpdateArtifacts(Context ctx, boolean forceClearTray) {
+        if (ctx == null) return;
+        long installedCode = 0;
+        try {
+            PackageInfo pInfo = ctx.getPackageManager().getPackageInfo(ctx.getPackageName(), 0);
+            installedCode = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+                ? pInfo.getLongVersionCode()
+                : pInfo.versionCode;
+        } catch (Exception ignored) {}
+
+        boolean deletedInstalledApk = false;
+        try {
+            File updatesDir = new File(ctx.getCacheDir(), "updates");
+            File[] files = updatesDir.listFiles();
+            if (files != null) {
+                for (File f : files) {
+                    if (!f.getName().endsWith(".apk")) continue;
+                    PackageInfo archive = ctx.getPackageManager().getPackageArchiveInfo(f.getAbsolutePath(), 0);
+                    long apkCode = 0;
+                    if (archive != null) {
+                        apkCode = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+                            ? archive.getLongVersionCode()
+                            : archive.versionCode;
+                    }
+                    if (archive == null || (installedCode > 0 && apkCode <= installedCode)) {
+                        //noinspection ResultOfMethodCallIgnored
+                        f.delete();
+                        deletedInstalledApk = true;
+                        if (apkCode > 0 && apkCode < 900) {
+                            DownloadNotificationHelper.cancel(ctx, 4100 + (int) apkCode);
+                        }
+                    }
+                }
+            }
+        } catch (Exception ignored) {}
+
+        if (forceClearTray || deletedInstalledApk) {
+            DownloadNotificationHelper.cancel(ctx, UPDATE_READY_NOTIFICATION_ID);
+            for (int v = 1; v <= Math.min(250, Math.max(40, (int) installedCode + 2)); v++) {
+                DownloadNotificationHelper.cancel(ctx, 4100 + v);
+            }
+        }
+    }
+
+    @PluginMethod
     public void downloadAndInstall(PluginCall call) {
         String apkUrl = call.getString("apkUrl", "");
         String versionLabel = call.getString("versionName", "latest");

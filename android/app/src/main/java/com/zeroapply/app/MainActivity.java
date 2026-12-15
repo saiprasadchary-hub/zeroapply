@@ -38,6 +38,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(BackgroundKeepAlivePlugin.class);
         super.onCreate(savedInstanceState);
         DownloadNotificationHelper.ensureChannels(this);
+        AppUpdaterPlugin.cleanupInstalledUpdateArtifacts(this, false);
         configureSystemBarsAndInsets();
         NativeAuthPlugin.handleDeepLinkIntent(this, getIntent());
         handleNotificationTapIntent(getIntent());

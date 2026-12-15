@@ -12,6 +12,7 @@ interface RemoteAndroidVersion {
 
 interface AppUpdaterPluginApi {
   getAppVersion: () => Promise<{ versionCode: number; versionName: string; packageName: string }>;
+  clearUpdateNotifications?: () => Promise<void>;
   downloadAndInstall: (opts: { apkUrl: string; versionName?: string }) => Promise<{
     started?: boolean;
     needsInstallPermission?: boolean;
@@ -104,32 +105,39 @@ export const AppUpdateBanner: React.FC = () => {
         ]);
         if (!res.ok) return;
         const remote = (await res.json()) as Partial<RemoteAndroidVersion>;
+        const installedCode = Number(installed.versionCode || 0);
         if (
           !cancelled &&
           typeof remote.versionCode === 'number' &&
           typeof remote.apkUrl === 'string' &&
-          remote.apkUrl.startsWith('https://') &&
-          remote.versionCode > Number(installed.versionCode || 0)
+          remote.apkUrl.startsWith('https://')
         ) {
-          setUpdateInfo({
-            versionCode: remote.versionCode,
-            versionName: remote.versionName || String(remote.versionCode),
-            apkUrl: remote.apkUrl,
-            notes: remote.notes,
-          });
-          const notifiedKey = `zeroapply_notified_apk_v_${remote.versionCode}`;
-          try {
-            if (!localStorage.getItem(notifiedKey)) {
-              localStorage.setItem(notifiedKey, '1');
-              sendMobileSystemNotification({
-                id: 4100 + remote.versionCode,
-                title: `Cosmic Apply v${remote.versionName || remote.versionCode} is available`,
-                body: remote.notes || 'Open Cosmic Apply to install the latest version.',
-                subText: 'Update',
-                tapTab: 'dashboard',
-              });
-            }
-          } catch {}
+          if (remote.versionCode > installedCode) {
+            setUpdateInfo({
+              versionCode: remote.versionCode,
+              versionName: remote.versionName || String(remote.versionCode),
+              apkUrl: remote.apkUrl,
+              notes: remote.notes,
+            });
+            const notifiedKey = `zeroapply_notified_apk_v_${remote.versionCode}`;
+            try {
+              if (!localStorage.getItem(notifiedKey)) {
+                localStorage.setItem(notifiedKey, '1');
+                sendMobileSystemNotification({
+                  id: 4100 + remote.versionCode,
+                  title: `Cosmic Apply v${remote.versionName || remote.versionCode} is available`,
+                  body: remote.notes || 'Open Cosmic Apply to install the latest version.',
+                  subText: 'Update',
+                  tapTab: 'dashboard',
+                });
+              }
+            } catch {}
+          } else {
+            // Already up-to-date: hide any stale in-app card and clear old Android update notifications
+            setUpdateInfo(null);
+            setDownloading(false);
+            void plugin?.clearUpdateNotifications?.().catch(() => {});
+          }
         }
       } catch {
         // Ignore offline/network errors silently
@@ -138,8 +146,18 @@ export const AppUpdateBanner: React.FC = () => {
 
     void checkForUpdate();
 
+    const onResumeCheck = () => {
+      if (document.visibilityState === 'visible') {
+        void checkForUpdate();
+      }
+    };
+    document.addEventListener('visibilitychange', onResumeCheck);
+    window.addEventListener('focus', onResumeCheck);
+
     return () => {
       cancelled = true;
+      document.removeEventListener('visibilitychange', onResumeCheck);
+      window.removeEventListener('focus', onResumeCheck);
       if (listenerHandle) void listenerHandle.remove();
     };
   }, []);
