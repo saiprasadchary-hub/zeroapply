@@ -15,12 +15,13 @@ import androidx.core.content.ContextCompat;
 import java.util.Locale;
 
 /**
- * Shared notification + foreground-service keep-alive utility for large Android downloads
- * (both APK self-updates and the one-time 1.5B local AI brain download).
+ * Real Android system notification & foreground-service keep-alive utility for
+ * APK updates, 1-time 1.5B AI downloads, applied jobs, and skipped-question alerts.
  */
 final class DownloadNotificationHelper {
-    static final String PROGRESS_CHANNEL_ID = "zeroapply_updates_progress";
-    static final String READY_CHANNEL_ID = "zeroapply_updates_ready";
+    // Use fresh v2 channel IDs so Android registers IMPORTANCE_DEFAULT / IMPORTANCE_HIGH cleanly
+    static final String PROGRESS_CHANNEL_ID = "zeroapply_live_progress_v2";
+    static final String READY_CHANNEL_ID = "zeroapply_alerts_v2";
     static final long THROTTLE_MS = 450L;
 
     private DownloadNotificationHelper() {}
@@ -30,21 +31,27 @@ final class DownloadNotificationHelper {
         NotificationManager nm = ctx.getSystemService(NotificationManager.class);
         if (nm == null) return;
 
+        // IMPORTANCE_DEFAULT ensures the progress bar & status-bar icon appear prominently
+        // at the top of the phone's notification shade & lock screen (not hidden as "Silent").
+        // Individual progress updates use setOnlyAlertOnce(true) + setSilent(true) so it never dings repeatedly.
         NotificationChannel progressChannel = new NotificationChannel(
             PROGRESS_CHANNEL_ID,
-            "Downloads & App Updates",
-            NotificationManager.IMPORTANCE_LOW
+            "Live Downloads & Progress",
+            NotificationManager.IMPORTANCE_DEFAULT
         );
-        progressChannel.setDescription("Live progress bar while downloading ZeroApply updates or the local AI model");
+        progressChannel.setDescription("Live progress bar while downloading ZeroApply updates or AI brain");
+        progressChannel.setSound(null, null);
+        progressChannel.enableVibration(false);
         progressChannel.setShowBadge(false);
         nm.createNotificationChannel(progressChannel);
 
         NotificationChannel readyChannel = new NotificationChannel(
             READY_CHANNEL_ID,
-            "Downloads Ready",
-            NotificationManager.IMPORTANCE_DEFAULT
+            "ZeroApply Mobile Alerts",
+            NotificationManager.IMPORTANCE_HIGH
         );
-        readyChannel.setDescription("Notifies when a downloaded update or AI model is ready");
+        readyChannel.setDescription("Heads-up alerts for available updates, applied jobs, and questions needing your answer");
+        readyChannel.enableVibration(true);
         nm.createNotificationChannel(readyChannel);
     }
 
@@ -80,9 +87,12 @@ final class DownloadNotificationHelper {
         }
     }
 
-    static PendingIntent openAppPendingIntent(Context ctx, int requestCode) {
+    static PendingIntent openAppPendingIntent(Context ctx, int requestCode, String tapTab) {
         Intent openIntent = new Intent(ctx, MainActivity.class);
         openIntent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        if (tapTab != null && !tapTab.isEmpty()) {
+            openIntent.putExtra("zeroapply_open_tab", tapTab);
+        }
         return PendingIntent.getActivity(
             ctx,
             requestCode,
@@ -102,6 +112,7 @@ final class DownloadNotificationHelper {
         boolean indeterminate
     ) {
         if (!canPost(ctx)) return;
+        ensureChannels(ctx);
         NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm == null) return;
 
@@ -113,11 +124,11 @@ final class DownloadNotificationHelper {
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setSilent(true)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setCategory(NotificationCompat.CATEGORY_PROGRESS)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setProgress(100, Math.max(0, Math.min(100, progress)), indeterminate)
-            .setContentIntent(openAppPendingIntent(ctx, notificationId));
+            .setContentIntent(openAppPendingIntent(ctx, notificationId, null));
 
         if (largeIcon != null) builder.setLargeIcon(largeIcon);
         try {
@@ -135,6 +146,7 @@ final class DownloadNotificationHelper {
         PendingIntent tapIntent
     ) {
         if (!canPost(ctx)) return;
+        ensureChannels(ctx);
         NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm == null) return;
 
@@ -142,12 +154,44 @@ final class DownloadNotificationHelper {
             .setSmallIcon(android.R.drawable.stat_sys_download_done)
             .setContentTitle(title)
             .setContentText(body)
+            .setStyle(new NotificationCompat.BigTextStyle().bigText(body))
             .setSubText(subText)
             .setAutoCancel(true)
             .setOngoing(false)
-            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setContentIntent(tapIntent != null ? tapIntent : openAppPendingIntent(ctx, notificationId));
+            .setContentIntent(tapIntent != null ? tapIntent : openAppPendingIntent(ctx, notificationId, null));
+
+        if (largeIcon != null) builder.setLargeIcon(largeIcon);
+        try {
+            nm.notify(notificationId, builder.build());
+        } catch (SecurityException ignored) {}
+    }
+
+    static void showAlertNotification(
+        Context ctx,
+        int notificationId,
+        String title,
+        String body,
+        String subText,
+        String tapTab
+    ) {
+        if (!canPost(ctx)) return;
+        ensureChannels(ctx);
+        NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm == null) return;
+
+        Bitmap largeIcon = decodeAppBitmap(ctx);
+        NotificationCompat.Builder builder = new NotificationCompat.Builder(ctx, READY_CHANNEL_ID)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(new NotificationCompat.BigTextStyle().bigText(body))
+            .setSubText(subText != null ? subText : "ZeroApply")
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setContentIntent(openAppPendingIntent(ctx, notificationId, tapTab));
 
         if (largeIcon != null) builder.setLargeIcon(largeIcon);
         try {
@@ -163,6 +207,7 @@ final class DownloadNotificationHelper {
         String reason
     ) {
         if (!canPost(ctx)) return;
+        ensureChannels(ctx);
         NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm == null) return;
 
@@ -173,11 +218,12 @@ final class DownloadNotificationHelper {
             .setSmallIcon(android.R.drawable.stat_notify_error)
             .setContentTitle(title)
             .setContentText(msg)
+            .setStyle(new NotificationCompat.BigTextStyle().bigText(msg))
             .setAutoCancel(true)
             .setOngoing(false)
-            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setContentIntent(openAppPendingIntent(ctx, notificationId));
+            .setContentIntent(openAppPendingIntent(ctx, notificationId, null));
 
         if (largeIcon != null) builder.setLargeIcon(largeIcon);
         try {
@@ -190,6 +236,14 @@ final class DownloadNotificationHelper {
             NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
             if (nm != null) nm.cancel(notificationId);
         } catch (Exception ignored) {}
+    }
+
+    static boolean canPost(Context ctx) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            return ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS)
+                == PackageManager.PERMISSION_GRANTED;
+        }
+        return true;
     }
 
     static String formatStatus(long downloaded, long total, int pct, double bytesPerSec) {
@@ -227,13 +281,5 @@ final class DownloadNotificationHelper {
         long mins = seconds / 60;
         long rem = seconds % 60;
         return rem > 0 ? (mins + "m " + rem + "s") : (mins + "m");
-    }
-
-    private static boolean canPost(Context ctx) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            return ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS)
-                == PackageManager.PERMISSION_GRANTED;
-        }
-        return true;
     }
 }

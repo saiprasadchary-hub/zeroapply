@@ -109,6 +109,11 @@ class ApplicationLoggerService {
     this.logs.unshift(record);
     this.save();
     this.notify();
+    if (typeof window !== 'undefined') {
+      try {
+        window.dispatchEvent(new CustomEvent('zeroapply_application_logged', { detail: record }));
+      } catch {}
+    }
     return record;
   }
 

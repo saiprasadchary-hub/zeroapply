@@ -1,6 +1,6 @@
 {
-  "versionCode": 17,
-  "versionName": "1.4.8",
+  "versionCode": 18,
+  "versionName": "1.4.9",
   "apkUrl": "https://github.com/saiprasadchary-hub/zeroapply/releases/download/android-latest/zeroapply-latest.apk",
-  "notes": "Smart APK browser login: Google Password Manager autofill, live session badges, Focus Login Mode, 1-tap Email/Phone fill, and auto-return to jobs."
+  "notes": "Real Android system notifications on status bar & lockscreen for updates, live downloads, applied jobs, and skipped questions."
 }

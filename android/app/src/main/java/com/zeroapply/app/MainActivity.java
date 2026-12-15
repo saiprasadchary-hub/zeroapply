@@ -35,8 +35,10 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(AppUpdaterPlugin.class);
         registerPlugin(BackgroundKeepAlivePlugin.class);
         super.onCreate(savedInstanceState);
+        DownloadNotificationHelper.ensureChannels(this);
         configureSystemBarsAndInsets();
         NativeAuthPlugin.handleDeepLinkIntent(this, getIntent());
+        handleNotificationTapIntent(getIntent());
         requestAllAppPermissions();
     }
 
@@ -106,6 +108,25 @@ public class MainActivity extends BridgeActivity {
         super.onNewIntent(intent);
         setIntent(intent);
         NativeAuthPlugin.handleDeepLinkIntent(this, intent);
+        handleNotificationTapIntent(intent);
+    }
+
+    private void handleNotificationTapIntent(Intent intent) {
+        if (intent == null) return;
+        String tapTab = intent.getStringExtra("zeroapply_open_tab");
+        if (tapTab == null || tapTab.isEmpty()) return;
+        intent.removeExtra("zeroapply_open_tab");
+        final String quotedTab = org.json.JSONObject.quote(tapTab);
+        if (bridge != null && bridge.getWebView() != null) {
+            bridge.getWebView().postDelayed(() -> {
+                if (bridge != null && bridge.getWebView() != null) {
+                    bridge.getWebView().evaluateJavascript(
+                        "window.dispatchEvent(new CustomEvent('zeroapply_navigate_tab',{detail:{tab:" + quotedTab + "}}));",
+                        null
+                    );
+                }
+            }, 250);
+        }
     }
 
     private void requestAllAppPermissions() {
@@ -136,7 +157,20 @@ public class MainActivity extends BridgeActivity {
                 needed.toArray(new String[0]),
                 ZEROAPPLY_PERMISSIONS_REQ
             );
+            return;
         }
+        maybePromptBatteryOptimization();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == ZEROAPPLY_PERMISSIONS_REQ) {
+            maybePromptBatteryOptimization();
+        }
+    }
+
+    private void maybePromptBatteryOptimization() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
             android.content.SharedPreferences prefs = getSharedPreferences("zeroapply_app_prefs", MODE_PRIVATE);

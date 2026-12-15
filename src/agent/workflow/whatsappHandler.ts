@@ -8,6 +8,7 @@
 import type { WebviewTarget } from '../domScanner/injectedScanner';
 import { liveTelemetry } from '../telemetry/liveTelemetry';
 import { communityNotificationStore } from '../tracker/communityNotificationStore';
+import { sendMobileSystemNotification } from '../../mobile/nativeNotifications';
 
 export interface WhatsAppDetectionResult {
   detected: boolean;
@@ -129,31 +130,16 @@ export async function notifyAndCopyWhatsAppLink(
     }
   }
 
-  // 2. Dispatch Desktop Notification (HTML5 / Electron)
+  // 2. Dispatch Real Phone / Desktop Notification
   const notificationTitle = 'WhatsApp Link Copied';
-  const notificationBody = `Copied WhatsApp invite link to clipboard: ${cleanLink}. Skipped opening to continue applying!`;
-
-  if (typeof window !== 'undefined' && 'Notification' in window) {
-    try {
-      if (Notification.permission === 'granted') {
-        new Notification(notificationTitle, {
-          body: notificationBody,
-          icon: '/logo.ico',
-          tag: 'zeroapply-whatsapp-invite',
-        });
-      } else if (Notification.permission !== 'denied') {
-        Notification.requestPermission().then((permission) => {
-          if (permission === 'granted') {
-            new Notification(notificationTitle, {
-              body: notificationBody,
-              icon: '/logo.ico',
-              tag: 'zeroapply-whatsapp-invite',
-            });
-          }
-        }).catch(() => {});
-      }
-    } catch {}
-  }
+  const notificationBody = `Copied WhatsApp invite link: ${cleanLink}. Tap to view in Alerts.`;
+  sendMobileSystemNotification({
+    id: 4205,
+    title: notificationTitle,
+    body: notificationBody,
+    subText: 'Group Invite Detected',
+    tapTab: 'qa',
+  });
 
   // 3. Dispatch Global CustomEvent for UI toast banner
   if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {

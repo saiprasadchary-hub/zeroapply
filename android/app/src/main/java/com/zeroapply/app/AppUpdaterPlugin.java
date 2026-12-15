@@ -1,5 +1,6 @@
 package com.zeroapply.app;
 
+import android.Manifest;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
@@ -9,6 +10,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.SystemClock;
 import android.provider.Settings;
+import androidx.core.app.ActivityCompat;
 import androidx.core.content.FileProvider;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
@@ -81,6 +83,15 @@ public class AppUpdaterPlugin extends Plugin {
 
         final Context appContext = getContext().getApplicationContext();
         DownloadNotificationHelper.ensureChannels(appContext);
+        if (!DownloadNotificationHelper.canPost(appContext)
+            && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+            && getActivity() != null) {
+            ActivityCompat.requestPermissions(
+                getActivity(),
+                new String[]{Manifest.permission.POST_NOTIFICATIONS},
+                1003
+            );
+        }
 
         final String versionTitle = versionLabel != null && !versionLabel.isEmpty() && !versionLabel.equals("latest")
             ? "ZeroApply v" + versionLabel

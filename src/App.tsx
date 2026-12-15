@@ -18,7 +18,9 @@ import { FirebaseCloudSync } from './services/firebase/cloudSyncService';
 import { PersonaManager } from './persona/personaManager';
 import { applyDocumentDisplaySettings, isLiquidGlassEnabled, loadStoredSettings } from './settings/settingsManager';
 import { unansweredQuestionsStore, type UnansweredQuestionItem } from './agent/tracker/unansweredQuestionsStore';
+import { type ApplicationLogRecord } from './agent/tracker/applicationLogger';
 import { QuestionMemoryBank } from './agent/memory/questionMemoryBank';
+import { sendMobileSystemNotification } from './mobile/nativeNotifications';
 
 const ApplicationDashboard = lazy(() =>
   import('./components/ApplicationDashboard').then((m) => ({ default: m.ApplicationDashboard }))
@@ -222,6 +224,31 @@ const MainDashboard: React.FC = () => {
       const detail = (e as CustomEvent<UnansweredQuestionItem>).detail;
       if (detail?.question) {
         triggerToast(`Skipped "${detail.question.slice(0, 38)}" — answer in Alerts to teach AI.`);
+        sendMobileSystemNotification({
+          title: `Question Needs Answer • ${detail.companyName || 'Job Application'}`,
+          body: detail.question,
+          subText: 'Tap to answer & teach ZeroApply',
+          tapTab: 'qa',
+        });
+      }
+    };
+    const onAppLogged = (e: Event) => {
+      const rec = (e as CustomEvent<ApplicationLogRecord>).detail;
+      if (!rec) return;
+      if (rec.status === 'SUCCESS') {
+        sendMobileSystemNotification({
+          title: `✓ Applied: ${rec.jobTitle}`,
+          body: `${rec.companyName} via ${rec.portal}`,
+          subText: 'Application Submitted',
+          tapTab: 'qa',
+        });
+      } else if (rec.status === 'PARTIAL' || rec.status === 'FAILED') {
+        sendMobileSystemNotification({
+          title: `Needs Attention: ${rec.jobTitle}`,
+          body: `${rec.companyName} • ${rec.details || 'Tap to review in Alerts'}`,
+          subText: 'AutoApply Alert',
+          tapTab: 'qa',
+        });
       }
     };
     const onTeach = (e: Event) => {
@@ -243,10 +270,12 @@ const MainDashboard: React.FC = () => {
       triggerToast('Saved! ZeroApply will use this answer automatically next time.');
     };
     window.addEventListener('zeroapply_unanswered_recorded', onRecorded);
+    window.addEventListener('zeroapply_application_logged', onAppLogged);
     window.addEventListener('zeroapply_teach_answer', onTeach);
     return () => {
       unsub();
       window.removeEventListener('zeroapply_unanswered_recorded', onRecorded);
+      window.removeEventListener('zeroapply_application_logged', onAppLogged);
       window.removeEventListener('zeroapply_teach_answer', onTeach);
     };
   }, [triggerToast, user?.uid]);

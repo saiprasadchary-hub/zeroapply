@@ -1,11 +1,14 @@
 package com.zeroapply.app;
 
+import android.Manifest;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.PowerManager;
 import android.provider.Settings;
+import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
@@ -15,6 +18,8 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 
 @CapacitorPlugin(name = "BackgroundKeepAlive")
 public class BackgroundKeepAlivePlugin extends Plugin {
+    private static final int NOTIFICATION_PERM_REQ = 1002;
+
     @PluginMethod
     public void isBackgroundAllowed(PluginCall call) {
         boolean allowed = true;
@@ -41,6 +46,43 @@ public class BackgroundKeepAlivePlugin extends Plugin {
             }
         }
         call.resolve();
+    }
+
+    @PluginMethod
+    public void requestNotificationPermission(PluginCall call) {
+        boolean granted = DownloadNotificationHelper.canPost(getContext());
+        if (!granted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && getActivity() != null) {
+            ActivityCompat.requestPermissions(
+                getActivity(),
+                new String[]{Manifest.permission.POST_NOTIFICATIONS},
+                NOTIFICATION_PERM_REQ
+            );
+        }
+        JSObject ret = new JSObject();
+        ret.put("granted", granted);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void showSystemNotification(PluginCall call) {
+        String title = call.getString("title", "ZeroApply");
+        String body = call.getString("body", "");
+        String subText = call.getString("subText", "ZeroApply Alert");
+        String tapTab = call.getString("tapTab", "");
+        int id = call.getInt("id", (int) (System.currentTimeMillis() & 0x7FFFFFFF));
+
+        Context ctx = getContext().getApplicationContext();
+        if (!DownloadNotificationHelper.canPost(ctx) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && getActivity() != null) {
+            ActivityCompat.requestPermissions(
+                getActivity(),
+                new String[]{Manifest.permission.POST_NOTIFICATIONS},
+                NOTIFICATION_PERM_REQ
+            );
+        }
+        DownloadNotificationHelper.showAlertNotification(ctx, id, title, body, subText, tapTab);
+        JSObject ret = new JSObject();
+        ret.put("posted", DownloadNotificationHelper.canPost(ctx));
+        call.resolve(ret);
     }
 
     @PluginMethod

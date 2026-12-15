@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Download, LoaderCircle, Sparkles, X } from 'lucide-react';
+import { sendMobileSystemNotification } from '../mobile/nativeNotifications';
 
 interface RemoteAndroidVersion {
   versionCode: number;
@@ -115,6 +116,19 @@ export const AppUpdateBanner: React.FC = () => {
             apkUrl: remote.apkUrl,
             notes: remote.notes,
           });
+          const notifiedKey = `zeroapply_notified_apk_v_${remote.versionCode}`;
+          try {
+            if (!localStorage.getItem(notifiedKey)) {
+              localStorage.setItem(notifiedKey, '1');
+              sendMobileSystemNotification({
+                id: 4100 + remote.versionCode,
+                title: `ZeroApply v${remote.versionName || remote.versionCode} Available`,
+                body: remote.notes || 'Tap to open ZeroApply and update now.',
+                subText: 'App Update Ready',
+                tapTab: 'dashboard',
+              });
+            }
+          } catch {}
         }
       } catch {
         // Ignore offline/network errors silently
