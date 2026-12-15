@@ -44,42 +44,60 @@ public class MainActivity extends BridgeActivity {
         Window window = getWindow();
         if (window == null) return;
 
-        // Let Android's SOFT_INPUT_ADJUST_RESIZE resize the WebView once above the keyboard
-        // without double-padding ime.bottom on contentRoot (which caused a white gap above the keyboard).
-        WindowCompat.setDecorFitsSystemWindows(window, true);
+        // Disable OS & Capacitor DecorView auto-fitting so ONE listener on contentRoot
+        // handles systemBars + IME identically across Android 7-16 (no API 35+ double padding).
+        WindowCompat.setDecorFitsSystemWindows(window, false);
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
-        window.getDecorView().setBackgroundColor(STUDIO_CRYSTAL_BG);
+        View decorView = window.getDecorView();
+        decorView.setBackgroundColor(STUDIO_CRYSTAL_BG);
+        ViewCompat.setOnApplyWindowInsetsListener(decorView, null);
+        decorView.setPadding(0, 0, 0, 0);
+
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) {
             window.setStatusBarColor(STUDIO_CRYSTAL_BG);
             window.setNavigationBarColor(STUDIO_CRYSTAL_BG);
         }
 
-        WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(window, window.getDecorView());
+        WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(window, decorView);
         if (controller != null) {
             // Ensure time, battery, Wi-Fi, and nav buttons stay dark and legible against light Studio Crystal UI
             controller.setAppearanceLightStatusBars(true);
             controller.setAppearanceLightNavigationBars(true);
         }
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
-            View contentRoot = findViewById(android.R.id.content);
-            if (contentRoot != null) {
-                contentRoot.setBackgroundColor(STUDIO_CRYSTAL_BG);
-                ViewCompat.setOnApplyWindowInsetsListener(contentRoot, (view, windowInsets) -> {
-                    Insets bars = windowInsets.getInsets(
-                        WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout()
-                    );
-                    Insets ime = windowInsets.getInsets(WindowInsetsCompat.Type.ime());
-                    view.setPadding(
-                        bars.left,
-                        bars.top,
-                        bars.right,
-                        Math.max(bars.bottom, ime.bottom)
-                    );
-                    return WindowInsetsCompat.CONSUMED;
-                });
-                ViewCompat.requestApplyInsets(contentRoot);
-            }
+        View contentRoot = findViewById(android.R.id.content);
+        if (contentRoot != null) {
+            contentRoot.setBackgroundColor(STUDIO_CRYSTAL_BG);
+            ViewCompat.setOnApplyWindowInsetsListener(contentRoot, (view, windowInsets) -> {
+                if (decorView.getPaddingLeft() != 0 || decorView.getPaddingTop() != 0
+                        || decorView.getPaddingRight() != 0 || decorView.getPaddingBottom() != 0) {
+                    decorView.setPadding(0, 0, 0, 0);
+                }
+                Insets bars = windowInsets.getInsets(
+                    WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout()
+                );
+                Insets ime = windowInsets.getInsets(WindowInsetsCompat.Type.ime());
+                boolean imeVisible = windowInsets.isVisible(WindowInsetsCompat.Type.ime());
+                int bottomInset = imeVisible ? Math.max(bars.bottom, ime.bottom) : bars.bottom;
+                view.setPadding(
+                    bars.left,
+                    bars.top,
+                    bars.right,
+                    bottomInset
+                );
+
+                // Clear systemBars, cutout, and IME insets before passing downstream so
+                // Chromium WebView >= 139 never shrinks visualViewport again above the keyboard.
+                return new WindowInsetsCompat.Builder(windowInsets)
+                    .setInsets(
+                        WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout(),
+                        Insets.NONE
+                    )
+                    .setInsets(WindowInsetsCompat.Type.ime(), Insets.NONE)
+                    .setVisible(WindowInsetsCompat.Type.ime(), false)
+                    .build();
+            });
+            ViewCompat.requestApplyInsets(decorView);
         }
     }
 

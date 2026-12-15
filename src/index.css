@@ -61,15 +61,29 @@
   --sar: env(safe-area-inset-right, 0px);
 }
 
+html,
+body,
+#root {
+  height: 100%;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+}
+
 body {
   background-color: #f7f9fd;
   color: #191c1f;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  overflow: hidden;
   font-family: 'Inter', sans-serif;
   -webkit-tap-highlight-color: transparent;
   touch-action: manipulation;
+}
+
+html.dark body {
+  background-color: #050811;
+  color: #cbd5e1;
 }
 
 /* Mobile Utilities */

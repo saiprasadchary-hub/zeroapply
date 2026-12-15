@@ -1,6 +1,6 @@
 {
-  "versionCode": 12,
-  "versionName": "1.4.3",
+  "versionCode": 13,
+  "versionName": "1.4.4",
   "apkUrl": "https://github.com/saiprasadchary-hub/zeroapply/releases/download/android-latest/zeroapply-latest.apk",
-  "notes": "KV-cache prefix reuse, 2x-3x faster short form AI answers, batch DOM preflight, and 1-tap saved resume attachment."
+  "notes": "Fixed white screen gap above Android keyboard across Android 15/16 & Chrome 140+ devices."
 }
