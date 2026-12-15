@@ -1,0 +1,17 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Broken ring: top-left & bottom-right arcs framing the diagonal slash -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M14.8,5.15C13.94,4.74 12.99,4.5 12,4.5C7.86,4.5 4.5,7.86 4.5,12C4.5,13.66 5.04,15.2 5.96,16.44L7.76,14.64C7.28,13.87 7,12.97 7,12C7,9.24 9.24,7 12,7C12.35,7 12.69,7.04 13.02,7.11L14.8,5.15Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M18.04,7.56L16.24,9.36C16.72,10.13 17,11.03 17,12C17,14.76 14.76,17 12,17C11.65,17 11.31,16.96 10.98,16.89L9.2,18.85C10.06,19.26 11.01,19.5 12,19.5C16.14,19.5 19.5,16.14 19.5,12C19.5,10.34 18.96,8.8 18.04,7.56Z" />
+    <!-- Crisp Cosmic Apply diagonal crystal slash -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M19.25,4.75C18.84,4.34 18.16,4.34 17.75,4.75L4.75,17.75C4.34,18.16 4.34,18.84 4.75,19.25C5.16,19.66 5.84,19.66 6.25,19.25L19.25,6.25C19.66,5.84 19.66,5.16 19.25,4.75Z" />
+</vector>

@@ -158,7 +158,7 @@ export const DocumentCanvas: React.FC<DocumentCanvasProps> = ({
       return;
     }
 
-    const handlePointerDown = (e: MouseEvent) => {
+    const handlePointerDown = (e: Event) => {
       const target = e.target as HTMLElement | null;
       if (!target) return;
 
@@ -176,11 +176,11 @@ export const DocumentCanvas: React.FC<DocumentCanvasProps> = ({
       }
     };
 
-    window.addEventListener('mousedown', handlePointerDown);
+    window.addEventListener('pointerdown', handlePointerDown);
     window.addEventListener('keydown', handleKeyDown);
 
     return () => {
-      window.removeEventListener('mousedown', handlePointerDown);
+      window.removeEventListener('pointerdown', handlePointerDown);
       window.removeEventListener('keydown', handleKeyDown);
     };
   }, [isEditMode]);
@@ -1623,8 +1623,12 @@ export const DocumentCanvas: React.FC<DocumentCanvasProps> = ({
 
       {/* Main Document Sheet Container */}
       <div
-        style={{ transform: `scale(${zoom / 100})`, transformOrigin: 'top center' }}
-        className="transition-transform duration-150 w-full flex justify-center pb-12"
+        style={
+          zoom === 100
+            ? undefined
+            : { transform: `scale(${zoom / 100})`, transformOrigin: 'top center' }
+        }
+        className="transition-transform duration-150 w-full flex justify-center"
       >
         <div
           ref={canvasRef}

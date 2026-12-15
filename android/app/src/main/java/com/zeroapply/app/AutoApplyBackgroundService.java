@@ -36,10 +36,10 @@ public class AutoApplyBackgroundService extends Service {
     public int onStartCommand(Intent intent, int flags, int startId) {
         String title = intent != null && intent.hasExtra("title")
             ? intent.getStringExtra("title")
-            : "Cosmic Apply AutoApply Active";
+            : "Cosmic Apply is running";
         String body = intent != null && intent.hasExtra("body")
             ? intent.getStringExtra("body")
-            : "Running applications & Local AI in the background";
+            : "Working on applications in the background";
         String channelId = intent != null && intent.hasExtra("channelId")
             ? intent.getStringExtra("channelId")
             : CHANNEL_ID;
@@ -47,8 +47,8 @@ public class AutoApplyBackgroundService extends Service {
             ? intent.getIntExtra("notificationId", NOTIFICATION_ID)
             : NOTIFICATION_ID;
         int smallIcon = intent != null
-            ? intent.getIntExtra("smallIcon", R.mipmap.ic_launcher)
-            : R.mipmap.ic_launcher;
+            ? intent.getIntExtra("smallIcon", R.drawable.ic_stat_cosmic)
+            : R.drawable.ic_stat_cosmic;
         boolean showProgress = intent != null && intent.getBooleanExtra("showProgress", false);
 
         Intent openIntent = new Intent(this, MainActivity.class);
@@ -64,6 +64,7 @@ public class AutoApplyBackgroundService extends Service {
             .setContentTitle(title)
             .setContentText(body)
             .setSmallIcon(smallIcon)
+            .setColor(0xFF0F172A)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)

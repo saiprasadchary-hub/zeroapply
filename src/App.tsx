@@ -223,11 +223,11 @@ const MainDashboard: React.FC = () => {
     const onRecorded = (e: Event) => {
       const detail = (e as CustomEvent<UnansweredQuestionItem>).detail;
       if (detail?.question) {
-        triggerToast(`Skipped "${detail.question.slice(0, 38)}" — answer in Alerts to teach AI.`);
+        triggerToast(`Skipped "${detail.question.slice(0, 38)}" — answer in Alerts`);
         sendMobileSystemNotification({
-          title: `Question Needs Answer • ${detail.companyName || 'Job Application'}`,
+          title: `${detail.companyName || 'Application'} needs your answer`,
           body: detail.question,
-          subText: 'Tap to answer & teach Cosmic Apply',
+          subText: 'Alerts',
           tapTab: 'qa',
         });
       }
@@ -237,16 +237,16 @@ const MainDashboard: React.FC = () => {
       if (!rec) return;
       if (rec.status === 'SUCCESS') {
         sendMobileSystemNotification({
-          title: `✓ Applied: ${rec.jobTitle}`,
-          body: `${rec.companyName} via ${rec.portal}`,
-          subText: 'Application Submitted',
+          title: `Applied to ${rec.companyName || rec.portal}`,
+          body: `${rec.jobTitle} via ${rec.portal}`,
+          subText: 'Applied',
           tapTab: 'qa',
         });
       } else if (rec.status === 'PARTIAL' || rec.status === 'FAILED') {
         sendMobileSystemNotification({
-          title: `Needs Attention: ${rec.jobTitle}`,
-          body: `${rec.companyName} • ${rec.details || 'Tap to review in Alerts'}`,
-          subText: 'AutoApply Alert',
+          title: `Action needed at ${rec.companyName || 'application'}`,
+          body: `${rec.jobTitle} — ${rec.details || 'Open Alerts to review'}`,
+          subText: 'Alerts',
           tapTab: 'qa',
         });
       }
@@ -375,7 +375,7 @@ const MainDashboard: React.FC = () => {
         )}
       </main>
 
-      <main className={`flex-1 flex overflow-hidden relative max-md:pb-[86px] md:pb-0 ${activeTab === 'browser' ? 'mobile-tab-enter' : 'hidden'}`}>
+      <main className={`flex-1 flex overflow-hidden relative mobile-nav-spacer max-md:pb-[86px] md:pb-0 ${activeTab === 'browser' ? 'mobile-tab-enter' : 'hidden'}`}>
         {browserMounted && (
           <Suspense fallback={null}>
             <AgentBrowser
@@ -421,7 +421,7 @@ const MainDashboard: React.FC = () => {
         </Suspense>
       </main>
 
-      <main className={`flex-1 min-h-0 flex flex-col overflow-hidden relative max-md:pb-[86px] md:pb-0 ${activeTab === 'resume' ? 'mobile-tab-enter' : 'hidden'}`}>
+      <main className={`flex-1 min-h-0 flex flex-col overflow-hidden relative mobile-nav-spacer max-md:pb-[86px] md:pb-0 ${activeTab === 'resume' ? 'mobile-tab-enter' : 'hidden'}`}>
         <Suspense fallback={null}>
           <ResumeStudio
             active={activeTab === 'resume'}

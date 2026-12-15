@@ -101,7 +101,7 @@ public class AppUpdaterPlugin extends Plugin {
             appContext,
             UPDATE_PROGRESS_NOTIFICATION_ID,
             "Downloading " + versionTitle,
-            "Connecting to update server..."
+            "Starting download..."
         );
 
         DownloadNotificationHelper.cancel(appContext, UPDATE_READY_NOTIFICATION_ID);
@@ -110,8 +110,8 @@ public class AppUpdaterPlugin extends Plugin {
             UPDATE_PROGRESS_NOTIFICATION_ID,
             largeIcon,
             "Downloading " + versionTitle,
-            "Connecting to update server...",
-            "App Update",
+            "Starting download...",
+            "Update",
             0,
             true
         );
@@ -230,9 +230,9 @@ public class AppUpdaterPlugin extends Plugin {
                     appContext,
                     UPDATE_READY_NOTIFICATION_ID,
                     largeIcon,
-                    versionTitle + " Ready to Install",
-                    "Download complete (" + DownloadNotificationHelper.formatBytes(finalSize) + ") — tap to install",
-                    "Update Ready",
+                    versionTitle + " is ready",
+                    "Tap to install update (" + DownloadNotificationHelper.formatBytes(finalSize) + ")",
+                    "Cosmic Apply",
                     installPending
                 );
 
@@ -254,7 +254,7 @@ public class AppUpdaterPlugin extends Plugin {
                     appContext,
                     UPDATE_READY_NOTIFICATION_ID,
                     largeIcon,
-                    versionTitle + " Update Failed",
+                    "Couldn't update Cosmic Apply",
                     e.getMessage()
                 );
                 call.reject("Update download failed: " + e.getMessage());

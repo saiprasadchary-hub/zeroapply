@@ -63,7 +63,7 @@ final class DownloadNotificationHelper {
             fgIntent.putExtra("channelId", PROGRESS_CHANNEL_ID);
             fgIntent.putExtra("title", title);
             fgIntent.putExtra("body", body);
-            fgIntent.putExtra("smallIcon", android.R.drawable.stat_sys_download);
+            fgIntent.putExtra("smallIcon", R.drawable.ic_stat_cosmic);
             fgIntent.putExtra("showProgress", true);
             ContextCompat.startForegroundService(ctx, fgIntent);
             return true;
@@ -117,7 +117,8 @@ final class DownloadNotificationHelper {
         if (nm == null) return;
 
         NotificationCompat.Builder builder = new NotificationCompat.Builder(ctx, PROGRESS_CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.stat_sys_download)
+            .setSmallIcon(R.drawable.ic_stat_cosmic)
+            .setColor(0xFF0F172A)
             .setContentTitle(title)
             .setContentText(body)
             .setSubText(subText)
@@ -151,7 +152,8 @@ final class DownloadNotificationHelper {
         if (nm == null) return;
 
         NotificationCompat.Builder builder = new NotificationCompat.Builder(ctx, READY_CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.stat_sys_download_done)
+            .setSmallIcon(R.drawable.ic_stat_cosmic)
+            .setColor(0xFF0F172A)
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(new NotificationCompat.BigTextStyle().bigText(body))
@@ -183,7 +185,8 @@ final class DownloadNotificationHelper {
 
         Bitmap largeIcon = decodeAppBitmap(ctx);
         NotificationCompat.Builder builder = new NotificationCompat.Builder(ctx, READY_CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_cosmic)
+            .setColor(0xFF0F172A)
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(new NotificationCompat.BigTextStyle().bigText(body))
@@ -213,9 +216,10 @@ final class DownloadNotificationHelper {
 
         String msg = reason != null && !reason.trim().isEmpty()
             ? reason.trim()
-            : "Tap to retry inside Cosmic Apply";
+            : "Tap to open Cosmic Apply and retry.";
         NotificationCompat.Builder builder = new NotificationCompat.Builder(ctx, READY_CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.stat_notify_error)
+            .setSmallIcon(R.drawable.ic_stat_cosmic)
+            .setColor(0xFF0F172A)
             .setContentTitle(title)
             .setContentText(msg)
             .setStyle(new NotificationCompat.BigTextStyle().bigText(msg))

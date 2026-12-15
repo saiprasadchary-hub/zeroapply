@@ -56,6 +56,8 @@ import {
   User,
   Maximize2,
   CheckCheck,
+  ArrowRight,
+  Eye,
 } from 'lucide-react';
 import { FirebaseCloudSync } from '../services/firebase/cloudSyncService';
 import { getSecureItem, setSecureItem } from '../services/secureStorage';
@@ -131,18 +133,52 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({
 
   const [zoom, setZoom] = useState<number>(() => {
     if (typeof window !== 'undefined' && window.innerWidth < 768) {
-      const availableWidth = window.innerWidth - 24;
-      const fitZoom = Math.floor((availableWidth / 850) * 100);
-      return Math.max(38, Math.min(fitZoom, 50));
+      const availableWidth = Math.max(280, window.innerWidth - 20);
+      const fitZoom = Math.floor((availableWidth / 816) * 100);
+      return Math.max(36, Math.min(fitZoom, 60));
     }
     return 100;
   });
+  const userChangedZoomRef = useRef(false);
+  const previewFrameRef = useRef<HTMLDivElement | null>(null);
+  const paperBoxRef = useRef<HTMLDivElement | null>(null);
+  const [paperNaturalHeight, setPaperNaturalHeight] = useState<number>(1056);
   const [mobileResumeSubTab, setMobileResumeSubTab] = useState<'editor' | 'preview'>('editor');
   const [showAtsDetails, setShowAtsDetails] = useState(false);
   const [llmFeedback, setLlmFeedback] = useState<LlmAtsFeedback | null>(null);
   const [isAnalyzingLlm, setIsAnalyzingLlm] = useState(false);
   const [isDocumentEditMode, setIsDocumentEditMode] = useState(false);
   const [showExportMenu, setShowExportMenu] = useState(false);
+
+  useEffect(() => {
+    const frame = previewFrameRef.current;
+    if (!frame || typeof ResizeObserver === 'undefined') return;
+    const syncFitZoom = () => {
+      if (userChangedZoomRef.current || typeof window === 'undefined' || window.innerWidth >= 768) return;
+      const w = frame.clientWidth;
+      if (w > 120) {
+        const fit = Math.floor(((w - 16) / 816) * 100);
+        setZoom(Math.max(36, Math.min(fit, 62)));
+      }
+    };
+    syncFitZoom();
+    const ro = new ResizeObserver(syncFitZoom);
+    ro.observe(frame);
+    return () => ro.disconnect();
+  }, [mobileResumeSubTab]);
+
+  useEffect(() => {
+    const box = paperBoxRef.current;
+    if (!box || typeof ResizeObserver === 'undefined') return;
+    const measure = () => {
+      const h = box.offsetHeight;
+      if (h > 200) setPaperNaturalHeight(h);
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(box);
+    return () => ro.disconnect();
+  }, [document, isDocumentEditMode, mobileResumeSubTab]);
 
   // 1-Click "Fit to 1 Page" Layout Optimizer
   const handleFitToOnePage = () => {
@@ -474,20 +510,21 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({
   };
 
   return (
-    <div className="flex-1 min-h-0 bg-[#F8FAFC] flex flex-col overflow-hidden font-sans select-none">
+    <div className="flex-1 min-h-0 bg-[#F8FAFC] flex flex-col overflow-hidden font-sans">
       
       {/* Top Action Toolbar */}
-      <div className="bg-white border-b border-zinc-200/90 px-3 sm:px-4 py-2 sm:py-2.5 flex items-center justify-between gap-2 sm:gap-3 shrink-0 shadow-2xs z-20 overflow-x-auto no-scrollbar flex-nowrap">
+      <div className="bg-white border-b border-slate-200/90 px-3.5 sm:px-4 py-2.5 flex items-center justify-between gap-2 sm:gap-3 shrink-0 shadow-2xs z-20">
         
-        {/* Left: Brand & Template Selector */}
-        <div className="flex items-center gap-2 sm:gap-3 shrink-0 flex-nowrap">
+        {/* Left: Brand & Desktop Template Selector */}
+        <div className="flex items-center gap-2 sm:gap-3 min-w-0">
           <div className="flex items-center gap-2 shrink-0">
-            <div className="p-1.5 bg-zinc-900 text-white rounded-lg shadow-2xs">
+            <div className="p-1.5 bg-slate-900 text-white rounded-lg shadow-2xs">
               <FileText size={14} />
             </div>
             <div className="flex items-center gap-2">
-              <span className="font-extrabold text-xs tracking-tight text-zinc-900 whitespace-nowrap">
-                Resume Studio
+              <span className="font-bold text-sm sm:text-xs tracking-tight text-slate-900 whitespace-nowrap">
+                <span className="sm:hidden">Resume</span>
+                <span className="hidden sm:inline">Resume Studio</span>
               </span>
               <span className="hidden lg:inline px-2 py-0.5 text-[10px] font-mono font-semibold text-zinc-500 bg-zinc-100 border border-zinc-200/80 rounded-md">
                 Standard Editor
@@ -495,10 +532,10 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({
             </div>
           </div>
 
-          <div className="h-4 w-px bg-zinc-200 hidden sm:block" />
+          <div className="h-4 w-px bg-zinc-200 hidden md:block" />
 
-          {/* Template Switcher */}
-          <div className="flex items-center gap-1 bg-zinc-100/90 p-1 rounded-xl border border-zinc-200/70 text-xs font-semibold shrink-0">
+          {/* Desktop Template Switcher */}
+          <div className="hidden md:flex items-center gap-1 bg-zinc-100/90 p-1 rounded-xl border border-zinc-200/70 text-xs font-semibold shrink-0">
             {(
               [
                 { id: 'harvard', label: 'Harvard Classic' },
@@ -515,54 +552,51 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({
                     settings: { ...prev.settings, templateId: tpl.id },
                   }))
                 }
-                className={`px-2.5 sm:px-3 py-1 rounded-lg transition-all text-xs shrink-0 ${
+                className={`px-3 py-1 rounded-lg transition-all text-xs shrink-0 ${
                   document.settings.templateId === tpl.id
                     ? 'bg-white text-zinc-900 shadow-2xs font-bold border border-zinc-200/60'
                     : 'text-zinc-500 hover:text-zinc-900 font-medium'
                 }`}
               >
-                <span className="hidden sm:inline">{tpl.label}</span>
-                <span className="sm:hidden">
-                  {tpl.id === 'harvard' ? 'Harvard' : tpl.id === 'modern' ? 'Modern' : 'Executive'}
-                </span>
+                {tpl.label}
               </button>
             ))}
           </div>
         </div>
 
-        {/* Right: Actions (Versions, Standardize, 1-Page Fit, Export Menu) */}
+        {/* Right: Actions */}
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 flex-nowrap">
           {/* Multi-Version Switcher */}
           <button
             type="button"
             onClick={() => setShowVersionModal(true)}
-            className="px-2.5 sm:px-3 py-1.5 bg-white border border-zinc-200 hover:bg-zinc-50 text-zinc-700 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition shadow-2xs shrink-0"
+            className="min-h-[36px] sm:min-h-0 px-2.5 sm:px-3 py-1.5 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition shadow-2xs shrink-0"
             title="Manage and switch between saved resume versions"
           >
-            <Bookmark size={13} className="text-zinc-500 shrink-0" />
+            <Bookmark size={13} className="text-slate-500 shrink-0" />
             <span><span className="hidden sm:inline">Versions </span>({savedVersions.length})</span>
           </button>
 
-          {/* Standardize Formatting */}
+          {/* Standardize Formatting (desktop top bar, mobile shown in Preview) */}
           <button
             type="button"
             onClick={handleAutoFix}
-            className="px-2.5 sm:px-3 py-1.5 bg-white border border-zinc-200 hover:bg-zinc-50 text-zinc-700 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition shadow-2xs shrink-0"
+            className="hidden md:flex px-3 py-1.5 bg-white border border-zinc-200 hover:bg-zinc-50 text-zinc-700 rounded-xl text-xs font-semibold items-center gap-1.5 transition shadow-2xs shrink-0"
             title="Standardize punctuation, date formats, and bullet typography"
           >
             <CheckCheck size={13} className="text-zinc-700 shrink-0" />
-            <span><span className="hidden sm:inline">Standardize</span><span className="sm:hidden">Format</span></span>
+            <span>Standardize</span>
           </button>
 
-          {/* 1-Click Fit to 1-Page */}
+          {/* 1-Click Fit to 1-Page (desktop top bar, mobile shown in Preview) */}
           <button
             type="button"
             onClick={handleFitToOnePage}
-            className="px-2.5 sm:px-3 py-1.5 bg-white border border-zinc-200 hover:bg-zinc-50 text-zinc-700 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition shadow-2xs shrink-0"
+            className="hidden md:flex px-3 py-1.5 bg-white border border-zinc-200 hover:bg-zinc-50 text-zinc-700 rounded-xl text-xs font-semibold items-center gap-1.5 transition shadow-2xs shrink-0"
             title="Auto-adjust spacing, density & line-height to fit exactly 1 page"
           >
             <Maximize2 size={13} className="text-zinc-700 shrink-0" />
-            <span><span className="hidden sm:inline">Fit 1-Page</span><span className="sm:hidden">1-Page</span></span>
+            <span>Fit 1-Page</span>
           </button>
 
           {/* Export Dropdown Menu */}
@@ -570,12 +604,12 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({
             <button
               type="button"
               onClick={() => setShowExportMenu(!showExportMenu)}
-              className="px-3 sm:px-3.5 py-1.5 bg-zinc-900 hover:bg-black text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-2xs transition shrink-0"
+              className="min-h-[36px] sm:min-h-0 px-3 sm:px-3.5 py-1.5 bg-slate-900 hover:bg-black text-white rounded-xl text-xs font-semibold flex items-center gap-1.5 shadow-2xs transition shrink-0"
               title="Export Resume in multiple formats"
             >
-              <FileDown size={13} className="text-zinc-300 shrink-0" />
+              <FileDown size={13} className="text-slate-300 shrink-0" />
               <span>Export</span>
-              <ChevronDown size={12} className={`text-zinc-400 transition-transform ${showExportMenu ? 'rotate-180' : ''}`} />
+              <ChevronDown size={12} className={`text-slate-400 transition-transform ${showExportMenu ? 'rotate-180' : ''}`} />
             </button>
 
             {showExportMenu && (
@@ -760,30 +794,41 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({
         </div>
       </div>
 
-      {/* Mobile View Toggle Bar: Form Editor vs Document Preview */}
-      <div className="md:hidden flex items-center justify-center p-2 bg-zinc-100/90 border-b border-zinc-200/80 shrink-0 backdrop-blur-xs">
-        <div className="flex items-center bg-zinc-200/70 p-1 rounded-xl w-full max-w-sm gap-1 border border-zinc-300/60 shadow-inner">
+      {/* Mobile View Toggle Bar: Edit vs Preview */}
+      <div className="md:hidden flex items-center justify-center px-3 py-2 bg-slate-100/95 border-b border-slate-200 shrink-0">
+        <div className="flex items-center bg-slate-200/80 p-1 rounded-2xl w-full max-w-md gap-1">
           <button
             type="button"
             onClick={() => setMobileResumeSubTab('editor')}
-            className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+            className={`flex-1 min-h-[38px] px-3 rounded-xl text-xs font-semibold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
               mobileResumeSubTab === 'editor'
-                ? 'bg-white text-zinc-950 shadow-xs font-black'
-                : 'text-zinc-600 hover:text-zinc-900'
+                ? 'bg-slate-900 text-white shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            <span>✏️ Form Editor</span>
+            <Edit3 size={13} />
+            <span>Edit</span>
           </button>
           <button
             type="button"
             onClick={() => setMobileResumeSubTab('preview')}
-            className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+            className={`flex-1 min-h-[38px] px-3 rounded-xl text-xs font-semibold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
               mobileResumeSubTab === 'preview'
-                ? 'bg-white text-zinc-950 shadow-xs font-black'
-                : 'text-zinc-600 hover:text-zinc-900'
+                ? 'bg-slate-900 text-white shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            <span>📄 ATS Preview ({liveAtsScore.overallScore}%)</span>
+            <Eye size={13} />
+            <span>Preview</span>
+            <span
+              className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold tabular-nums leading-none ${
+                mobileResumeSubTab === 'preview'
+                  ? 'bg-white/20 text-white'
+                  : 'bg-slate-300/80 text-slate-700'
+              }`}
+            >
+              {liveAtsScore.overallScore}%
+            </span>
           </button>
         </div>
       </div>
@@ -798,9 +843,9 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({
           mobileResumeSubTab === 'editor' ? 'flex-1 md:flex-none' : 'hidden md:flex'
         }`}>
           
-          {/* Section Navigation Tabs (Segmented Glassmorphism Pill Bar) */}
-          <div className="p-2 bg-zinc-100/80 border-b border-zinc-200/80 backdrop-blur-sm shrink-0">
-            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+          {/* Section Navigation Tabs */}
+          <div className="px-3 py-2 bg-slate-50 border-b border-slate-200/80 shrink-0">
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
               {[
                 { id: 'contact', label: 'Contact', icon: User },
                 { id: 'skills', label: 'Skills', icon: Code },
@@ -809,7 +854,7 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({
                 { id: 'projects', label: 'Projects', icon: Sparkles },
                 { id: 'education', label: 'Education', icon: GraduationCap },
                 { id: 'settings', label: 'Style', icon: Sliders },
-                { id: 'custom_sections', label: '✨ Create Own', icon: PlusCircle, isHighlight: true },
+                { id: 'custom_sections', label: 'Custom', icon: PlusCircle },
               ].map((tab) => {
                 const Icon = tab.icon;
                 const isActive = activeSection === tab.id;
@@ -818,32 +863,17 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({
                     key={tab.id}
                     type="button"
                     onClick={() => setActiveSection(tab.id as any)}
-                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl transition-all text-xs font-bold shrink-0 select-none ${
+                    className={`flex items-center gap-1.5 min-h-[38px] sm:min-h-0 px-3.5 py-2 sm:px-3 sm:py-1.5 rounded-xl transition-all text-[13px] sm:text-xs font-semibold shrink-0 cursor-pointer ${
                       isActive
-                        ? tab.isHighlight
-                          ? 'bg-indigo-600 text-white shadow-xs'
-                          : 'bg-white text-zinc-900 border border-zinc-200/80 shadow-2xs'
-                        : tab.isHighlight
-                        ? 'bg-indigo-50/80 text-indigo-700 hover:bg-indigo-100 border border-indigo-200/50'
-                        : 'text-zinc-600 hover:text-zinc-900 hover:bg-white/70'
+                        ? 'bg-slate-900 text-white shadow-xs'
+                        : 'bg-white text-slate-600 border border-slate-200/80 hover:text-slate-900'
                     }`}
                   >
                     <Icon
                       size={13}
-                      className={`shrink-0 transition-colors ${
-                        isActive
-                          ? tab.isHighlight
-                            ? 'text-white'
-                            : 'text-cyan-600'
-                          : tab.isHighlight
-                          ? 'text-indigo-600'
-                          : 'text-zinc-400'
-                      }`}
+                      className={`shrink-0 ${isActive ? 'text-white' : 'text-slate-400'}`}
                     />
                     <span>{tab.label}</span>
-                    {tab.isHighlight && !isActive && (
-                      <span className="w-1.5 h-1.5 rounded-full bg-indigo-500 animate-pulse" />
-                    )}
                   </button>
                 );
               })}
@@ -851,7 +881,7 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({
           </div>
 
           {/* Editor Form Body (Scrollable) */}
-          <div className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-5 space-y-4 sm:space-y-5">
+          <div className="flex-1 min-h-0 overflow-y-auto p-3.5 sm:p-5 space-y-4 sm:space-y-5">
             
             {/* 1. WORK EXPERIENCE EDITOR */}
             {activeSection === 'experience' && (
@@ -867,25 +897,43 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({
                   </div>
                   <button
                     onClick={addExperience}
-                    className="px-2.5 py-1 bg-cyan-50 text-cyan-700 border border-cyan-300 hover:bg-cyan-100 rounded-lg text-xs font-bold flex items-center gap-1 transition-all"
+                    className="min-h-[38px] sm:min-h-0 px-3 py-1.5 bg-slate-900 text-white hover:bg-black rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all shrink-0 cursor-pointer"
                   >
                     <Plus size={13} />
                     <span>Add Role</span>
                   </button>
                 </div>
 
+                {document.experience.length === 0 && (
+                  <div className="border border-dashed border-slate-300 rounded-2xl p-6 text-center bg-slate-50/60 space-y-2.5">
+                    <p className="text-sm font-semibold text-slate-800">No work experience yet</p>
+                    <p className="text-xs text-slate-500">
+                      Add internships or full-time roles to boost your ATS score.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={addExperience}
+                      className="min-h-[40px] px-4 py-2 bg-slate-900 text-white rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Plus size={13} />
+                      <span>Add Work Role</span>
+                    </button>
+                  </div>
+                )}
+
                 {document.experience.map((exp) => (
                   <div
                     key={exp.id}
-                    className="border border-zinc-200 rounded-2xl p-4 bg-zinc-50/50 space-y-3 shadow-2xs hover:border-zinc-300 transition-all"
+                    className="border border-slate-200 rounded-2xl p-4 bg-slate-50/70 space-y-3.5 shadow-2xs transition-all"
                   >
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
-                        <label className="text-[10px] font-bold text-zinc-500 uppercase block mb-0.5">
+                        <label className="text-[11px] font-semibold text-slate-600 block mb-1">
                           Job Title / Role
                         </label>
                         <input
                           value={exp.role}
+                          placeholder="e.g. Full Stack Engineer"
                           onChange={(e) => {
                             const val = e.target.value;
                             setDocument((prev) => ({
@@ -895,16 +943,17 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({
                               ),
                             }));
                           }}
-                          className="w-full bg-white border border-zinc-200 rounded-lg px-2.5 py-1.5 text-xs font-bold text-zinc-900 outline-none focus:border-cyan-500"
+                          className="w-full min-h-[44px] sm:min-h-0 bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 sm:px-2.5 sm:py-1.5 text-[14px] sm:text-xs font-semibold text-slate-900 outline-none focus:border-slate-900 focus:ring-2 focus:ring-slate-900/10"
                         />
                       </div>
 
                       <div>
-                        <label className="text-[10px] font-bold text-zinc-500 uppercase block mb-0.5">
+                        <label className="text-[11px] font-semibold text-slate-600 block mb-1">
                           Company Name
                         </label>
                         <input
                           value={exp.company}
+                          placeholder="e.g. Acme Corp"
                           onChange={(e) => {
                             const val = e.target.value;
                             setDocument((prev) => ({
@@ -914,16 +963,17 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({
                               ),
                             }));
                           }}
-                          className="w-full bg-white border border-zinc-200 rounded-lg px-2.5 py-1.5 text-xs font-bold text-zinc-900 outline-none focus:border-cyan-500"
+                          className="w-full min-h-[44px] sm:min-h-0 bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 sm:px-2.5 sm:py-1.5 text-[14px] sm:text-xs font-semibold text-slate-900 outline-none focus:border-slate-900 focus:ring-2 focus:ring-slate-900/10"
                         />
                       </div>
 
                       <div>
-                        <label className="text-[10px] font-bold text-zinc-500 uppercase block mb-0.5">
+                        <label className="text-[11px] font-semibold text-slate-600 block mb-1">
                           Location
                         </label>
                         <input
                           value={exp.location}
+                          placeholder="e.g. Bengaluru, India"
                           onChange={(e) => {
                             const val = e.target.value;
                             setDocument((prev) => ({
@@ -933,55 +983,76 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({
                               ),
                             }));
                           }}
-                          className="w-full bg-white border border-zinc-200 rounded-lg px-2.5 py-1.5 text-xs text-zinc-800 outline-none focus:border-cyan-500"
+                          className="w-full min-h-[44px] sm:min-h-0 bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 sm:px-2.5 sm:py-1.5 text-[14px] sm:text-xs text-slate-800 outline-none focus:border-slate-900 focus:ring-2 focus:ring-slate-900/10"
                         />
                       </div>
 
-                      <div className="flex items-center gap-2">
-                        <div className="flex-1">
-                          <label className="text-[10px] font-bold text-zinc-500 uppercase block mb-0.5">
-                            Start Year
-                          </label>
+                      <div className="space-y-2">
+                        <div className="flex items-center gap-2">
+                          <div className="flex-1">
+                            <label className="text-[11px] font-semibold text-slate-600 block mb-1">
+                              Start
+                            </label>
+                            <input
+                              value={exp.startDate}
+                              placeholder="Jan 2023"
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setDocument((prev) => ({
+                                  ...prev,
+                                  experience: prev.experience.map((item) =>
+                                    item.id === exp.id ? { ...item, startDate: val } : item
+                                  ),
+                                }));
+                              }}
+                              className="w-full min-h-[44px] sm:min-h-0 bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 sm:px-2.5 sm:py-1.5 text-[14px] sm:text-xs text-slate-800 outline-none focus:border-slate-900 focus:ring-2 focus:ring-slate-900/10"
+                            />
+                          </div>
+                          <div className="flex-1">
+                            <label className="text-[11px] font-semibold text-slate-600 block mb-1">
+                              End
+                            </label>
+                            <input
+                              value={exp.current ? 'Present' : exp.endDate}
+                              disabled={exp.current}
+                              placeholder="Dec 2025"
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setDocument((prev) => ({
+                                  ...prev,
+                                  experience: prev.experience.map((item) =>
+                                    item.id === exp.id ? { ...item, endDate: val } : item
+                                  ),
+                                }));
+                              }}
+                              className="w-full min-h-[44px] sm:min-h-0 bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 sm:px-2.5 sm:py-1.5 text-[14px] sm:text-xs text-slate-800 outline-none focus:border-slate-900 focus:ring-2 focus:ring-slate-900/10 disabled:bg-slate-100 disabled:text-slate-500"
+                            />
+                          </div>
+                        </div>
+                        <label className="inline-flex items-center gap-2 text-xs text-slate-600 cursor-pointer select-none">
                           <input
-                            value={exp.startDate}
+                            type="checkbox"
+                            checked={Boolean(exp.current)}
                             onChange={(e) => {
-                              const val = e.target.value;
+                              const checked = e.target.checked;
                               setDocument((prev) => ({
                                 ...prev,
                                 experience: prev.experience.map((item) =>
-                                  item.id === exp.id ? { ...item, startDate: val } : item
+                                  item.id === exp.id ? { ...item, current: checked } : item
                                 ),
                               }));
                             }}
-                            className="w-full bg-white border border-zinc-200 rounded-lg px-2.5 py-1.5 text-xs text-zinc-800 outline-none focus:border-cyan-500"
+                            className="h-4 w-4 rounded border-slate-300 text-slate-900 focus:ring-slate-900"
                           />
-                        </div>
-                        <div className="flex-1">
-                          <label className="text-[10px] font-bold text-zinc-500 uppercase block mb-0.5">
-                            End Year
-                          </label>
-                          <input
-                            value={exp.current ? 'Present' : exp.endDate}
-                            disabled={exp.current}
-                            onChange={(e) => {
-                              const val = e.target.value;
-                              setDocument((prev) => ({
-                                ...prev,
-                                experience: prev.experience.map((item) =>
-                                  item.id === exp.id ? { ...item, endDate: val } : item
-                                ),
-                              }));
-                            }}
-                            className="w-full bg-white border border-zinc-200 rounded-lg px-2.5 py-1.5 text-xs text-zinc-800 outline-none focus:border-cyan-500 disabled:bg-zinc-100 disabled:text-zinc-500"
-                          />
-                        </div>
+                          <span>I currently work here</span>
+                        </label>
                       </div>
                     </div>
 
                     {/* Bullet Points / Achievements */}
-                    <div className="space-y-1 pt-1">
-                      <label className="text-[10px] font-bold text-zinc-500 uppercase block">
-                        Responsibilities &amp; Achievements (One bullet per line)
+                    <div className="space-y-1.5 pt-1">
+                      <label className="text-[11px] font-semibold text-slate-600 block">
+                        Achievements (one bullet per line)
                       </label>
                       <textarea
                         value={exp.bullets.join('\n')}
@@ -996,8 +1067,8 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({
                             ),
                           }));
                         }}
-                        placeholder="Architected distributed Kafka pipeline, reducing latency by 35%...&#10;Optimized PostgreSQL queries, elevating throughput by 3.5x...&#10;Mentored an agile team of 8 engineers..."
-                        className="w-full bg-white border border-zinc-200 rounded-xl p-3 text-xs text-zinc-800 outline-none focus:border-cyan-500 leading-relaxed font-medium"
+                        placeholder="Architected distributed Kafka pipeline, reducing latency by 35%..."
+                        className="w-full bg-white border border-slate-200 rounded-xl p-3.5 text-[14px] sm:text-xs text-slate-800 outline-none focus:border-slate-900 focus:ring-2 focus:ring-slate-900/10 leading-relaxed"
                       />
                     </div>
 
@@ -1061,7 +1132,7 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({
                         }));
                       }}
                       placeholder={cat.placeholder}
-                      className="w-full bg-white border border-zinc-200 rounded-xl p-2.5 text-xs text-zinc-800 outline-none focus:border-cyan-500 font-medium leading-relaxed resize-none"
+                      className="w-full bg-white border border-slate-200 rounded-xl p-3 text-[14px] sm:text-xs text-slate-800 outline-none focus:border-slate-900 focus:ring-2 focus:ring-slate-900/10 leading-relaxed resize-none"
                     />
 
                     {/* Visual Pill Chips */}
@@ -1109,10 +1180,10 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({
                     onChange={(e) =>
                       setDocument((prev) => ({ ...prev, summary: e.target.value, updatedAt: Date.now() }))
                     }
-                    placeholder="e.g. Senior Full Stack Engineer with 6+ years experience architecting scalable distributed systems..."
-                    className="w-full bg-zinc-50/70 border border-zinc-200 rounded-xl p-3 text-xs text-zinc-800 outline-none focus:border-cyan-500 leading-relaxed font-medium"
+                    placeholder="Senior Full Stack Engineer with 5+ years of experience building scalable web platforms..."
+                    className="w-full bg-white border border-slate-200 rounded-2xl p-3.5 text-[14px] sm:text-xs text-slate-800 outline-none focus:border-slate-900 focus:ring-2 focus:ring-slate-900/10 leading-relaxed"
                   />
-                  <span className="absolute bottom-2.5 right-3 text-[10px] font-mono text-zinc-400">
+                  <span className="absolute bottom-3 right-3.5 text-[11px] font-mono text-slate-400">
                     {document.summary.split(/\s+/).filter(Boolean).length} words
                   </span>
                 </div>
@@ -1123,90 +1194,103 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({
             {activeSection === 'contact' && (
               <div className="space-y-4 animate-fadeIn">
                 <div>
-                  <h3 className="font-extrabold text-sm text-zinc-900 tracking-tight">
-                    Contact &amp; Online Footprint
+                  <h3 className="font-bold text-base sm:text-sm text-slate-900 tracking-tight">
+                    Contact Details
                   </h3>
-                  <p className="text-[11px] text-zinc-500 font-medium">
-                    Verified recruiter contact channels for automated parser routing.
+                  <p className="text-xs sm:text-[11px] text-slate-500">
+                    Shown at the top of your resume.
                   </p>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                   <div>
-                    <label className="text-[10px] font-bold text-zinc-500 uppercase block mb-1">
-                      Full Legal Name
+                    <label className="text-[11px] font-semibold text-slate-600 block mb-1">
+                      Full Name
                     </label>
                     <input
                       value={document.contact.fullName}
+                      placeholder="e.g. Kammari Sai Prasad Chary"
                       onChange={(e) => updateContact('fullName', e.target.value)}
-                      className="w-full bg-zinc-50 border border-zinc-200 rounded-lg px-2.5 py-1.5 text-xs font-bold text-zinc-900 outline-none focus:border-cyan-500"
+                      className="w-full min-h-[44px] sm:min-h-0 bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 sm:px-2.5 sm:py-1.5 text-[14px] sm:text-xs font-semibold text-slate-900 outline-none focus:border-slate-900 focus:ring-2 focus:ring-slate-900/10"
                     />
                   </div>
 
                   <div>
-                    <label className="text-[10px] font-bold text-zinc-500 uppercase block mb-1">
+                    <label className="text-[11px] font-semibold text-slate-600 block mb-1">
                       Email Address
                     </label>
                     <input
                       type="email"
+                      inputMode="email"
                       value={document.contact.email}
+                      placeholder="you@example.com"
                       onChange={(e) => updateContact('email', e.target.value)}
-                      className="w-full bg-zinc-50 border border-zinc-200 rounded-lg px-2.5 py-1.5 text-xs text-zinc-800 outline-none focus:border-cyan-500"
+                      className="w-full min-h-[44px] sm:min-h-0 bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 sm:px-2.5 sm:py-1.5 text-[14px] sm:text-xs text-slate-800 outline-none focus:border-slate-900 focus:ring-2 focus:ring-slate-900/10"
                     />
                   </div>
 
                   <div>
-                    <label className="text-[10px] font-bold text-zinc-500 uppercase block mb-1">
-                      Direct Phone
+                    <label className="text-[11px] font-semibold text-slate-600 block mb-1">
+                      Phone Number
                     </label>
                     <input
+                      type="tel"
+                      inputMode="tel"
                       value={document.contact.phone}
+                      placeholder="+91 98765 43210"
                       onChange={(e) => updateContact('phone', e.target.value)}
-                      className="w-full bg-zinc-50 border border-zinc-200 rounded-lg px-2.5 py-1.5 text-xs text-zinc-800 outline-none focus:border-cyan-500"
+                      className="w-full min-h-[44px] sm:min-h-0 bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 sm:px-2.5 sm:py-1.5 text-[14px] sm:text-xs text-slate-800 outline-none focus:border-slate-900 focus:ring-2 focus:ring-slate-900/10"
                     />
                   </div>
 
                   <div>
-                    <label className="text-[10px] font-bold text-zinc-500 uppercase block mb-1">
-                      Location / City
+                    <label className="text-[11px] font-semibold text-slate-600 block mb-1">
+                      City / Location
                     </label>
                     <input
                       value={document.contact.location}
+                      placeholder="Hyderabad, India"
                       onChange={(e) => updateContact('location', e.target.value)}
-                      className="w-full bg-zinc-50 border border-zinc-200 rounded-lg px-2.5 py-1.5 text-xs text-zinc-800 outline-none focus:border-cyan-500"
+                      className="w-full min-h-[44px] sm:min-h-0 bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 sm:px-2.5 sm:py-1.5 text-[14px] sm:text-xs text-slate-800 outline-none focus:border-slate-900 focus:ring-2 focus:ring-slate-900/10"
                     />
                   </div>
 
                   <div>
-                    <label className="text-[10px] font-bold text-zinc-500 uppercase block mb-1">
-                      LinkedIn URL
+                    <label className="text-[11px] font-semibold text-slate-600 block mb-1">
+                      LinkedIn
                     </label>
                     <input
+                      inputMode="url"
                       value={document.contact.linkedIn}
+                      placeholder="linkedin.com/in/yourname"
                       onChange={(e) => updateContact('linkedIn', e.target.value)}
-                      className="w-full bg-zinc-50 border border-zinc-200 rounded-lg px-2.5 py-1.5 text-xs text-zinc-800 outline-none focus:border-cyan-500"
+                      className="w-full min-h-[44px] sm:min-h-0 bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 sm:px-2.5 sm:py-1.5 text-[14px] sm:text-xs text-slate-800 outline-none focus:border-slate-900 focus:ring-2 focus:ring-slate-900/10"
                     />
                   </div>
 
                   <div>
-                    <label className="text-[10px] font-bold text-zinc-500 uppercase block mb-1">
-                      GitHub URL
+                    <label className="text-[11px] font-semibold text-slate-600 block mb-1">
+                      GitHub
                     </label>
                     <input
+                      inputMode="url"
                       value={document.contact.gitHub}
+                      placeholder="github.com/yourname"
                       onChange={(e) => updateContact('gitHub', e.target.value)}
-                      className="w-full bg-zinc-50 border border-zinc-200 rounded-lg px-2.5 py-1.5 text-xs text-zinc-800 outline-none focus:border-cyan-500"
+                      className="w-full min-h-[44px] sm:min-h-0 bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 sm:px-2.5 sm:py-1.5 text-[14px] sm:text-xs text-slate-800 outline-none focus:border-slate-900 focus:ring-2 focus:ring-slate-900/10"
                     />
                   </div>
 
                   <div>
-                    <label className="text-[10px] font-bold text-zinc-500 uppercase block mb-1">
-                      Portfolio URL
+                    <label className="text-[11px] font-semibold text-slate-600 block mb-1">
+                      Portfolio / Website
                     </label>
                     <input
+                      inputMode="url"
                       value={document.contact.portfolio}
+                      placeholder="yourwebsite.dev"
                       onChange={(e) => updateContact('portfolio', e.target.value)}
-                      className="w-full bg-zinc-50 border border-zinc-200 rounded-lg px-2.5 py-1.5 text-xs text-zinc-800 outline-none focus:border-cyan-500"
+                      className="w-full min-h-[44px] sm:min-h-0 bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 sm:px-2.5 sm:py-1.5 text-[14px] sm:text-xs text-slate-800 outline-none focus:border-slate-900 focus:ring-2 focus:ring-slate-900/10"
                     />
                   </div>
                 </div>
@@ -1245,6 +1329,28 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({
                   </button>
                 </div>
 
+                {document.projects.length === 0 && (
+                  <div className="border border-dashed border-slate-300 rounded-2xl p-6 text-center bg-slate-50/60 space-y-2.5">
+                    <p className="text-sm font-semibold text-slate-800">No projects added yet</p>
+                    <p className="text-xs text-slate-500">
+                      Include key personal or production projects with impact.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setDocument((prev) => ({
+                          ...prev,
+                          projects: [{ id: `proj_${Date.now()}`, name: '', techStack: [], bullets: [] }, ...prev.projects],
+                        }))
+                      }
+                      className="min-h-[40px] px-4 py-2 bg-slate-900 text-white rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Plus size={13} />
+                      <span>Add Project</span>
+                    </button>
+                  </div>
+                )}
+
                 {document.projects.map((proj) => (
                   <div key={proj.id} className="border border-zinc-200 rounded-2xl p-3.5 bg-zinc-50/50 space-y-2.5">
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -1260,7 +1366,7 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({
                             ),
                           }));
                         }}
-                        className="bg-white border border-zinc-200 rounded-lg px-2.5 py-1.5 text-xs font-bold text-zinc-900 outline-none"
+                        className="w-full min-h-[44px] sm:min-h-0 bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 sm:px-2.5 sm:py-1.5 text-[14px] sm:text-xs font-semibold text-slate-900 outline-none focus:border-slate-900"
                       />
                       <input
                         value={proj.url || ''}
@@ -1274,15 +1380,15 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({
                             ),
                           }));
                         }}
-                        className="bg-white border border-zinc-200 rounded-lg px-2.5 py-1.5 text-xs text-zinc-800 outline-none"
+                        className="w-full min-h-[44px] sm:min-h-0 bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 sm:px-2.5 sm:py-1.5 text-[14px] sm:text-xs text-slate-800 outline-none focus:border-slate-900"
                       />
                     </div>
 
                     <div className="space-y-1">
                       <textarea
                         value={proj.bullets.join('\n')}
-                        rows={2}
-                        placeholder="Project description and architecture deliverables (one per line)..."
+                        rows={3}
+                        placeholder="Project description and key outcomes (one per line)..."
                         onChange={(e) => {
                           const lines = e.target.value.split('\n');
                           setDocument((prev) => ({
@@ -1292,7 +1398,7 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({
                             ),
                           }));
                         }}
-                        className="w-full bg-white border border-zinc-200 rounded-lg p-2 text-xs text-zinc-800 outline-none leading-relaxed"
+                        className="w-full bg-white border border-slate-200 rounded-xl p-3 text-[14px] sm:text-xs text-slate-800 outline-none focus:border-slate-900 leading-relaxed"
                       />
                     </div>
 
@@ -1345,6 +1451,31 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({
                   </button>
                 </div>
 
+                {document.education.length === 0 && (
+                  <div className="border border-dashed border-slate-300 rounded-2xl p-6 text-center bg-slate-50/60 space-y-2.5">
+                    <p className="text-sm font-semibold text-slate-800">No education added yet</p>
+                    <p className="text-xs text-slate-500">
+                      Add your degree, college, or key certifications.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setDocument((prev) => ({
+                          ...prev,
+                          education: [
+                            { id: `edu_${Date.now()}`, institution: '', degree: '', location: '', graduationYear: '' },
+                            ...prev.education,
+                          ],
+                        }))
+                      }
+                      className="min-h-[40px] px-4 py-2 bg-slate-900 text-white rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Plus size={13} />
+                      <span>Add Education</span>
+                    </button>
+                  </div>
+                )}
+
                 {document.education.map((edu) => (
                   <div key={edu.id} className="border border-zinc-200 rounded-2xl p-3.5 bg-zinc-50/50 space-y-2">
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -1360,11 +1491,11 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({
                             ),
                           }));
                         }}
-                        className="bg-white border border-zinc-200 rounded-lg px-2.5 py-1.5 text-xs font-bold text-zinc-900 outline-none"
+                        className="w-full min-h-[44px] sm:min-h-0 bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 sm:px-2.5 sm:py-1.5 text-[14px] sm:text-xs font-semibold text-slate-900 outline-none focus:border-slate-900"
                       />
                       <input
                         value={edu.degree}
-                        placeholder="Degree (e.g. B.S. in Computer Science)"
+                        placeholder="Degree (e.g. B.Tech in Computer Science)"
                         onChange={(e) => {
                           const val = e.target.value;
                           setDocument((prev) => ({
@@ -1374,7 +1505,7 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({
                             ),
                           }));
                         }}
-                        className="bg-white border border-zinc-200 rounded-lg px-2.5 py-1.5 text-xs text-zinc-800 outline-none"
+                        className="w-full min-h-[44px] sm:min-h-0 bg-white border border-slate-200 rounded-xl px-3.5 py-2.5 sm:px-2.5 sm:py-1.5 text-[14px] sm:text-xs text-slate-800 outline-none focus:border-slate-900"
                       />
                     </div>
                     <div className="flex justify-end pt-1">
@@ -1474,28 +1605,38 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({
 
           </div>
 
-          {/* Bottom Bar: Import from Persona Trigger & Demo Loader */}
-          <div className="p-2.5 sm:p-3 bg-zinc-50 border-t border-zinc-200 flex items-center justify-between gap-2 shrink-0 text-xs">
-            <span className="text-[11px] text-zinc-500 font-medium truncate hidden xs:inline">
-              Auto-saved in real-time
+          {/* Bottom Bar: Sync Profile & Mobile Preview Jump */}
+          <div className="px-3.5 py-2.5 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-2 shrink-0 text-xs">
+            <span className="text-[11px] text-slate-500 font-medium truncate hidden sm:inline">
+              Saved automatically
             </span>
-            <div className="flex items-center gap-1.5 shrink-0 ml-auto">
+            <div className="flex items-center justify-between sm:justify-end w-full sm:w-auto gap-2 shrink-0">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleLoadDemoResume}
+                  className="hidden md:inline-flex px-2.5 py-1 text-amber-700 hover:text-amber-900 bg-amber-50/80 hover:bg-amber-100/80 border border-amber-200/80 rounded-lg font-bold items-center gap-1 transition-colors text-xs"
+                  title="Load full ATS-optimized engineering demo resume"
+                >
+                  <Sparkles size={11} className="text-amber-600" />
+                  <span>Load Demo</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleImportFromPersona}
+                  className="min-h-[38px] sm:min-h-0 px-3 py-1.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-xl font-semibold flex items-center gap-1.5 transition-colors text-xs cursor-pointer"
+                >
+                  <RefreshCw size={12} />
+                  <span>Sync Profile</span>
+                </button>
+              </div>
               <button
                 type="button"
-                onClick={handleLoadDemoResume}
-                className="px-2.5 py-1 text-amber-700 hover:text-amber-900 bg-amber-50/80 hover:bg-amber-100/80 border border-amber-200/80 rounded-lg font-bold flex items-center gap-1 transition-colors text-[11px] sm:text-xs"
-                title="Load full ATS-optimized engineering demo resume"
+                onClick={() => setMobileResumeSubTab('preview')}
+                className="md:hidden min-h-[38px] px-4 py-1.5 bg-slate-900 text-white rounded-xl font-semibold flex items-center gap-1.5 text-xs cursor-pointer"
               >
-                <Sparkles size={11} className="text-amber-600" />
-                <span>Load Demo</span>
-              </button>
-              <button
-                type="button"
-                onClick={handleImportFromPersona}
-                className="px-2.5 py-1 text-cyan-700 hover:text-cyan-900 bg-cyan-50/80 hover:bg-cyan-100/80 border border-cyan-200/80 rounded-lg font-bold flex items-center gap-1 transition-colors text-[11px] sm:text-xs"
-              >
-                <RefreshCw size={11} />
-                <span>Reload from Persona</span>
+                <span>Preview</span>
+                <ArrowRight size={13} />
               </button>
             </div>
           </div>
@@ -1573,7 +1714,10 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({
 
               <div className="flex items-center gap-0.5 sm:gap-1 bg-zinc-100 p-0.5 rounded-lg border border-zinc-300 shrink-0">
                 <button
-                  onClick={() => setZoom((z) => Math.max(35, z - 5))}
+                  onClick={() => {
+                    userChangedZoomRef.current = true;
+                    setZoom((z) => Math.max(35, z - 5));
+                  }}
                   className="p-1 text-zinc-600 hover:text-zinc-900"
                   title="Zoom Out"
                 >
@@ -1583,13 +1727,63 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({
                   {zoom}%
                 </span>
                 <button
-                  onClick={() => setZoom((z) => Math.min(130, z + 5))}
+                  onClick={() => {
+                    userChangedZoomRef.current = true;
+                    setZoom((z) => Math.min(130, z + 5));
+                  }}
                   className="p-1 text-zinc-600 hover:text-zinc-900"
                   title="Zoom In"
                 >
                   <ZoomIn size={13} />
                 </button>
               </div>
+            </div>
+          </div>
+
+          {/* Mobile Template & Quick Layout Strip */}
+          <div className="md:hidden bg-slate-50/95 border-b border-slate-200 px-3 py-2 flex items-center justify-between gap-2 shrink-0 overflow-x-auto no-scrollbar">
+            <div className="flex items-center gap-1 bg-slate-200/75 p-0.5 rounded-xl shrink-0">
+              {(
+                [
+                  { id: 'harvard', label: 'Harvard' },
+                  { id: 'modern', label: 'Modern' },
+                  { id: 'executive', label: 'Executive' },
+                ] as Array<{ id: ResumeTemplateId; label: string }>
+              ).map((tpl) => (
+                <button
+                  key={tpl.id}
+                  type="button"
+                  onClick={() =>
+                    setDocument((prev) => ({
+                      ...prev,
+                      settings: { ...prev.settings, templateId: tpl.id },
+                    }))
+                  }
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
+                    document.settings.templateId === tpl.id
+                      ? 'bg-white text-slate-900 shadow-2xs'
+                      : 'text-slate-600'
+                  }`}
+                >
+                  {tpl.label}
+                </button>
+              ))}
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={handleAutoFix}
+                className="px-2.5 py-1 bg-white border border-slate-200 rounded-lg text-[11px] font-semibold text-slate-700"
+              >
+                Format
+              </button>
+              <button
+                type="button"
+                onClick={handleFitToOnePage}
+                className="px-2.5 py-1 bg-white border border-slate-200 rounded-lg text-[11px] font-semibold text-slate-700"
+              >
+                1-Page
+              </button>
             </div>
           </div>
 
@@ -1721,29 +1915,41 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({
             </div>
           )}
 
-          {/* Document Canvas Container with Scaling */}
-          <div className="flex-1 min-h-0 w-full overflow-auto p-2 sm:p-8 flex justify-center items-start touch-pan-x touch-pan-y">
-            {isDocumentEditMode ? (
-              <div className="w-full flex justify-center min-w-fit">
-                <DocumentCanvas
-                  document={document}
-                  onUpdateDocument={setDocument}
-                  isEditMode={true}
-                  onToggleEditMode={() => setIsDocumentEditMode(!isDocumentEditMode)}
-                  zoom={zoom}
-                  onToast={onSaveToast}
-                />
+          {/* Document Canvas Container with Exact Proportional Scaling */}
+          <div
+            ref={previewFrameRef}
+            className="flex-1 min-h-0 w-full overflow-auto p-2.5 sm:p-8 touch-pan-x touch-pan-y"
+          >
+            <div
+              style={{
+                width: `${Math.round(816 * (zoom / 100))}px`,
+                height: `${Math.max(360, Math.round(paperNaturalHeight * (zoom / 100)))}px`,
+              }}
+              className="relative shrink-0 mx-auto"
+            >
+              <div
+                ref={paperBoxRef}
+                style={{
+                  width: '816px',
+                  transform: `scale(${zoom / 100})`,
+                  transformOrigin: 'top left',
+                }}
+                className="w-[816px] transition-transform duration-150"
+              >
+                {isDocumentEditMode ? (
+                  <DocumentCanvas
+                    document={document}
+                    onUpdateDocument={setDocument}
+                    isEditMode={true}
+                    onToggleEditMode={() => setIsDocumentEditMode(!isDocumentEditMode)}
+                    zoom={100}
+                    onToast={onSaveToast}
+                  />
+                ) : (
+                  renderTemplate()
+                )}
               </div>
-            ) : (
-              <div className="w-full flex justify-center min-w-fit">
-                <div
-                  style={{ transform: `scale(${zoom / 100})`, transformOrigin: 'top center' }}
-                  className="transition-transform duration-150"
-                >
-                  {renderTemplate()}
-                </div>
-              </div>
-            )}
+            </div>
           </div>
 
         </div>

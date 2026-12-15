@@ -136,12 +136,12 @@ public class LocalLlmPlugin extends Plugin {
     private void downloadModelWithNotification(Context appContext, File outFile, File partFile) throws Exception {
         DownloadNotificationHelper.ensureChannels(appContext);
         Bitmap largeIcon = DownloadNotificationHelper.decodeAppBitmap(appContext);
-        String title = "Downloading Cosmic Apply AI (1.5B)";
+        String title = "Downloading Offline AI";
         boolean startedKeeper = DownloadNotificationHelper.startForegroundKeepAlive(
             appContext,
             MODEL_PROGRESS_NOTIFICATION_ID,
             title,
-            "One-time offline AI setup (~1.04 GB)..."
+            "Downloading offline AI model (~1.04 GB)..."
         );
 
         DownloadNotificationHelper.cancel(appContext, MODEL_READY_NOTIFICATION_ID);
@@ -150,8 +150,8 @@ public class LocalLlmPlugin extends Plugin {
             MODEL_PROGRESS_NOTIFICATION_ID,
             largeIcon,
             title,
-            "One-time offline AI setup (~1.04 GB)...",
-            "One-Time Setup",
+            "Downloading offline AI model (~1.04 GB)...",
+            "AI Setup",
             0,
             true
         );
@@ -271,9 +271,9 @@ public class LocalLlmPlugin extends Plugin {
                 appContext,
                 MODEL_READY_NOTIFICATION_ID,
                 largeIcon,
-                "Cosmic Apply AI Brain Ready",
-                "Offline Qwen 2.5 1.5B downloaded (" + DownloadNotificationHelper.formatBytes(outFile.length()) + ") — kept across future updates",
-                "Ready Offline",
+                "Offline AI is ready",
+                "Downloaded (" + DownloadNotificationHelper.formatBytes(outFile.length()) + "). Saved across future app updates.",
+                "Cosmic Apply",
                 null
             );
         } catch (Exception e) {
@@ -283,7 +283,7 @@ public class LocalLlmPlugin extends Plugin {
                 appContext,
                 MODEL_READY_NOTIFICATION_ID,
                 largeIcon,
-                "Cosmic Apply AI Download Paused",
+                "AI download paused",
                 e.getMessage()
             );
             throw e;

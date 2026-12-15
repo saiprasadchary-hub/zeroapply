@@ -1,6 +1,6 @@
 {
-  "versionCode": 19,
-  "versionName": "1.5.0",
+  "versionCode": 20,
+  "versionName": "1.5.1",
   "apkUrl": "https://github.com/saiprasadchary-hub/zeroapply/releases/download/android-latest/zeroapply-latest.apk",
-  "notes": "Rebranded to Cosmic Apply across app launcher, notifications, web, and desktop."
+  "notes": "Cleaner Resume editor & preview, simpler Alerts, and updated notifications."
 }

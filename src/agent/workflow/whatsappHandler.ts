@@ -131,13 +131,13 @@ export async function notifyAndCopyWhatsAppLink(
   }
 
   // 2. Dispatch Real Phone / Desktop Notification
-  const notificationTitle = 'WhatsApp Link Copied';
-  const notificationBody = `Copied WhatsApp invite link: ${cleanLink}. Tap to view in Alerts.`;
+  const notificationTitle = 'WhatsApp link copied';
+  const notificationBody = `Saved ${cleanLink} to your clipboard.`;
   sendMobileSystemNotification({
     id: 4205,
     title: notificationTitle,
     body: notificationBody,
-    subText: 'Group Invite Detected',
+    subText: 'Alerts',
     tapTab: 'qa',
   });
 
@@ -148,7 +148,7 @@ export async function notifyAndCopyWhatsAppLink(
         new CustomEvent('zeroapply_whatsapp_toast', {
           detail: {
             url: cleanLink,
-            message: `📋 WhatsApp link copied to clipboard: ${cleanLink} (Skipped opening to continue applying)`,
+            message: `WhatsApp link copied: ${cleanLink}`,
           },
         })
       );

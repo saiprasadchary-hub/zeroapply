@@ -924,3 +924,9 @@ html.dark #ats-resume-canvas .bg-zinc-50,
 html.dark #ats-resume-canvas .bg-slate-50 {
   background-color: #ffffff !important;
 }
+
+@media (max-width: 767px) {
+  body.za-kbd-open .mobile-nav-spacer {
+    padding-bottom: 0 !important;
+  }
+}

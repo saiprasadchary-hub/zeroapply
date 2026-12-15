@@ -88,6 +88,14 @@ export const MobileLiquidNav: React.FC<MobileLiquidNavProps> = ({
     };
   }, []);
 
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    document.body.classList.toggle('za-kbd-open', keyboardOpen);
+    return () => {
+      document.body.classList.remove('za-kbd-open');
+    };
+  }, [keyboardOpen]);
+
   if (keyboardOpen) return null;
 
   const activeIndex = Math.max(

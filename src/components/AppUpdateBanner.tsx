@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Download, LoaderCircle, Sparkles, X } from 'lucide-react';
+import { LoaderCircle, X } from 'lucide-react';
+import logoImg from '../assets/logo.png';
 import { sendMobileSystemNotification } from '../mobile/nativeNotifications';
 
 interface RemoteAndroidVersion {
@@ -122,9 +123,9 @@ export const AppUpdateBanner: React.FC = () => {
               localStorage.setItem(notifiedKey, '1');
               sendMobileSystemNotification({
                 id: 4100 + remote.versionCode,
-                title: `Cosmic Apply v${remote.versionName || remote.versionCode} Available`,
-                body: remote.notes || 'Tap to open Cosmic Apply and update now.',
-                subText: 'App Update Ready',
+                title: `Cosmic Apply v${remote.versionName || remote.versionCode} is available`,
+                body: remote.notes || 'Open Cosmic Apply to install the latest version.',
+                subText: 'Update',
                 tapTab: 'dashboard',
               });
             }
@@ -149,9 +150,8 @@ export const AppUpdateBanner: React.FC = () => {
     if (downloading) return;
     const plugin = getAppUpdaterPlugin();
     if (!plugin) {
-      // Fallback for v1.0 APK before AppUpdaterPlugin was compiled in: open direct APK download
       window.open(updateInfo.apkUrl, '_system');
-      setStatusMessage('Downloading APK in browser — open it when finished to update.');
+      setStatusMessage('Download started in your browser. Open the file once it finishes.');
       return;
     }
     setDownloading(true);
@@ -164,9 +164,9 @@ export const AppUpdateBanner: React.FC = () => {
         versionName: updateInfo.versionName,
       });
       if (res?.needsInstallPermission) {
-        setStatusMessage("Allow 'Install unknown apps' in Settings, then tap Update Now.");
+        setStatusMessage("Allow 'Install unknown apps' in Settings, then tap Update again.");
       } else if (res?.started) {
-        setStatusMessage('Installer opened — tap Update to finish.');
+        setStatusMessage('Installer opened. Tap Update to finish.');
       }
     } catch (err) {
       setStatusMessage(err instanceof Error ? err.message : 'Download failed. Please try again.');
@@ -176,23 +176,27 @@ export const AppUpdateBanner: React.FC = () => {
   };
 
   return (
-    <div className="fixed top-3 left-3 right-3 z-[9999] mx-auto max-w-md rounded-2xl border border-cyan-300/60 bg-slate-900/95 p-3.5 text-white shadow-2xl backdrop-blur-md">
+    <div
+      className="fixed bottom-[88px] left-3 right-3 z-[9999] mx-auto max-w-[400px] md:top-4 md:bottom-auto md:left-auto md:right-4 md:mx-0 md:w-[360px] rounded-[22px] border border-slate-200/90 dark:border-white/15 bg-white/95 dark:bg-slate-900/95 p-3.5 text-slate-900 dark:text-slate-100 shadow-[0_18px_42px_rgba(15,23,42,0.22)] dark:shadow-[0_20px_48px_rgba(0,0,0,0.65)] backdrop-blur-xl"
+      role="dialog"
+      aria-label="App update"
+    >
       <div className="flex items-start justify-between gap-2.5">
-        <div className="flex items-start gap-2.5 min-w-0">
-          <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-cyan-500/20 text-cyan-300">
-            <Sparkles size={16} />
-          </div>
+        <div className="flex items-start gap-3 min-w-0">
+          <img
+            src={logoImg}
+            alt="Cosmic Apply"
+            className="mt-0.5 h-10 w-10 shrink-0 rounded-[11px] border border-slate-200/80 dark:border-white/15 object-cover shadow-xs"
+          />
           <div className="min-w-0">
-            <div className="text-xs font-bold tracking-wide text-cyan-200">
-              Update Available • v{updateInfo.versionName}
+            <div className="text-[13px] font-bold tracking-tight text-slate-900 dark:text-white">
+              Cosmic Apply v{updateInfo.versionName} is ready
             </div>
-            {updateInfo.notes && (
-              <p className="mt-0.5 text-[11px] leading-snug text-slate-300 line-clamp-2">
-                {updateInfo.notes}
-              </p>
-            )}
+            <p className="mt-0.5 text-[11.5px] leading-snug text-slate-600 dark:text-slate-300 line-clamp-2">
+              {updateInfo.notes || 'Includes the latest improvements and bug fixes.'}
+            </p>
             {statusMessage && (
-              <p className="mt-1 text-[11px] font-medium text-amber-300">
+              <p className="mt-1.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
                 {statusMessage}
               </p>
             )}
@@ -201,7 +205,7 @@ export const AppUpdateBanner: React.FC = () => {
         <button
           type="button"
           onClick={() => setDismissed(true)}
-          className="rounded-lg p-1 text-slate-400 hover:bg-white/10 hover:text-white"
+          className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-white/10 dark:hover:text-white transition-colors"
           aria-label="Dismiss update"
         >
           <X size={15} />
@@ -209,18 +213,18 @@ export const AppUpdateBanner: React.FC = () => {
       </div>
 
       {downloading && (
-        <div className="mt-2.5 space-y-1">
-          <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+        <div className="mt-3 space-y-1.5">
+          <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
             <div
-              className="h-full rounded-full bg-gradient-to-r from-cyan-400 to-emerald-400 transition-all duration-300"
+              className="h-full rounded-full bg-slate-900 dark:bg-white transition-all duration-300"
               style={{ width: `${Math.max(4, progress ?? 6)}%` }}
             />
           </div>
-          <div className="flex items-center justify-between text-[10px] font-mono text-slate-300">
+          <div className="flex items-center justify-between text-[10.5px] font-medium tabular-nums text-slate-500 dark:text-slate-400">
             <span>
               {downloadMetrics && downloadMetrics.totalBytes > 0
-                ? `${formatByteSize(downloadMetrics.downloadedBytes)} / ${formatByteSize(downloadMetrics.totalBytes)}`
-                : 'Downloading in notification tray...'}
+                ? `${formatByteSize(downloadMetrics.downloadedBytes)} of ${formatByteSize(downloadMetrics.totalBytes)}`
+                : 'Downloading...'}
             </span>
             <span>
               {downloadMetrics && downloadMetrics.speedBytesPerSec > 20_000
@@ -231,11 +235,11 @@ export const AppUpdateBanner: React.FC = () => {
         </div>
       )}
 
-      <div className="mt-2.5 flex items-center justify-end gap-2">
+      <div className="mt-3 flex items-center justify-end gap-2">
         <button
           type="button"
           onClick={() => setDismissed(true)}
-          className="rounded-xl px-3 py-1.5 text-xs font-semibold text-slate-300 hover:bg-white/10"
+          className="rounded-xl px-3.5 py-2 text-[12px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/10 transition-colors"
         >
           Later
         </button>
@@ -243,18 +247,15 @@ export const AppUpdateBanner: React.FC = () => {
           type="button"
           onClick={() => void handleInstallClick()}
           disabled={downloading}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-cyan-500 px-3.5 py-1.5 text-xs font-bold text-slate-950 shadow-sm hover:bg-cyan-400 disabled:opacity-60"
+          className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 dark:bg-white px-4 py-2 text-[12px] font-bold text-white dark:text-slate-950 shadow-sm hover:bg-slate-800 dark:hover:bg-slate-100 disabled:opacity-60 transition-colors"
         >
           {downloading ? (
             <>
-              <LoaderCircle size={14} className="animate-spin" />
+              <LoaderCircle size={13} className="animate-spin" />
               <span>{progress !== null ? `Downloading ${progress}%` : 'Downloading...'}</span>
             </>
           ) : (
-            <>
-              <Download size={14} />
-              <span>Update Now</span>
-            </>
+            <span>Update</span>
           )}
         </button>
       </div>

@@ -167,7 +167,7 @@ export const FloatingFormatToolbar: React.FC<FloatingFormatToolbarProps> = ({
   return (
     <div
       id="floating-format-toolbar"
-      onMouseDown={(e) => {
+      onPointerDown={(e) => {
         const target = e.target as HTMLElement;
         if (target.tagName !== 'INPUT' && !target.closest('input')) {
           e.preventDefault();
@@ -175,10 +175,13 @@ export const FloatingFormatToolbar: React.FC<FloatingFormatToolbarProps> = ({
         e.stopPropagation();
       }}
       style={{
-        top: `${Math.max(10, position.top - 50)}px`,
-        left: `${Math.max(10, position.left)}px`,
+        top: `${Math.max(12, position.top - 52)}px`,
+        left: `${Math.min(
+          Math.max(10, position.left),
+          typeof window !== 'undefined' ? Math.max(10, window.innerWidth - 310) : Math.max(10, position.left)
+        )}px`,
       }}
-      className="fixed z-50 bg-zinc-900/95 backdrop-blur-md text-white border border-zinc-700 shadow-2xl rounded-2xl p-1.5 flex items-center gap-1 animate-fadeIn text-xs select-none max-w-[95vw] flex-wrap sm:flex-nowrap"
+      className="fixed z-50 bg-zinc-900/95 backdrop-blur-md text-white border border-zinc-700 shadow-2xl rounded-2xl p-1.5 flex items-center gap-1 animate-fadeIn text-xs select-none max-w-[calc(100vw-20px)] flex-wrap sm:flex-nowrap"
     >
       {showLinkInput ? (
         /* Inline Link Input Mode */
