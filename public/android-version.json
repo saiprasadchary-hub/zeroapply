@@ -1,6 +1,6 @@
 {
-  "versionCode": 15,
-  "versionName": "1.4.6",
+  "versionCode": 16,
+  "versionName": "1.4.7",
   "apkUrl": "https://github.com/saiprasadchary-hub/zeroapply/releases/download/android-latest/zeroapply-latest.apk",
-  "notes": "Live notification bar update progress tracker (with MB, speed, ETA & tap-to-install) + Silver Crystal logo."
+  "notes": "Lightweight ~14 MB APK updates! Your 1.5B AI model stays saved across updates (or downloads once with live progress)."
 }

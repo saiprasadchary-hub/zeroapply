@@ -1,21 +1,14 @@
 package com.zeroapply.app;
 
-import android.Manifest;
-import android.app.NotificationChannel;
-import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
-import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
 import android.net.Uri;
 import android.os.Build;
 import android.os.SystemClock;
 import android.provider.Settings;
-import androidx.core.app.NotificationCompat;
-import androidx.core.content.ContextCompat;
 import androidx.core.content.FileProvider;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
@@ -28,15 +21,11 @@ import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
-import java.util.Locale;
 
 @CapacitorPlugin(name = "AppUpdater")
 public class AppUpdaterPlugin extends Plugin {
-    private static final String UPDATE_PROGRESS_CHANNEL_ID = "zeroapply_updates_progress";
-    private static final String UPDATE_READY_CHANNEL_ID = "zeroapply_updates_ready";
     private static final int UPDATE_PROGRESS_NOTIFICATION_ID = 4042;
     private static final int UPDATE_READY_NOTIFICATION_ID = 4043;
-    private static final long NOTIFY_THROTTLE_MS = 450L;
 
     private volatile boolean isDownloading = false;
 
@@ -91,29 +80,23 @@ public class AppUpdaterPlugin extends Plugin {
         }
 
         final Context appContext = getContext().getApplicationContext();
-        ensureNotificationChannels(appContext);
+        DownloadNotificationHelper.ensureChannels(appContext);
 
         final String versionTitle = versionLabel != null && !versionLabel.isEmpty() && !versionLabel.equals("latest")
             ? "ZeroApply v" + versionLabel
             : "ZeroApply Update";
-        final Bitmap largeIcon = decodeAppBitmap(appContext);
-        final boolean startedForegroundKeeper = !AutoApplyBackgroundService.isServiceRunning;
-        if (startedForegroundKeeper) {
-            try {
-                Intent fgIntent = new Intent(appContext, AutoApplyBackgroundService.class);
-                fgIntent.putExtra("notificationId", UPDATE_PROGRESS_NOTIFICATION_ID);
-                fgIntent.putExtra("channelId", UPDATE_PROGRESS_CHANNEL_ID);
-                fgIntent.putExtra("title", "Downloading " + versionTitle);
-                fgIntent.putExtra("body", "Connecting to update server...");
-                fgIntent.putExtra("smallIcon", android.R.drawable.stat_sys_download);
-                fgIntent.putExtra("showProgress", true);
-                ContextCompat.startForegroundService(appContext, fgIntent);
-            } catch (Exception ignored) {}
-        }
-
-        cancelNotification(appContext, UPDATE_READY_NOTIFICATION_ID);
-        postProgressNotification(
+        final Bitmap largeIcon = DownloadNotificationHelper.decodeAppBitmap(appContext);
+        final boolean startedKeeper = DownloadNotificationHelper.startForegroundKeepAlive(
             appContext,
+            UPDATE_PROGRESS_NOTIFICATION_ID,
+            "Downloading " + versionTitle,
+            "Connecting to update server..."
+        );
+
+        DownloadNotificationHelper.cancel(appContext, UPDATE_READY_NOTIFICATION_ID);
+        DownloadNotificationHelper.showProgress(
+            appContext,
+            UPDATE_PROGRESS_NOTIFICATION_ID,
             largeIcon,
             "Downloading " + versionTitle,
             "Connecting to update server...",
@@ -178,7 +161,7 @@ public class AppUpdaterPlugin extends Plugin {
                             : -1;
 
                         boolean pctChanged = pct >= 0 && pct != lastPercent;
-                        boolean timeElapsed = (nowMs - lastNotifyMs) >= NOTIFY_THROTTLE_MS;
+                        boolean timeElapsed = (nowMs - lastNotifyMs) >= DownloadNotificationHelper.THROTTLE_MS;
 
                         if (pctChanged || timeElapsed) {
                             long elapsedMs = Math.max(250L, nowMs - startMs);
@@ -196,14 +179,13 @@ public class AppUpdaterPlugin extends Plugin {
 
                             if (timeElapsed || pct == 100) {
                                 lastNotifyMs = nowMs;
-                                String statusText = formatNotificationStatus(downloaded, totalBytes, pct, bytesPerSec);
-                                String subText = formatSpeedSubText(bytesPerSec, pct);
-                                postProgressNotification(
+                                DownloadNotificationHelper.showProgress(
                                     appContext,
+                                    UPDATE_PROGRESS_NOTIFICATION_ID,
                                     largeIcon,
                                     "Downloading " + versionTitle,
-                                    statusText,
-                                    subText,
+                                    DownloadNotificationHelper.formatStatus(downloaded, totalBytes, pct, bytesPerSec),
+                                    DownloadNotificationHelper.formatSpeedSubText(bytesPerSec, pct),
                                     Math.max(0, pct),
                                     totalBytes <= 0
                                 );
@@ -223,9 +205,25 @@ public class AppUpdaterPlugin extends Plugin {
                 installIntent.setDataAndType(apkUri, "application/vnd.android.package-archive");
                 installIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
 
-                stopProgressKeepAlive(appContext, startedForegroundKeeper);
-                cancelNotification(appContext, UPDATE_PROGRESS_NOTIFICATION_ID);
-                postReadyToInstallNotification(appContext, largeIcon, versionTitle, totalBytes > 0 ? totalBytes : downloaded, installIntent);
+                DownloadNotificationHelper.stopForegroundKeepAlive(appContext, startedKeeper);
+                DownloadNotificationHelper.cancel(appContext, UPDATE_PROGRESS_NOTIFICATION_ID);
+
+                PendingIntent installPending = PendingIntent.getActivity(
+                    appContext,
+                    UPDATE_READY_NOTIFICATION_ID,
+                    installIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+                );
+                long finalSize = totalBytes > 0 ? totalBytes : downloaded;
+                DownloadNotificationHelper.showCompleted(
+                    appContext,
+                    UPDATE_READY_NOTIFICATION_ID,
+                    largeIcon,
+                    versionTitle + " Ready to Install",
+                    "Download complete (" + DownloadNotificationHelper.formatBytes(finalSize) + ") — tap to install",
+                    "Update Ready",
+                    installPending
+                );
 
                 if (getActivity() != null) {
                     getActivity().runOnUiThread(() -> {
@@ -239,222 +237,20 @@ public class AppUpdaterPlugin extends Plugin {
                 ret.put("started", true);
                 call.resolve(ret);
             } catch (Exception e) {
-                stopProgressKeepAlive(appContext, startedForegroundKeeper);
-                cancelNotification(appContext, UPDATE_PROGRESS_NOTIFICATION_ID);
-                postFailedNotification(appContext, largeIcon, versionTitle, e.getMessage());
+                DownloadNotificationHelper.stopForegroundKeepAlive(appContext, startedKeeper);
+                DownloadNotificationHelper.cancel(appContext, UPDATE_PROGRESS_NOTIFICATION_ID);
+                DownloadNotificationHelper.showFailed(
+                    appContext,
+                    UPDATE_READY_NOTIFICATION_ID,
+                    largeIcon,
+                    versionTitle + " Update Failed",
+                    e.getMessage()
+                );
                 call.reject("Update download failed: " + e.getMessage());
             } finally {
                 isDownloading = false;
                 if (conn != null) conn.disconnect();
             }
         }).start();
-    }
-
-    private static void stopProgressKeepAlive(Context ctx, boolean startedForegroundKeeper) {
-        if (!startedForegroundKeeper) return;
-        try {
-            ctx.stopService(new Intent(ctx, AutoApplyBackgroundService.class));
-        } catch (Exception ignored) {}
-    }
-
-    private static void ensureNotificationChannels(Context ctx) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
-        NotificationManager nm = ctx.getSystemService(NotificationManager.class);
-        if (nm == null) return;
-
-        NotificationChannel progressChannel = new NotificationChannel(
-            UPDATE_PROGRESS_CHANNEL_ID,
-            "App Update Progress",
-            NotificationManager.IMPORTANCE_LOW
-        );
-        progressChannel.setDescription("Live download progress bar while updating ZeroApply");
-        progressChannel.setShowBadge(false);
-        nm.createNotificationChannel(progressChannel);
-
-        NotificationChannel readyChannel = new NotificationChannel(
-            UPDATE_READY_CHANNEL_ID,
-            "App Update Ready",
-            NotificationManager.IMPORTANCE_DEFAULT
-        );
-        readyChannel.setDescription("Notifies you when a downloaded ZeroApply update is ready to install");
-        nm.createNotificationChannel(readyChannel);
-    }
-
-    private static boolean canPostNotifications(Context ctx) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            return ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS)
-                == PackageManager.PERMISSION_GRANTED;
-        }
-        return true;
-    }
-
-    private static Bitmap decodeAppBitmap(Context ctx) {
-        try {
-            return BitmapFactory.decodeResource(ctx.getResources(), R.mipmap.ic_launcher);
-        } catch (Exception ignored) {
-            return null;
-        }
-    }
-
-    private static PendingIntent buildOpenAppPendingIntent(Context ctx) {
-        Intent openIntent = new Intent(ctx, MainActivity.class);
-        openIntent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-        return PendingIntent.getActivity(
-            ctx,
-            UPDATE_PROGRESS_NOTIFICATION_ID,
-            openIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
-        );
-    }
-
-    private static void postProgressNotification(
-        Context ctx,
-        Bitmap largeIcon,
-        String title,
-        String body,
-        String subText,
-        int progress,
-        boolean indeterminate
-    ) {
-        if (!canPostNotifications(ctx)) return;
-        NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
-        if (nm == null) return;
-
-        NotificationCompat.Builder builder = new NotificationCompat.Builder(ctx, UPDATE_PROGRESS_CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.stat_sys_download)
-            .setContentTitle(title)
-            .setContentText(body)
-            .setSubText(subText)
-            .setOngoing(true)
-            .setOnlyAlertOnce(true)
-            .setSilent(true)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
-            .setCategory(NotificationCompat.CATEGORY_PROGRESS)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setProgress(100, Math.max(0, Math.min(100, progress)), indeterminate)
-            .setContentIntent(buildOpenAppPendingIntent(ctx));
-
-        if (largeIcon != null) {
-            builder.setLargeIcon(largeIcon);
-        }
-        try {
-            nm.notify(UPDATE_PROGRESS_NOTIFICATION_ID, builder.build());
-        } catch (SecurityException ignored) {}
-    }
-
-    private static void postReadyToInstallNotification(
-        Context ctx,
-        Bitmap largeIcon,
-        String versionTitle,
-        long sizeBytes,
-        Intent installIntent
-    ) {
-        if (!canPostNotifications(ctx)) return;
-        NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
-        if (nm == null) return;
-
-        PendingIntent installPending = PendingIntent.getActivity(
-            ctx,
-            UPDATE_READY_NOTIFICATION_ID,
-            installIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
-        );
-
-        String sizeLabel = formatBytes(sizeBytes);
-        NotificationCompat.Builder builder = new NotificationCompat.Builder(ctx, UPDATE_READY_CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.stat_sys_download_done)
-            .setContentTitle(versionTitle + " Ready to Install")
-            .setContentText("Download complete (" + sizeLabel + ") — tap to install")
-            .setSubText("Update Ready")
-            .setAutoCancel(true)
-            .setOngoing(false)
-            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setContentIntent(installPending);
-
-        if (largeIcon != null) {
-            builder.setLargeIcon(largeIcon);
-        }
-        try {
-            nm.notify(UPDATE_READY_NOTIFICATION_ID, builder.build());
-        } catch (SecurityException ignored) {}
-    }
-
-    private static void postFailedNotification(
-        Context ctx,
-        Bitmap largeIcon,
-        String versionTitle,
-        String reason
-    ) {
-        if (!canPostNotifications(ctx)) return;
-        NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
-        if (nm == null) return;
-
-        String msg = reason != null && !reason.trim().isEmpty()
-            ? reason.trim()
-            : "Tap to retry inside ZeroApply";
-        NotificationCompat.Builder builder = new NotificationCompat.Builder(ctx, UPDATE_READY_CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.stat_notify_error)
-            .setContentTitle(versionTitle + " Update Failed")
-            .setContentText(msg)
-            .setAutoCancel(true)
-            .setOngoing(false)
-            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setContentIntent(buildOpenAppPendingIntent(ctx));
-
-        if (largeIcon != null) {
-            builder.setLargeIcon(largeIcon);
-        }
-        try {
-            nm.notify(UPDATE_READY_NOTIFICATION_ID, builder.build());
-        } catch (SecurityException ignored) {}
-    }
-
-    private static void cancelNotification(Context ctx, int id) {
-        try {
-            NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
-            if (nm != null) nm.cancel(id);
-        } catch (Exception ignored) {}
-    }
-
-    private static String formatNotificationStatus(long downloaded, long total, int pct, double bytesPerSec) {
-        String dl = formatBytes(downloaded);
-        if (total <= 0 || pct < 0) {
-            return dl + " downloaded";
-        }
-        String tot = formatBytes(total);
-        if (bytesPerSec > 20_000 && total > downloaded) {
-            long etaSec = Math.max(1L, Math.round((total - downloaded) / bytesPerSec));
-            return dl + " / " + tot + " • ~" + formatEta(etaSec) + " left";
-        }
-        return dl + " / " + tot + " • " + pct + "%";
-    }
-
-    private static String formatSpeedSubText(double bytesPerSec, int pct) {
-        String pctStr = pct >= 0 ? (pct + "%") : "Downloading";
-        if (bytesPerSec > 20_000) {
-            return pctStr + " • " + formatBytes(Math.round(bytesPerSec)) + "/s";
-        }
-        return pctStr;
-    }
-
-    private static String formatEta(long seconds) {
-        if (seconds < 60) return seconds + "s";
-        long mins = seconds / 60;
-        long rem = seconds % 60;
-        return rem > 0 ? (mins + "m " + rem + "s") : (mins + "m");
-    }
-
-    private static String formatBytes(long bytes) {
-        if (bytes < 1024L * 1024L) {
-            return Math.max(1L, bytes / 1024L) + " KB";
-        }
-        double mb = bytes / (1024.0 * 1024.0);
-        if (mb < 1024.0) {
-            return String.format(Locale.US, "%.0f MB", mb);
-        }
-        double gb = mb / 1024.0;
-        return String.format(Locale.US, "%.2f GB", gb);
     }
 }

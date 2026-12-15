@@ -31,6 +31,15 @@ function getNativeAndroidLlmPlugin():
       initModel: () => Promise<{ ready: boolean; modelPath?: string }>;
       isReady: () => Promise<{ ready: boolean }>;
       generate: (opts: { prompt: string; maxTokens?: number }) => Promise<{ text: string }>;
+      addListener?: (
+        eventName: 'modelDownloadProgress',
+        cb: (ev: {
+          stage?: string;
+          progress?: number;
+          downloadedBytes?: number;
+          totalBytes?: number;
+        }) => void
+      ) => Promise<{ remove: () => Promise<void> }> | { remove: () => void };
     }
   | undefined {
   if (typeof window === 'undefined') return undefined;
@@ -40,8 +49,23 @@ function getNativeAndroidLlmPlugin():
         initModel: () => Promise<{ ready: boolean; modelPath?: string }>;
         isReady: () => Promise<{ ready: boolean }>;
         generate: (opts: { prompt: string; maxTokens?: number }) => Promise<{ text: string }>;
+        addListener?: (
+          eventName: 'modelDownloadProgress',
+          cb: (ev: {
+            stage?: string;
+            progress?: number;
+            downloadedBytes?: number;
+            totalBytes?: number;
+          }) => void
+        ) => Promise<{ remove: () => Promise<void> }> | { remove: () => void };
       }
     | undefined;
+}
+
+function formatModelProgressSize(bytes: number): string {
+  const mb = bytes / (1024 * 1024);
+  if (mb < 1024) return `${Math.round(mb)} MB`;
+  return `${(mb / 1024).toFixed(2)} GB`;
 }
 
 export function subscribeWebLlmState(callback: (state: WebLlmEngineState) => void): () => void {
@@ -53,6 +77,50 @@ export function subscribeWebLlmState(callback: (state: WebLlmEngineState) => voi
     const androidLlm = getNativeAndroidLlmPlugin();
     if (androidLlm) {
       bridgeSubscribed = true;
+      androidLlm.addListener?.('modelDownloadProgress', (ev) => {
+        if (ev?.stage === 'downloading') {
+          const dl = typeof ev.downloadedBytes === 'number' && ev.downloadedBytes > 0
+            ? formatModelProgressSize(ev.downloadedBytes)
+            : '';
+          const tot = typeof ev.totalBytes === 'number' && ev.totalBytes > 0
+            ? ` / ${formatModelProgressSize(ev.totalBytes)}`
+            : '';
+          updateState({
+            isReady: false,
+            isLoading: true,
+            progressPercent: ev.progress ?? 0,
+            progressText: dl
+              ? `Downloading Qwen 2.5 1.5B (${dl}${tot})…`
+              : 'Downloading Qwen 2.5 1.5B AI brain…',
+            modelName: 'Qwen2.5 1.5B (Android On-Device)',
+          });
+        } else if (ev?.stage === 'loading') {
+          updateState({
+            isReady: false,
+            isLoading: true,
+            progressPercent: 100,
+            progressText: 'Loading Qwen 2.5 1.5B into memory…',
+            modelName: 'Qwen2.5 1.5B (Android On-Device)',
+          });
+        } else if (ev?.stage === 'ready') {
+          updateState({
+            isReady: true,
+            isLoading: false,
+            progressPercent: 100,
+            progressText: 'Qwen 2.5 1.5B ready',
+            modelName: 'Qwen2.5 1.5B (Android On-Device)',
+          });
+        } else if (ev?.stage === 'error') {
+          updateState({
+            isReady: false,
+            isLoading: false,
+            progressPercent: 0,
+            error: 'AI model download paused — tap Download LLM to resume',
+            progressText: 'AI model download paused',
+            modelName: 'Qwen2.5 1.5B (Android On-Device)',
+          });
+        }
+      });
       void androidLlm
         .isReady()
         .then((res) => {
@@ -61,8 +129,8 @@ export function subscribeWebLlmState(callback: (state: WebLlmEngineState) => voi
               isReady: true,
               isLoading: false,
               progressPercent: 100,
-              progressText: 'Bundled Qwen2.5 0.5B ready',
-              modelName: 'Qwen2.5 0.5B (Android On-Device)',
+              progressText: 'Qwen 2.5 1.5B ready',
+              modelName: 'Qwen2.5 1.5B (Android On-Device)',
             });
           }
         })
@@ -90,13 +158,13 @@ export function initWebLlmEngine(trigger: 'review-start' | 'browser-start'): Pro
   const loading = androidLlm && !bridge?.startEmbeddedLlm
     ? Promise.all([androidLlm.initModel(), refreshSalaryRate().catch(() => undefined)]).then(([res]) => {
         if (version !== sessionVersion) throw new Error('AutoApply startup cancelled.');
-        if (!res?.ready) throw new Error('Failed to load bundled Android GGUF model.');
+        if (!res?.ready) throw new Error('Failed to load Android Qwen 2.5 1.5B model.');
         updateState({
           isReady: true,
           isLoading: false,
           progressPercent: 100,
-          progressText: 'Bundled Qwen2.5 0.5B ready',
-          modelName: 'Qwen2.5 0.5B (Android On-Device)',
+          progressText: 'Qwen 2.5 1.5B ready',
+          modelName: 'Qwen2.5 1.5B (Android On-Device)',
         });
       })
     : Promise.all([bridge!.startEmbeddedLlm!(), refreshSalaryRate().catch(() => undefined)]).then(([state]) => {
