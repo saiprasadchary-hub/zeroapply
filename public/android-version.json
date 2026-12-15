@@ -1,6 +1,6 @@
 {
-  "versionCode": 14,
-  "versionName": "1.4.5",
+  "versionCode": 15,
+  "versionName": "1.4.6",
   "apkUrl": "https://github.com/saiprasadchary-hub/zeroapply/releases/download/android-latest/zeroapply-latest.apk",
-  "notes": "Updated ZeroApply metallic Silver Crystal app logo across launcher, splash screen, and web."
+  "notes": "Live notification bar update progress tracker (with MB, speed, ETA & tap-to-install) + Silver Crystal logo."
 }

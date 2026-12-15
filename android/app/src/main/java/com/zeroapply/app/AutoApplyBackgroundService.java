@@ -16,11 +16,13 @@ import androidx.core.app.NotificationCompat;
 public class AutoApplyBackgroundService extends Service {
     public static final String CHANNEL_ID = "zeroapply_background_channel";
     private static final int NOTIFICATION_ID = 4041;
+    public static volatile boolean isServiceRunning = false;
     private PowerManager.WakeLock wakeLock;
 
     @Override
     public void onCreate() {
         super.onCreate();
+        isServiceRunning = true;
         createNotificationChannel();
         PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
         if (pm != null) {
@@ -38,6 +40,16 @@ public class AutoApplyBackgroundService extends Service {
         String body = intent != null && intent.hasExtra("body")
             ? intent.getStringExtra("body")
             : "Running applications & Local AI in the background";
+        String channelId = intent != null && intent.hasExtra("channelId")
+            ? intent.getStringExtra("channelId")
+            : CHANNEL_ID;
+        int notifId = intent != null
+            ? intent.getIntExtra("notificationId", NOTIFICATION_ID)
+            : NOTIFICATION_ID;
+        int smallIcon = intent != null
+            ? intent.getIntExtra("smallIcon", R.mipmap.ic_launcher)
+            : R.mipmap.ic_launcher;
+        boolean showProgress = intent != null && intent.getBooleanExtra("showProgress", false);
 
         Intent openIntent = new Intent(this, MainActivity.class);
         openIntent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
@@ -48,25 +60,33 @@ public class AutoApplyBackgroundService extends Service {
             PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
         );
 
-        Notification notification = new NotificationCompat.Builder(this, CHANNEL_ID)
+        NotificationCompat.Builder builder = new NotificationCompat.Builder(this, channelId)
             .setContentTitle(title)
             .setContentText(body)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(smallIcon)
             .setOngoing(true)
+            .setOnlyAlertOnce(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
-            .setContentIntent(pendingIntent)
-            .build();
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setContentIntent(pendingIntent);
+
+        if (showProgress) {
+            builder.setProgress(100, 0, true);
+        }
+
+        Notification notification = builder.build();
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
+            startForeground(notifId, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
         } else {
-            startForeground(NOTIFICATION_ID, notification);
+            startForeground(notifId, notification);
         }
         return START_STICKY;
     }
 
     @Override
     public void onDestroy() {
+        isServiceRunning = false;
         if (wakeLock != null && wakeLock.isHeld()) {
             try {
                 wakeLock.release();

@@ -10,15 +10,27 @@ interface RemoteAndroidVersion {
 
 interface AppUpdaterPluginApi {
   getAppVersion: () => Promise<{ versionCode: number; versionName: string; packageName: string }>;
-  downloadAndInstall: (opts: { apkUrl: string }) => Promise<{
+  downloadAndInstall: (opts: { apkUrl: string; versionName?: string }) => Promise<{
     started?: boolean;
     needsInstallPermission?: boolean;
     alreadyDownloading?: boolean;
   }>;
   addListener?: (
     eventName: 'downloadProgress',
-    cb: (data: { progress?: number }) => void
+    cb: (data: {
+      progress?: number;
+      downloadedBytes?: number;
+      totalBytes?: number;
+      speedBytesPerSec?: number;
+    }) => void
   ) => Promise<{ remove: () => Promise<void> }> | { remove: () => void };
+}
+
+function formatByteSize(bytes: number): string {
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  const mb = bytes / (1024 * 1024);
+  if (mb < 1024) return `${Math.round(mb)} MB`;
+  return `${(mb / 1024).toFixed(2)} GB`;
 }
 
 function isAndroidNativeApp(): boolean {
@@ -45,6 +57,11 @@ export const AppUpdateBanner: React.FC = () => {
   const [dismissed, setDismissed] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [progress, setProgress] = useState<number | null>(null);
+  const [downloadMetrics, setDownloadMetrics] = useState<{
+    downloadedBytes: number;
+    totalBytes: number;
+    speedBytesPerSec: number;
+  } | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
   useEffect(() => {
@@ -58,6 +75,13 @@ export const AppUpdateBanner: React.FC = () => {
       const maybePromise = plugin.addListener('downloadProgress', (ev) => {
         if (!cancelled && typeof ev?.progress === 'number') {
           setProgress(ev.progress);
+          if (typeof ev.downloadedBytes === 'number' && typeof ev.totalBytes === 'number') {
+            setDownloadMetrics({
+              downloadedBytes: ev.downloadedBytes,
+              totalBytes: ev.totalBytes,
+              speedBytesPerSec: ev.speedBytesPerSec || 0,
+            });
+          }
         }
       });
       if (typeof (maybePromise as Promise<{ remove: () => Promise<void> }>).then === 'function') {
@@ -118,9 +142,13 @@ export const AppUpdateBanner: React.FC = () => {
     }
     setDownloading(true);
     setProgress(null);
+    setDownloadMetrics(null);
     setStatusMessage(null);
     try {
-      const res = await plugin.downloadAndInstall({ apkUrl: updateInfo.apkUrl });
+      const res = await plugin.downloadAndInstall({
+        apkUrl: updateInfo.apkUrl,
+        versionName: updateInfo.versionName,
+      });
       if (res?.needsInstallPermission) {
         setStatusMessage("Allow 'Install unknown apps' in Settings, then tap Update Now.");
       } else if (res?.started) {
@@ -165,6 +193,29 @@ export const AppUpdateBanner: React.FC = () => {
           <X size={15} />
         </button>
       </div>
+
+      {downloading && (
+        <div className="mt-2.5 space-y-1">
+          <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+            <div
+              className="h-full rounded-full bg-gradient-to-r from-cyan-400 to-emerald-400 transition-all duration-300"
+              style={{ width: `${Math.max(4, progress ?? 6)}%` }}
+            />
+          </div>
+          <div className="flex items-center justify-between text-[10px] font-mono text-slate-300">
+            <span>
+              {downloadMetrics && downloadMetrics.totalBytes > 0
+                ? `${formatByteSize(downloadMetrics.downloadedBytes)} / ${formatByteSize(downloadMetrics.totalBytes)}`
+                : 'Downloading in notification tray...'}
+            </span>
+            <span>
+              {downloadMetrics && downloadMetrics.speedBytesPerSec > 20_000
+                ? `${formatByteSize(downloadMetrics.speedBytesPerSec)}/s • ${progress ?? 0}%`
+                : `${progress ?? 0}%`}
+            </span>
+          </div>
+        </div>
+      )}
 
       <div className="mt-2.5 flex items-center justify-end gap-2">
         <button
