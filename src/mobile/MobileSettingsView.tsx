@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { RefreshCw, Cpu, ShieldCheck, LogOut, Palette, MousePointer2, Bot, ChevronDown, Check, RotateCcw, Download, Smartphone, Sparkles, MessageSquare, Send, LoaderCircle, Trash2, Mic, Volume2, FolderOpen, ArrowLeft } from 'lucide-react';
+import { RefreshCw, Cpu, ShieldCheck, LogOut, Palette, MousePointer2, Bot, ChevronDown, Check, RotateCcw, Download, Smartphone, Sparkles, MessageSquare, Send, Trash2, Mic, Volume2, FolderOpen, ArrowLeft, Copy } from 'lucide-react';
+import { ChatMessageContent, copyTextSafely } from './ChatMessageContent';
 import type { PersonaData, ApplyMode } from '../types';
 import { useAuth } from '../auth/AuthContext';
 import { FirebaseCloudSync } from '../services/firebase/cloudSyncService';
@@ -351,9 +352,9 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
 
   useEffect(() => {
     if (chatOpen) {
-      chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+      chatEndRef.current?.scrollIntoView({ behavior: chatSending ? 'auto' : 'smooth' });
     }
-  }, [chatMessages, chatOpen]);
+  }, [chatMessages, chatOpen, chatSending]);
 
   // Pre-warm the on-device LLM while the user types their first chat message
   useEffect(() => {
@@ -380,26 +381,44 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
     }
   }, []);
 
-  const wantsLongReply = (promptText: string): boolean =>
-    /\b(code|html|css|js|javascript|typescript|python|java|react|website|webpage|app|calculator|script|write|create|build|generate|draft|cover\s*letter|essay|email|resume|summary|explain|steps|guide|detailed|full|long|list|compare)\b/i.test(
+  const isCodingPrompt = (promptText: string): boolean =>
+    /\b(code|html|css|js|javascript|typescript|ts|jsx|tsx|python|java|c\+\+|cpp|sql|react|node|website|webpage|app|calculator|script|function|component|snippet|program|fix\s+bug|debug|algorithm|api)\b/i.test(
       promptText
-    ) || promptText.length > 90;
-
-  const buildResumeSystemPrompt = (longReply: boolean): string => {
-    const lengthGuide = longReply
-      ? 'Give a complete, well-structured, working answer without cutting off.'
-      : 'Reply clearly and concisely.';
-    if (!useResumeContext) {
-      return `You are ZeroApply Local AI. ${lengthGuide}`;
-    }
-    const skills = (persona.techStack || []).slice(0, 12).join(', ');
-    const roles = (persona.targetRoles || []).slice(0, 5).join(', ');
-    const exp = persona.experienceYears ? `${persona.experienceYears} years` : 'Fresher';
-    return (
-      `You are ZeroApply Local AI helping ${persona.fullName || 'the user'} ` +
-      `(${exp}, ${persona.location || 'India'}, Skills: ${skills || 'Software'}, Target Roles: ${roles || 'Engineer'}). ` +
-      lengthGuide
     );
+
+  const wantsLongReply = (promptText: string): boolean =>
+    isCodingPrompt(promptText) ||
+    /\b(write|create|build|generate|draft|cover\s*letter|essay|email|resume|summary|explain|steps|guide|detailed|full|long|list|compare|interview)\b/i.test(
+      promptText
+    ) ||
+    promptText.length > 90;
+
+  const buildResumeSystemPrompt = (longReply: boolean, codingRequest: boolean): string => {
+    const styleRule = codingRequest
+      ? 'Put complete working code inside a fenced markdown block with the language tag (e.g. ```html or ```python). Keep explanation ultra-brief and clean.'
+      : longReply
+      ? 'Answer with clear headings or concise bullet points, bold key takeaways, and be thorough yet fast to read.'
+      : 'Answer directly, smartly, and concisely using bullet points or bold key facts when helpful.';
+
+    const resumeSnippet = useResumeContext
+      ? (() => {
+          const skills = (persona.techStack || []).slice(0, 14).join(', ');
+          const roles = (persona.targetRoles || []).slice(0, 5).join(', ');
+          const exp = persona.experienceYears ? `${persona.experienceYears} years` : 'Fresher (0 years)';
+          const workPref = persona.workPreference || 'Flexible';
+          const summary = (persona.summary || '').trim().slice(0, 260);
+          return (
+            ` Candidate profile: Name=${persona.fullName || 'Applicant'}, Exp=${exp}, Location=${persona.location || 'India'}, Work=${workPref}` +
+            (skills ? `, Skills=${skills}` : '') +
+            (roles ? `, TargetRoles=${roles}` : '') +
+            (summary ? `, Summary=${summary}` : '') +
+            '.'
+          );
+        })()
+      : '';
+
+    // Keep system prefix deterministic across turns so native llama.cpp reuses the KV cache!
+    return `You are ZeroApply Local AI, a fast and smart assistant.${resumeSnippet} ${styleRule}`;
   };
 
   const handleVoiceInput = () => {
@@ -503,8 +522,8 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
     try {
       await androidLlm.resetToDefaultModel();
       setCustomModelName(null);
-      setHealthText('Restored default Qwen 2.5 0.5B GGUF');
-      onSaveToast('Restored default Qwen 2.5 0.5B');
+      setHealthText('Restored default Qwen 2.5 1.5B GGUF');
+      onSaveToast('Restored default Qwen 2.5 1.5B');
     } catch (err) {
       onSaveToast(err instanceof Error ? err.message : 'Reset failed');
     } finally {
@@ -542,29 +561,49 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
     ).Capacitor?.Plugins?.LocalLlm;
 
     let streamHandle: { remove: () => Promise<void> | void } | null = null;
+    let streamBuffer = '';
+    let flushRaf = 0;
+    const flushStreamedTokens = () => {
+      flushRaf = 0;
+      if (!streamBuffer) return;
+      const chunk = streamBuffer;
+      streamBuffer = '';
+      setChatMessages((prev) =>
+        prev.map((m) => (m.id === replyId ? { ...m, text: m.text + chunk } : m))
+      );
+    };
+
     try {
+      const coding = isCodingPrompt(prompt);
+      const isLong = wantsLongReply(prompt);
+      const targetMaxTokens = coding ? 960 : isLong ? 560 : 200;
+
       if (androidLlm?.generateStream && androidLlm.addListener) {
         const requestId = `chat_${Date.now()}`;
         setChatMessages((prev) => [...prev, { id: replyId, role: 'assistant', text: '' }]);
         const listener = androidLlm.addListener('llmToken', (ev) => {
           if (ev?.requestId !== requestId || !ev.token) return;
-          setChatMessages((prev) =>
-            prev.map((m) => (m.id === replyId ? { ...m, text: m.text + ev.token } : m))
-          );
+          streamBuffer += ev.token;
+          if (!flushRaf) {
+            flushRaf = window.requestAnimationFrame(flushStreamedTokens);
+          }
         });
         streamHandle =
           typeof (listener as Promise<{ remove: () => Promise<void> }>).then === 'function'
             ? await (listener as Promise<{ remove: () => Promise<void> }>)
             : (listener as { remove: () => void });
 
-        const isLong = wantsLongReply(prompt);
-        const targetMaxTokens = isLong ? 768 : 160;
-        const sys = buildResumeSystemPrompt(isLong);
+        const sys = buildResumeSystemPrompt(isLong, coding);
         const historyTurns = recentHistory
           .map((m) => `<|im_start|>${m.role}\n${m.text}<|im_end|>\n`)
           .join('');
         const fullPrompt = `<|im_start|>system\n${sys}<|im_end|>\n${historyTurns}<|im_start|>user\n${prompt}<|im_end|>\n<|im_start|>assistant\n`;
         const res = await androidLlm.generateStream({ prompt: fullPrompt, maxTokens: targetMaxTokens, requestId });
+        if (flushRaf) {
+          window.cancelAnimationFrame(flushRaf);
+          flushRaf = 0;
+        }
+        streamBuffer = '';
         const finalClean = (res?.text || '').trim() || 'I could not generate a response.';
         setChatMessages((prev) =>
           prev.map((m) => (m.id === replyId ? { ...m, text: finalClean } : m))
@@ -578,11 +617,9 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
           .map((m) => `${m.role === 'user' ? 'User' : 'Assistant'}: ${m.text}`)
           .join('\n');
         const contextualPrompt = historyText ? `${historyText}\nUser: ${prompt}` : prompt;
-        const isLong = wantsLongReply(prompt);
-        const targetMaxTokens = isLong ? 768 : 160;
         reply = await generateWebLlmResponse(
           contextualPrompt,
-          buildResumeSystemPrompt(isLong),
+          buildResumeSystemPrompt(isLong, coding),
           0.3,
           targetMaxTokens
         );
@@ -606,6 +643,7 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
         return [...prev, { id: `e-${Date.now()}`, role: 'assistant', text: `Error: ${msg}` }];
       });
     } finally {
+      if (flushRaf) window.cancelAnimationFrame(flushRaf);
       if (streamHandle) void streamHandle.remove();
       setChatSending(false);
     }
@@ -868,36 +906,76 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
               </header>
 
               {/* Full-Height Scrollable Conversation */}
-              <div className="flex-1 min-h-0 overflow-y-auto px-4 py-4 flex flex-col gap-3">
-                {chatMessages.map((m) => (
-                  <div
-                    key={m.id}
-                    className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 text-[13px] leading-relaxed whitespace-pre-wrap shadow-2xs ${
-                      m.role === 'user'
-                        ? 'self-end bg-[#0F172A] text-white rounded-br-sm'
-                        : 'self-start bg-white border border-slate-200/80 text-slate-900 rounded-bl-sm'
-                    }`}
-                  >
-                    <span>{m.text}</span>
-                    {m.role === 'assistant' && m.text && (
-                      <button
-                        type="button"
-                        onClick={() => handleSpeakText(m.text)}
-                        className="ml-2 inline-flex align-middle text-slate-400 hover:text-cyan-700 cursor-pointer"
-                        title="Read aloud"
-                        aria-label="Read aloud"
+              <div className="flex-1 min-h-0 overflow-y-auto px-3.5 py-4 flex flex-col gap-3">
+                {chatMessages.map((m, idx) => {
+                  const isLastAssistant =
+                    m.role === 'assistant' && idx === chatMessages.length - 1;
+                  const isWaitingFirstToken = isLastAssistant && chatSending && !m.text;
+                  const isActivelyStreaming = isLastAssistant && chatSending && Boolean(m.text);
+
+                  if (m.role === 'user') {
+                    return (
+                      <div
+                        key={m.id}
+                        className="max-w-[85%] self-end rounded-2xl rounded-br-sm bg-[#0F172A] px-3.5 py-2.5 text-[13px] leading-relaxed text-white whitespace-pre-wrap shadow-2xs select-text"
                       >
-                        <Volume2 size={13} />
-                      </button>
-                    )}
-                  </div>
-                ))}
-                {chatSending && (
-                  <div className="self-start rounded-2xl rounded-bl-sm bg-white border border-slate-200/80 px-3.5 py-2.5 text-xs text-slate-600 flex items-center gap-2">
-                    <LoaderCircle size={14} className="animate-spin text-cyan-600" />
-                    <span>Thinking locally...</span>
-                  </div>
-                )}
+                        {m.text}
+                      </div>
+                    );
+                  }
+
+                  return (
+                    <div
+                      key={m.id}
+                      className="max-w-[94%] self-start rounded-2xl rounded-bl-sm bg-white border border-slate-200/90 px-3.5 py-2.5 shadow-2xs"
+                    >
+                      {isWaitingFirstToken ? (
+                        <div className="flex items-center gap-2 py-0.5 text-xs font-medium text-slate-600">
+                          <span className="inline-flex gap-1">
+                            <span className="h-1.5 w-1.5 rounded-full bg-cyan-600 animate-bounce [animation-delay:-0.2s]" />
+                            <span className="h-1.5 w-1.5 rounded-full bg-cyan-600 animate-bounce [animation-delay:-0.1s]" />
+                            <span className="h-1.5 w-1.5 rounded-full bg-cyan-600 animate-bounce" />
+                          </span>
+                          <span>Thinking locally...</span>
+                        </div>
+                      ) : (
+                        <>
+                          <ChatMessageContent
+                            text={m.text}
+                            isStreaming={isActivelyStreaming}
+                            onCopyToast={onSaveToast}
+                          />
+                          {!isActivelyStreaming && m.text && (
+                            <div className="mt-2 pt-1.5 border-t border-slate-100 flex items-center gap-3 text-[11px] font-semibold text-slate-500">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  void copyTextSafely(m.text).then((ok) => {
+                                    if (ok) onSaveToast('Reply copied');
+                                  });
+                                }}
+                                className="inline-flex items-center gap-1 hover:text-cyan-700 cursor-pointer"
+                                aria-label="Copy reply"
+                              >
+                                <Copy size={12} />
+                                <span>Copy</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleSpeakText(m.text)}
+                                className="inline-flex items-center gap-1 hover:text-cyan-700 cursor-pointer"
+                                aria-label="Read aloud"
+                              >
+                                <Volume2 size={12} />
+                                <span>Listen</span>
+                              </button>
+                            </div>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  );
+                })}
                 <div ref={chatEndRef} />
               </div>
 
