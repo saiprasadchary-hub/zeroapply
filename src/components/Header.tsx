@@ -28,11 +28,11 @@ export const Header: React.FC<HeaderProps> = ({ activeTab, setActiveTab, attenti
         <div className="flex items-center gap-2.5 shrink-0">
           <img
             src={logoImg}
-            alt="ZeroApply Logo"
+            alt="Cosmic Apply Logo"
             className="w-7 h-7 sm:w-8 sm:h-8 object-contain shrink-0"
           />
           <span className="font-black text-base sm:text-lg md:text-xl tracking-tight text-zinc-900 font-sans">
-            ZeroApply
+            Cosmic Apply
           </span>
         </div>
 

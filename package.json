@@ -2,8 +2,8 @@
   "name": "zeroapply",
   "private": true,
   "version": "1.0.0",
-  "description": "ZeroApply High-Output Persona Management Desktop App",
-  "author": "ZeroApply Team",
+  "description": "Cosmic Apply High-Output Persona Management Desktop App",
+  "author": "Cosmic Apply Team",
   "engines": {
     "node": ">=22.13.0",
     "npm": ">=10"
@@ -58,7 +58,7 @@
   },
   "build": {
     "appId": "com.zeroapply.app",
-    "productName": "ZeroApply",
+    "productName": "Cosmic Apply",
     "npmRebuild": false,
     "directories": {
       "output": "release_build"
@@ -86,14 +86,14 @@
       "allowToChangeInstallationDirectory": false,
       "createDesktopShortcut": "always",
       "createStartMenuShortcut": true,
-      "shortcutName": "ZeroApply",
-      "artifactName": "ZeroApply-${version}-Setup-${arch}.exe",
+      "shortcutName": "Cosmic Apply",
+      "artifactName": "CosmicApply-${version}-Setup-${arch}.exe",
       "installerIcon": "public/logo.ico",
       "uninstallerIcon": "public/logo.ico",
       "installerHeaderIcon": "public/logo.ico",
       "runAfterFinish": true
     },
-    "executableName": "ZeroApply",
+    "executableName": "Cosmic Apply",
     "asarUnpack": [
       "node_modules/node-llama-cpp/bins",
       "node_modules/node-llama-cpp/llama/localBuilds",
@@ -121,7 +121,7 @@
         "zip"
       ],
       "hardenedRuntime": true,
-      "artifactName": "ZeroApply-${version}-${arch}.${ext}"
+      "artifactName": "CosmicApply-${version}-${arch}.${ext}"
     }
   },
   "dependencies": {

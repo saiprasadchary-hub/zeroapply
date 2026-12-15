@@ -227,7 +227,7 @@ const MainDashboard: React.FC = () => {
         sendMobileSystemNotification({
           title: `Question Needs Answer • ${detail.companyName || 'Job Application'}`,
           body: detail.question,
-          subText: 'Tap to answer & teach ZeroApply',
+          subText: 'Tap to answer & teach Cosmic Apply',
           tapTab: 'qa',
         });
       }
@@ -267,7 +267,7 @@ const MainDashboard: React.FC = () => {
       if (user?.uid) {
         void FirebaseCloudSync.saveQuestionMemory(q, a, user.uid);
       }
-      triggerToast('Saved! ZeroApply will use this answer automatically next time.');
+      triggerToast('Saved! Cosmic Apply will use this answer automatically next time.');
     };
     window.addEventListener('zeroapply_unanswered_recorded', onRecorded);
     window.addEventListener('zeroapply_application_logged', onAppLogged);
@@ -479,7 +479,7 @@ const AppContent: React.FC = () => {
             <Bot size={24} className="text-emerald-400" />
           </div>
         </div>
-        <p className="text-xs font-medium text-zinc-500 animate-pulse">Initializing ZeroApply...</p>
+        <p className="text-xs font-medium text-zinc-500 animate-pulse">Initializing Cosmic Apply...</p>
       </div>
     );
   }
@@ -517,7 +517,7 @@ export const App: React.FC = () => {
     return (
       <div className="min-h-screen w-screen bg-slate-900 flex flex-col items-center justify-center p-4 gap-3">
         <div className="flex items-center gap-3 text-white text-xs">
-          <span className="font-bold">ZeroApply Mobile Liquid Glass (390×844)</span>
+          <span className="font-bold">Cosmic Apply Mobile Liquid Glass (390×844)</span>
           <a href="/" className="px-3 py-1 rounded-full bg-white/15 hover:bg-white/25 font-semibold">
             Switch to Desktop
           </a>
@@ -525,7 +525,7 @@ export const App: React.FC = () => {
         <div className="w-[390px] h-[844px] max-h-[calc(100vh-72px)] rounded-[40px] border-[8px] border-slate-800 shadow-2xl overflow-hidden bg-white">
           <iframe
             src="/"
-            title="ZeroApply Mobile Preview"
+            title="Cosmic Apply Mobile Preview"
             className="w-full h-full border-0"
           />
         </div>

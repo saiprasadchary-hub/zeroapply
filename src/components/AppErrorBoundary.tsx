@@ -52,7 +52,7 @@ export class AppErrorBoundary extends React.Component<React.PropsWithChildren, A
           <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-100 text-amber-700">
             <AlertTriangle size={28} />
           </div>
-          <h1 className="mt-5 text-xl font-bold">ZeroApply recovered from an interface error</h1>
+          <h1 className="mt-5 text-xl font-bold">Cosmic Apply recovered from an interface error</h1>
           <p className="mt-2 text-sm leading-6 text-zinc-600">
             Your saved profile and browser login session are safe. Retry the interface first, or reload the app if the problem returns.
           </p>
@@ -70,7 +70,7 @@ export class AppErrorBoundary extends React.Component<React.PropsWithChildren, A
               onClick={() => window.location.reload()}
               className="inline-flex items-center gap-2 rounded-xl border border-zinc-300 bg-white px-4 py-2.5 text-xs font-bold hover:bg-zinc-100"
             >
-              <RefreshCw size={14} /> Reload ZeroApply
+              <RefreshCw size={14} /> Reload Cosmic Apply
             </button>
           </div>
         </section>

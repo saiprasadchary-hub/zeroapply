@@ -378,7 +378,7 @@ export const SubmissionCheck: React.FC = () => {
                 <Sparkles size={15} className="text-amber-600 shrink-0" />
                 <div>
                   <h2 className="text-xs font-black text-amber-950 uppercase tracking-wider">
-                    Teach ZeroApply ({pendingUnanswered.length} Skipped Question{pendingUnanswered.length === 1 ? '' : 's'})
+                    Teach Cosmic Apply ({pendingUnanswered.length} Skipped Question{pendingUnanswered.length === 1 ? '' : 's'})
                   </h2>
                   <p className="text-[11px] text-amber-800">
                     Answer once with full info — AutoApply reuses it (and extracts subparts like Last Name or City) automatically next time.

@@ -151,7 +151,7 @@ export function initWebLlmEngine(trigger: 'review-start' | 'browser-start'): Pro
   const bridge = typeof window === 'undefined' ? undefined : window.zeroApply;
   const androidLlm = getNativeAndroidLlmPlugin();
   if (!bridge?.startEmbeddedLlm && !androidLlm) {
-    return Promise.reject(new Error('Built-in AI is available in the ZeroApply app.'));
+    return Promise.reject(new Error('Built-in AI is available in the Cosmic Apply app.'));
   }
   const version = ++sessionVersion;
   updateState({ ...currentState, isLoading: true, error: undefined, progressText: 'Loading built-in AI…' });
@@ -204,7 +204,7 @@ export async function generateWebLlmResponse(prompt: string, systemPrompt = '', 
   await ensureEmbeddedModelReady();
   const generate = typeof window === 'undefined' ? undefined : window.zeroApply?.generateEmbeddedLlm;
   const androidLlm = getNativeAndroidLlmPlugin();
-  if (!generate && !androidLlm) throw new Error('Built-in AI requires the ZeroApply app.');
+  if (!generate && !androidLlm) throw new Error('Built-in AI requires the Cosmic Apply app.');
   const version = sessionVersion;
   const acceptedImages = currentState.supportsVision === true ? images : undefined;
   const id = beginInference(currentState.modelName || 'Local AI', Boolean(acceptedImages?.length));

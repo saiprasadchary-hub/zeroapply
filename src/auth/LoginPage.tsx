@@ -89,11 +89,11 @@ export const LoginPage: React.FC = () => {
           <div className="flex items-center gap-3">
             <img
               src={logoImg}
-              alt="ZeroApply Logo"
+              alt="Cosmic Apply Logo"
               className="w-9 h-9 sm:w-10 sm:h-10 object-contain shrink-0"
             />
             <span className="font-black text-2xl tracking-tight text-zinc-900 font-sans">
-              ZeroApply
+              Cosmic Apply
             </span>
           </div>
 
@@ -148,11 +148,11 @@ export const LoginPage: React.FC = () => {
               <div className="flex items-center gap-2.5 mb-2">
                 <img
                   src={logoImg}
-                  alt="ZeroApply Logo"
+                  alt="Cosmic Apply Logo"
                   className="w-9 h-9 sm:w-10 sm:h-10 object-contain shrink-0"
                 />
                 <span className="font-black text-2xl sm:text-3xl tracking-tight text-zinc-900 font-sans">
-                  Zero<span className="text-emerald-600">Apply</span>
+                  Cosmic <span className="text-emerald-600">Apply</span>
                 </span>
               </div>
 

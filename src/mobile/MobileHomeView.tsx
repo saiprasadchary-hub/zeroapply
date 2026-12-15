@@ -290,7 +290,7 @@ export const MobileHomeView: React.FC<MobileHomeViewProps> = ({
             <Sparkles size={18} className="text-[#0F172A] dark:text-[#34d399]" />
           </div>
           <div>
-            <h1 className="text-base font-bold text-[#09090B] leading-tight">ZeroApply</h1>
+            <h1 className="text-base font-bold text-[#09090B] leading-tight">Cosmic Apply</h1>
             <p className="font-mono text-[11px] text-slate-600">{llmLabel}</p>
           </div>
         </div>
@@ -1263,7 +1263,7 @@ export const MobileHomeView: React.FC<MobileHomeViewProps> = ({
                       }`}
                   >
                     <p className="text-xs font-bold text-slate-900">In-app browser</p>
-                    <p className="text-[10px] text-slate-600">ZeroApply Agent Browser</p>
+                    <p className="text-[10px] text-slate-600">Cosmic Apply Agent Browser</p>
                   </button>
                   <button
                     type="button"

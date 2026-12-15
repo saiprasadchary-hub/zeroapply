@@ -1,6 +1,6 @@
 {
-  "name": "ZeroApply — AI Job Auto-Apply",
-  "short_name": "ZeroApply",
+  "name": "Cosmic Apply — AI Job Auto-Apply",
+  "short_name": "Cosmic Apply",
   "description": "Local-first AI job application assistant with on-device resume parsing and Liquid Glass mobile UI.",
   "start_url": "/",
   "display": "standalone",

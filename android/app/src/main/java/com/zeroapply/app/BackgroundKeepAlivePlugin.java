@@ -65,9 +65,9 @@ public class BackgroundKeepAlivePlugin extends Plugin {
 
     @PluginMethod
     public void showSystemNotification(PluginCall call) {
-        String title = call.getString("title", "ZeroApply");
+        String title = call.getString("title", "Cosmic Apply");
         String body = call.getString("body", "");
-        String subText = call.getString("subText", "ZeroApply Alert");
+        String subText = call.getString("subText", "Cosmic Apply Alert");
         String tapTab = call.getString("tapTab", "");
         int id = call.getInt("id", (int) (System.currentTimeMillis() & 0x7FFFFFFF));
 
@@ -87,7 +87,7 @@ public class BackgroundKeepAlivePlugin extends Plugin {
 
     @PluginMethod
     public void startBackgroundService(PluginCall call) {
-        String title = call.getString("title", "ZeroApply AutoApply Active");
+        String title = call.getString("title", "Cosmic Apply AutoApply Active");
         String body = call.getString("body", "Running applications & Local AI in the background");
         Intent intent = new Intent(getContext(), AutoApplyBackgroundService.class);
         intent.putExtra("title", title);

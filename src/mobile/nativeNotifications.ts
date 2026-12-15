@@ -45,7 +45,7 @@ export function sendMobileSystemNotification(opts: {
       id: opts.id ?? Math.floor((Date.now() % 1_000_000) + Math.random() * 1000),
       title: opts.title,
       body: opts.body,
-      subText: opts.subText || 'ZeroApply',
+      subText: opts.subText || 'Cosmic Apply',
       tapTab: opts.tapTab || '',
     }).catch(() => {});
     return;

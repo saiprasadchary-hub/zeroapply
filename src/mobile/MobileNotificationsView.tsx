@@ -94,7 +94,7 @@ export const MobileNotificationsView: React.FC<MobileNotificationsViewProps> = (
       return next;
     });
     setRefreshTick((t) => t + 1);
-    onSaveToast('Saved! ZeroApply will answer this automatically next time.');
+    onSaveToast('Saved! Cosmic Apply will answer this automatically next time.');
   };
 
   const handleClearMemory = () => {
@@ -153,7 +153,7 @@ export const MobileNotificationsView: React.FC<MobileNotificationsViewProps> = (
                 <div className="flex items-center justify-between px-1">
                   <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-amber-800">
                     <Sparkles size={13} className="text-amber-600" />
-                    Teach ZeroApply ({unanswered.length} Skipped Question{unanswered.length === 1 ? '' : 's'})
+                    Teach Cosmic Apply ({unanswered.length} Skipped Question{unanswered.length === 1 ? '' : 's'})
                   </span>
                   <span className="font-mono text-[10px] text-slate-500">Auto-answers next jobs</span>
                 </div>
@@ -218,7 +218,7 @@ export const MobileNotificationsView: React.FC<MobileNotificationsViewProps> = (
                       </button>
                     </div>
                     <p className="text-[10px] text-slate-500">
-                      Tip: Save full details once — ZeroApply auto-extracts parts like Last Name or City when needed.
+                      Tip: Save full details once — Cosmic Apply auto-extracts parts like Last Name or City when needed.
                     </p>
                   </div>
                 ))}

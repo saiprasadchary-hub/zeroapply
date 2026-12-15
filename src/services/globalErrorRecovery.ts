@@ -40,7 +40,7 @@ export function registerGlobalErrorRecovery(onUserMessage: (message: string) => 
       severity: 'CRITICAL',
       resolved: false,
     });
-    onUserMessage('A background operation failed safely. Retry the action; reload ZeroApply if it continues.');
+    onUserMessage('A background operation failed safely. Retry the action; reload Cosmic Apply if it continues.');
   };
 
   const handleError = (event: ErrorEvent) => {

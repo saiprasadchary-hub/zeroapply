@@ -26,8 +26,8 @@ export function DesktopUpdates() {
     <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="text-xs rounded-lg border border-zinc-200 px-3 py-2 hover:bg-zinc-100">
       {state.phase === 'available' || state.phase === 'downloaded' ? 'Update available' : 'App updates'}
     </button>
-    {open && <section aria-label="ZeroApply updates" className="absolute right-0 top-full mt-2 w-72 bg-white border border-zinc-200 rounded-xl p-4 shadow-lg z-50">
-      <p className="font-semibold text-sm">ZeroApply {state.currentVersion}</p>
+    {open && <section aria-label="Cosmic Apply updates" className="absolute right-0 top-full mt-2 w-72 bg-white border border-zinc-200 rounded-xl p-4 shadow-lg z-50">
+      <p className="font-semibold text-sm">Cosmic Apply {state.currentVersion}</p>
       <p role="status" className="text-xs text-zinc-600 my-3">{state.message}</p>
       {state.phase === 'downloading' && <progress aria-label="Update download" className="w-full" max={100} value={state.progressPercent} />}
       {!state.canRestart && <p className="text-xs text-zinc-600 mb-3">Finish or stop AutoApply to download or install updates.</p>}

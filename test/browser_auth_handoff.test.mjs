@@ -66,5 +66,5 @@ test('Chrome launch failure cleans up the pending request', async () => {
 
 test('browser login cannot start from a remote app origin', async () => {
   const handoff = new BrowserAuthHandoff();
-  await assert.rejects(handoff.start('https://example.com', () => {}, () => {}), /local ZeroApply/);
+  await assert.rejects(handoff.start('https://example.com', () => {}, () => {}), /local Cosmic Apply/);
 });

@@ -39,7 +39,7 @@ final class DownloadNotificationHelper {
             "Live Downloads & Progress",
             NotificationManager.IMPORTANCE_DEFAULT
         );
-        progressChannel.setDescription("Live progress bar while downloading ZeroApply updates or AI brain");
+        progressChannel.setDescription("Live progress bar while downloading Cosmic Apply updates or AI brain");
         progressChannel.setSound(null, null);
         progressChannel.enableVibration(false);
         progressChannel.setShowBadge(false);
@@ -47,7 +47,7 @@ final class DownloadNotificationHelper {
 
         NotificationChannel readyChannel = new NotificationChannel(
             READY_CHANNEL_ID,
-            "ZeroApply Mobile Alerts",
+            "Cosmic Apply Mobile Alerts",
             NotificationManager.IMPORTANCE_HIGH
         );
         readyChannel.setDescription("Heads-up alerts for available updates, applied jobs, and questions needing your answer");
@@ -187,7 +187,7 @@ final class DownloadNotificationHelper {
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(new NotificationCompat.BigTextStyle().bigText(body))
-            .setSubText(subText != null ? subText : "ZeroApply")
+            .setSubText(subText != null ? subText : "Cosmic Apply")
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
@@ -213,7 +213,7 @@ final class DownloadNotificationHelper {
 
         String msg = reason != null && !reason.trim().isEmpty()
             ? reason.trim()
-            : "Tap to retry inside ZeroApply";
+            : "Tap to retry inside Cosmic Apply";
         NotificationCompat.Builder builder = new NotificationCompat.Builder(ctx, READY_CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_notify_error)
             .setContentTitle(title)

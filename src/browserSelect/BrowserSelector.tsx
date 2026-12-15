@@ -16,13 +16,13 @@ const OPTIONS: Array<{
   {
     value: 'own',
     title: 'In-app browser',
-    description: 'Uses the ZeroApply Agent Browser inside this app.',
+    description: 'Uses the Cosmic Apply Agent Browser inside this app.',
     icon: Monitor,
   },
   {
     value: 'agent',
     title: 'Real Chrome (recommended)',
-    description: 'Opens installed Google Chrome with a dedicated ZeroApply Chrome profile and saved logins.',
+    description: 'Opens installed Google Chrome with a dedicated Cosmic Apply Chrome profile and saved logins.',
     icon: Bot,
   },
 ];

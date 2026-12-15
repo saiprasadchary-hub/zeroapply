@@ -27,7 +27,7 @@ interface CamoufoxLaunchResult {
 export async function launchCamoufoxPage(startUrl: string): Promise<CamoufoxPage> {
   const bridge = window.zeroApply;
   if (!bridge?.launchCamoufox || !bridge.camoufoxEvaluate || !bridge.camoufoxNavigate) {
-    throw new Error('Camoufox is available only in the ZeroApply desktop app.');
+    throw new Error('Camoufox is available only in the Cosmic Apply desktop app.');
   }
 
   const launched = await bridge.launchCamoufox(startUrl) as CamoufoxLaunchResult;

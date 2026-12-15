@@ -2,7 +2,7 @@ import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
   appId: 'com.zeroapply.app',
-  appName: 'ZeroApply',
+  appName: 'Cosmic Apply',
   webDir: 'dist',
   server: {
     // Load directly from the live hosted server so updates ship automatically without rebuilding the APK.

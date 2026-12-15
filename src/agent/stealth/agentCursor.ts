@@ -1,5 +1,5 @@
 /**
- * ZeroApply Stealth - Visual Cursor Simulator
+ * Cosmic Apply Stealth - Visual Cursor Simulator
  * Injects non-blocking cubic-bezier virtual cursor with click ripples,
  * action badges, and human-like movement trajectories into the webview.
  */
@@ -46,7 +46,7 @@ function resolveBadge(badgeOrOptions?: CursorBadgeOrOptions): string {
   const raw = typeof badgeOrOptions === 'string'
     ? badgeOrOptions
     : badgeOrOptions.label || badgeOrOptions.actionBadge || '';
-  return raw.replace(/codex\s*ai/gi, 'ZeroApply AI');
+  return raw.replace(/codex\s*ai/gi, 'Cosmic Apply AI');
 }
 
 const CURSOR_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="58" height="58" viewBox="0 0 64 64" fill="none" class="za-glass-svg">
@@ -2791,7 +2791,7 @@ export function getVisualCursorScript(
     while (el.firstChild) el.removeChild(el.firstChild);
     if (text && cursorBadgeVisible) {
       let cleanText = String(text).replace(/^✦\s*/, '');
-      cleanText = cleanText.replace(/codex\s*ai/gi, 'ZeroApply AI');
+      cleanText = cleanText.replace(/codex\s*ai/gi, 'Cosmic Apply AI');
       const sp = document.createElement('span');
       sp.className = 'za-cursor-sparkle';
       sp.textContent = '✦';

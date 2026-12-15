@@ -91,7 +91,7 @@ export function BrowserGoogleLogin(): React.JSX.Element {
     history.replaceState(null, '', window.location.pathname + window.location.search);
     setComplete(true);
 
-    // Send via Chrome foreground intent:// first so Android brings ZeroApply directly to front (100% foreground privilege),
+    // Send via Chrome foreground intent:// first so Android brings Cosmic Apply directly to front (100% foreground privilege),
     // and also fire localhost callback as silent fallback.
     void fetch(activeHandoff.callback, {
       method: 'POST',
@@ -197,12 +197,12 @@ export function BrowserGoogleLogin(): React.JSX.Element {
         signal: AbortSignal.timeout(10000),
         credentials: 'omit',
       });
-      if (!response.ok) throw new Error('This sign-in request has expired. Start again in ZeroApply.');
+      if (!response.ok) throw new Error('This sign-in request has expired. Start again in Cosmic Apply.');
       history.replaceState(null, '', window.location.pathname + window.location.search);
       setComplete(true);
     } catch (cause: unknown) {
       setError(cause instanceof TypeError
-        ? 'Could not reach ZeroApply. Keep the app open and try signing in again.'
+        ? 'Could not reach Cosmic Apply. Keep the app open and try signing in again.'
         : cause && typeof cause === 'object' && 'code' in cause
           ? getFriendlyAuthErrorMessage(cause)
           : cause instanceof Error ? cause.message : 'Sign-in failed. Please try again.');
@@ -215,24 +215,24 @@ export function BrowserGoogleLogin(): React.JSX.Element {
   return (
     <main className="min-h-screen flex items-center justify-center bg-zinc-50 p-6">
       <section className="w-full max-w-md rounded-2xl border border-zinc-200 bg-white p-8 text-center shadow-sm">
-        <img src={logo} alt="ZeroApply" className="mx-auto mb-5 h-12 w-12 object-contain" />
+        <img src={logo} alt="Cosmic Apply" className="mx-auto mb-5 h-12 w-12 object-contain" />
         <h1 className="text-2xl font-bold text-zinc-900">
-          {complete ? 'Return to ZeroApply' : handoff?.isMobile && busy ? 'Opening Google Sign-In…' : 'Sign in to ZeroApply'}
+          {complete ? 'Return to Cosmic Apply' : handoff?.isMobile && busy ? 'Opening Google Sign-In…' : 'Sign in to Cosmic Apply'}
         </h1>
         <p className="mt-3 text-sm text-zinc-600" aria-live="polite">
           {complete
-            ? 'Your Google sign-in succeeded. Returning to ZeroApply automatically…'
+            ? 'Your Google sign-in succeeded. Returning to Cosmic Apply automatically…'
             : handoff?.isMobile && busy
               ? 'Redirecting straight to your Google account. You will return automatically once signed in.'
               : handoff
-                ? 'Continue with your Google account. ZeroApply will bring you back automatically.'
-                : 'This sign-in link is invalid. Start sign-in from the ZeroApply app.'}
+                ? 'Continue with your Google account. Cosmic Apply will bring you back automatically.'
+                : 'This sign-in link is invalid. Start sign-in from the Cosmic Apply app.'}
         </p>
         {error && <p role="alert" className="mt-4 text-sm text-red-700">{error}</p>}
         {complete && handoff?.isMobile && (
           <a href={buildIntentUrl(mobileReturnUrl)}
             className="mt-5 inline-block w-full rounded-xl bg-zinc-900 px-4 py-3 font-semibold text-white">
-            Return to ZeroApply App
+            Return to Cosmic Apply App
           </a>
         )}
         {!complete && handoff && (

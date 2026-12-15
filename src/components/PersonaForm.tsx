@@ -999,7 +999,7 @@ export const PersonaForm: React.FC<PersonaFormProps> = ({
                           <li><em>"How long is your notice period (in days)?"</em></li>
                         </ul>
                         <span className="mt-1 text-emerald-300 font-medium">
-                          If you are a Fresher, ZeroApply fills 0 LPA and 0 days notice automatically!
+                          If you are a Fresher, Cosmic Apply fills 0 LPA and 0 days notice automatically!
                         </span>
                       </div>
                     </div>
@@ -1448,7 +1448,7 @@ export const PersonaForm: React.FC<PersonaFormProps> = ({
                   <>
                     <img
                       src="./logo.png"
-                      alt="ZeroApply"
+                      alt="Cosmic Apply"
                       className="w-4 h-4 object-contain shrink-0"
                     />
                     <span>Review &amp; start AutoApply</span>
@@ -1468,7 +1468,7 @@ export const PersonaForm: React.FC<PersonaFormProps> = ({
                   <p className="mb-1 text-[11px] font-bold uppercase tracking-[0.16em] text-violet-700">Your reusable knowledge</p>
                   <h2 className="text-base font-black tracking-tight text-zinc-950 sm:text-lg">Memory bank</h2>
                   <p className="mt-1 text-xs leading-relaxed text-zinc-600 sm:text-sm">
-                    Keep concise facts ZeroApply can reuse when forms ask about your background, preferences, and experience.
+                    Keep concise facts Cosmic Apply can reuse when forms ask about your background, preferences, and experience.
                   </p>
                 </div>
                 <button
@@ -1495,7 +1495,7 @@ export const PersonaForm: React.FC<PersonaFormProps> = ({
             <div className="flex flex-col gap-3 border-t border-violet-100 p-4 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex items-start gap-2 text-xs leading-relaxed text-zinc-600">
                 <ShieldCheck size={15} className="mt-0.5 shrink-0 text-emerald-600" />
-                <span>You control what is stored. Leave optional or sensitive answers blank unless you want ZeroApply to reuse them.</span>
+                <span>You control what is stored. Leave optional or sensitive answers blank unless you want Cosmic Apply to reuse them.</span>
               </div>
               <button
                 type="button"

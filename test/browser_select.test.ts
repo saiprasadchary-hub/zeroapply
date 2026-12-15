@@ -15,7 +15,7 @@ const persona = fs.readFileSync('src/components/PersonaForm.tsx', 'utf8');
 
 assert.match(selector, /In-app browser/);
 assert.match(selector, /Real Chrome/);
-assert.match(selector, /dedicated ZeroApply Chrome profile/);
+assert.match(selector, /dedicated Cosmic Apply Chrome profile/);
 assert.match(persona, /<BrowserSelector/);
 assert.match(adapter, /launchChromeAgent/);
 assert.match(adapter, /chromeAgentEvaluate/);

@@ -39,10 +39,10 @@ export function getFriendlyAuthErrorMessage(error: unknown): string {
     case 'auth/popup-blocked':
       return 'Google sign-in was blocked. Allow the login window and try again.';
     case 'auth/unauthorized-domain':
-      return 'This ZeroApply installation is not authorized for Google sign-in.';
+      return 'This Cosmic Apply installation is not authorized for Google sign-in.';
     case 'auth/operation-not-allowed':
     case 'auth/configuration-not-found':
-      return 'Sign-in is temporarily unavailable. Please contact ZeroApply support.';
+      return 'Sign-in is temporarily unavailable. Please contact Cosmic Apply support.';
     case 'auth/too-many-requests':
       return 'Too many failed login attempts. Please try again in a few minutes.';
     default:

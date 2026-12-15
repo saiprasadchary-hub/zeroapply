@@ -228,7 +228,7 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
     const handleAppInstalled = () => {
       setIsInstalled(true);
       setInstallPrompt(null);
-      onSaveToast('ZeroApply Web App installed');
+      onSaveToast('Cosmic Apply Web App installed');
     };
     const handleOfflineReady = () => setOfflineReady(true);
     window.addEventListener('beforeinstallprompt', handleBeforeInstall);
@@ -418,7 +418,7 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
       : '';
 
     // Keep system prefix deterministic across turns so native llama.cpp reuses the KV cache!
-    return `You are ZeroApply Local AI, a fast and smart assistant.${resumeSnippet} ${styleRule}`;
+    return `You are Cosmic Apply Local AI, a fast and smart assistant.${resumeSnippet} ${styleRule}`;
   };
 
   const handleVoiceInput = () => {
@@ -693,7 +693,7 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
                 <h2 className="text-sm font-bold text-[#09090B] truncate">
-                  {user?.displayName || persona?.fullName || 'ZeroApply User'}
+                  {user?.displayName || persona?.fullName || 'Cosmic Apply User'}
                 </h2>
                 <span className="px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[9px] font-bold shrink-0">
                   {user?.emailVerified ? 'Verified' : isGuest ? 'Guest' : 'Signed In'}
@@ -865,7 +865,7 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5">
                       <Sparkles size={14} className="text-cyan-600 shrink-0" />
-                      <span className="text-sm font-bold text-slate-900 truncate">ZeroApply AI</span>
+                      <span className="text-sm font-bold text-slate-900 truncate">Cosmic Apply AI</span>
                     </div>
                     <p className="text-[10px] font-mono text-slate-500 truncate">
                       {customModelName || (selectedModel === 'qwen-0.5b' ? 'Qwen 2.5 0.5B • On-Device' : 'Qwen 2.5 1.5B • On-Device')}
@@ -1014,7 +1014,7 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
                     type="text"
                     value={chatInput}
                     onChange={(e) => setChatInput(e.target.value)}
-                    placeholder="Message ZeroApply AI..."
+                    placeholder="Message Cosmic Apply AI..."
                     className="flex-1 min-w-0 rounded-full border border-slate-300 bg-slate-50 px-4 py-2.5 text-sm text-slate-900 outline-none focus:border-cyan-500 focus:bg-white"
                     disabled={chatSending}
                   />

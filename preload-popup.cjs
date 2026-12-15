@@ -67,5 +67,5 @@ try {
   });
 
 } catch (error) {
-  console.error('ZeroApply preload bridge failed:', error);
+  console.error('Cosmic Apply preload bridge failed:', error);
 }

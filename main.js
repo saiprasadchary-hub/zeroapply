@@ -27,7 +27,7 @@ const useLocalOllama = !app.isPackaged && !fs.existsSync(bundledModelPath);
 const ModelService = useLocalOllama ? OllamaModelService : EmbeddedModelService;
 const embeddedModel = new ModelService({
   modelPath: bundledModelPath,
-  spawnProcess: () => utilityProcess.fork(path.join(__dirname, 'desktop', 'model-runtime.cjs'), [], { serviceName: 'ZeroApply built-in AI' }),
+  spawnProcess: () => utilityProcess.fork(path.join(__dirname, 'desktop', 'model-runtime.cjs'), [], { serviceName: 'Cosmic Apply built-in AI' }),
   notify: (state) => {
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('embedded-llm-state', state);
     desktopUpdates?.activityChanged();
@@ -65,7 +65,7 @@ const webviewRecoveryState = new WeakMap();
 const BROWSER_CACHE_SCHEMA = 'native-chromium-v1';
 const CHROME_AGENT_PROFILE_PATH = path.join(app.getPath('appData'), 'ZeroApply_Real_Chrome_Profile');
 
-app.name = 'ZeroApply';
+app.name = 'Cosmic Apply';
 app.commandLine.appendSwitch('js-flags', '--max-old-space-size=2048');
 app.commandLine.appendSwitch('disable-quic');
 app.commandLine.appendSwitch('log-level', '3');
@@ -236,7 +236,7 @@ function launchChromeAgent(startUrl) {
 async function launchChromeAgentSerial(startUrl) {
   if (!isSafeChromeAgentUrl(startUrl)) throw new Error('Chrome agent received an unsafe address.');
   const chromeExecutable = findChromeExecutable();
-  if (!chromeExecutable) throw new Error('Install Google Chrome, then try again. ZeroApply uses a separate Chrome profile to keep your agent logins saved.');
+  if (!chromeExecutable) throw new Error('Install Google Chrome, then try again. Cosmic Apply uses a separate Chrome profile to keep your agent logins saved.');
 
   if (chromeAgentConnection && chromeAgentConnection.socket.readyState === WebSocket.OPEN) {
     try {
@@ -291,7 +291,7 @@ async function launchChromeAgentSerial(startUrl) {
         chromeAgentProcess = null;
         chromeAgentPort = null;
       }
-      throw launchError || new Error('Chrome could not open the agent profile. Close any existing ZeroApply Chrome window and try again.');
+      throw launchError || new Error('Chrome could not open the agent profile. Close any existing Cosmic Apply Chrome window and try again.');
     }
     try {
       const target = await connectChromeAgentTarget(startUrl);
@@ -362,7 +362,7 @@ async function closeCamoufox() {
 
 process.on('unhandledRejection', (reason) => {
   console.error('Unhandled desktop promise rejection:', describeError(reason));
-  sendBrowserEvent('A desktop background operation failed safely. Retry the action; restart ZeroApply if it continues.');
+  sendBrowserEvent('A desktop background operation failed safely. Retry the action; restart Cosmic Apply if it continues.');
 });
 
 process.on('uncaughtException', (error) => {
@@ -371,7 +371,7 @@ process.on('uncaughtException', (error) => {
   handlingFatalError = true;
   if (app.isReady()) {
     dialog.showErrorBox(
-      'ZeroApply recovered from a fatal error',
+      'Cosmic Apply recovered from a fatal error',
       'The desktop shell must restart to return to a safe state. Your saved profile and login session will remain available.',
     );
   }
@@ -599,7 +599,7 @@ function configureSession(targetSession) {
         type: 'question',
         title: 'Website permission',
         message: `${context.host} wants to ${permissionLabel(permission, details)}.`,
-        detail: 'Allow only if you trust this website. This choice lasts until ZeroApply is closed.',
+        detail: 'Allow only if you trust this website. This choice lasts until Cosmic Apply is closed.',
         buttons: ['Allow for this session', 'Block'],
         defaultId: 1,
         cancelId: 1,
@@ -1150,7 +1150,7 @@ function createWindow(rendererUrl) {
     height: isMobileWindow ? 860 : 900,
     minWidth: isMobileWindow ? 360 : 1024,
     minHeight: isMobileWindow ? 640 : 700,
-    title: 'ZeroApply | High-Output Persona Management',
+    title: 'Cosmic Apply | High-Output Persona Management',
     icon: path.join(__dirname, 'dist', 'logo.ico'),
     webPreferences: {
       nodeIntegration: false,
@@ -1243,7 +1243,7 @@ function createWindow(rendererUrl) {
     cancelRendererRecovery();
     rendererLoadAttempts += 1;
     if (rendererLoadAttempts > 3) {
-      dialog.showErrorBox('ZeroApply could not load', 'The local interface failed to load after three recovery attempts. Close and reopen ZeroApply.');
+      dialog.showErrorBox('Cosmic Apply could not load', 'The local interface failed to load after three recovery attempts. Close and reopen Cosmic Apply.');
       return;
     }
     const delay = [500, 1_500, 3_000][rendererLoadAttempts - 1];
@@ -1258,7 +1258,7 @@ function createWindow(rendererUrl) {
     cancelRendererRecovery();
     rendererLoadAttempts += 1;
     if (rendererLoadAttempts > 3) {
-      dialog.showErrorBox('ZeroApply stopped responding', 'The interface repeatedly crashed. Close and reopen ZeroApply.');
+      dialog.showErrorBox('Cosmic Apply stopped responding', 'The interface repeatedly crashed. Close and reopen Cosmic Apply.');
       return;
     }
     scheduleRendererRecovery(500);
@@ -1269,7 +1269,7 @@ function createWindow(rendererUrl) {
     try {
       const result = await dialog.showMessageBox(mainWindow, {
         type: 'warning',
-        title: 'ZeroApply is not responding',
+        title: 'Cosmic Apply is not responding',
         message: 'The interface is taking longer than expected.',
         detail: 'Wait if a large page or resume is loading. Reload only if the app remains frozen.',
         buttons: ['Wait', 'Reload interface'],
@@ -1570,12 +1570,12 @@ ipcMain.on('zeroapply-linkedin-apply-click', (event, payload) => {
     applyClickTimers.delete(event.sender);
     if (event.sender.isDestroyed() || (popupDestinationTimes.get(event.sender) || 0) > openedBeforeClick) return;
     const jobId = typeof payload?.jobId === 'string' ? payload.jobId.replace(/\D/g, '').slice(0, 30) : '';
-    sendBrowserEvent(`LinkedIn recorded Apply${jobId ? ` for job ${jobId}` : ''}, but did not expose the employer form URL. ZeroApply did not open the tracker page.`);
+    sendBrowserEvent(`LinkedIn recorded Apply${jobId ? ` for job ${jobId}` : ''}, but did not expose the employer form URL. Cosmic Apply did not open the tracker page.`);
   }, 4_000);
   applyClickTimers.set(event.sender, timer);
 });
 
-// ZeroApply account login uses Chrome; agent-browser pages retain their own session.
+// Cosmic Apply account login uses Chrome; agent-browser pages retain their own session.
 async function openAccountChrome(url) {
   const executable = findChromeExecutable();
   if (!executable) throw new Error('Install Google Chrome to use your Google account.');
@@ -1817,7 +1817,7 @@ app.whenReady().then(async () => {
     try {
       rendererUrl = await startRendererServer(distPath);
     } catch (error) {
-      dialog.showErrorBox('ZeroApply could not start', `The secure local app server could not start. Reopen ZeroApply and try again.\n\n${error.message}`);
+      dialog.showErrorBox('Cosmic Apply could not start', `The secure local app server could not start. Reopen Cosmic Apply and try again.\n\n${error.message}`);
       if (isSmokeTest) app.exit(1);
       else app.quit();
       return;

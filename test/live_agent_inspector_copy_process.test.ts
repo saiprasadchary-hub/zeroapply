@@ -120,7 +120,7 @@ describe('Live Agent Inspector - Copy Process Log Feature', () => {
     assert.ok(report.includes('Answer:   "Yes" (Source: LLM)'));
     assert.ok(report.includes('[05]'));
     assert.ok(report.includes('Action: Clicked "Submit application"'));
-    assert.ok(report.includes('ZeroApply · Local Persona & Autonomous Navigation System · 100% On-Device'));
+    assert.ok(report.includes('Cosmic Apply · Local Persona & Autonomous Navigation System · 100% On-Device'));
   });
 
   it('handles fallback when session has no steps but telemetry records exist', () => {

@@ -392,11 +392,11 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
               </button>
             </div>
 
-            {/* Cursor Action Badge (ZeroApply AI) Toggle */}
+            {/* Cursor Action Badge (Cosmic Apply AI) Toggle */}
             <div className="flex items-center justify-between p-3.5 rounded-xl bg-zinc-50/70 border border-zinc-100">
               <div className="pr-4">
                 <div className="flex items-center gap-2">
-                  <h4 className="text-xs font-bold text-zinc-900">Cursor Action Badge (ZeroApply AI)</h4>
+                  <h4 className="text-xs font-bold text-zinc-900">Cursor Action Badge (Cosmic Apply AI)</h4>
                   <span className={`text-[9px] font-bold px-1.5 py-0.2 rounded border uppercase font-mono ${
                     settings.cursorBadgeVisible
                       ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
@@ -406,7 +406,7 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
                   </span>
                 </div>
                 <p className="text-[11px] text-zinc-500 mt-0.5">
-                  Display floating "ZeroApply AI: [Action]" text badge next to the cursor pointer during automated form interactions
+                  Display floating "Cosmic Apply AI: [Action]" text badge next to the cursor pointer during automated form interactions
                 </p>
               </div>
               <button

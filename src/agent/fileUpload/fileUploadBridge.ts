@@ -1,5 +1,5 @@
 /**
- * ZeroApply File Upload - Native Real-Resume File Upload Bridge
+ * Cosmic Apply File Upload - Native Real-Resume File Upload Bridge
  * Attaches valid candidate PDF / Word documents to standard file inputs
  * and modern drag-and-drop dropzones using synthetic DataTransfer cascades.
  */
@@ -144,7 +144,7 @@ export async function attachResumeFile(
   if (selector) {
     try {
       await cursorMoveAndUpload(webview, selector, resume.name, {
-        label: `ZeroApply AI: Attach ${resume.name}`,
+        label: `Cosmic Apply AI: Attach ${resume.name}`,
       });
     } catch {}
   }

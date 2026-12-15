@@ -69,7 +69,7 @@ export const AgentControlBar: React.FC<AgentControlBarProps> = React.memo(({
       <div className="flex items-center gap-2 shrink-0">
         <div className="flex items-center gap-1.5 text-cyan-400 font-bold tracking-tight font-mono text-[11px] uppercase">
           <Sparkles size={14} className="animate-spin-slow" />
-          <span>ZeroApply Agent</span>
+          <span>Cosmic Apply Agent</span>
         </div>
         <div className="h-3.5 w-px bg-zinc-700 mx-1" />
         <OllamaStatusIndicator />
@@ -107,7 +107,7 @@ export const AgentControlBar: React.FC<AgentControlBarProps> = React.memo(({
                   ? 'bg-cyan-500 text-black shadow-xs font-bold'
                   : 'text-zinc-400 hover:text-zinc-200'
               }`}
-              title="In-App Browser: Run inside the ZeroApply desktop tab"
+              title="In-App Browser: Run inside the Cosmic Apply desktop tab"
             >
               <span>🖥️ In-App</span>
             </button>

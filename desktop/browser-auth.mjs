@@ -9,7 +9,7 @@ export class BrowserAuthHandoff {
     this.cancel();
     const pageUrl = new URL(rendererUrl);
     if (pageUrl.protocol !== 'http:' || pageUrl.hostname !== 'localhost') {
-      throw new Error('Browser sign-in requires the local ZeroApply app server.');
+      throw new Error('Browser sign-in requires the local Cosmic Apply app server.');
     }
     const state = randomBytes(32).toString('hex');
     const origin = pageUrl.origin;

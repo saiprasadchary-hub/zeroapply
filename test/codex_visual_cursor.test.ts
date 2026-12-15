@@ -184,8 +184,8 @@ const navWebview: WebviewTarget = {
 const navRes = await stepNavigator.advance(navWebview);
 assert.equal(navRes.action, 'submit');
 assert.ok(
-  executedScripts.some((s) => s.includes('ZeroApply AI: Submitting Application') || s.includes('Codex AI: Submitting Application')),
-  'stepNavigator should pass custom ZeroApply AI label for submit'
+  executedScripts.some((s) => s.includes('Cosmic Apply AI: Submitting Application') || s.includes('Codex AI: Submitting Application')),
+  'stepNavigator should pass custom Cosmic Apply AI label for submit'
 );
 console.log('✅ stepNavigator smoothly glides visual cursor and clicks forward buttons.');
 

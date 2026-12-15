@@ -7,7 +7,7 @@ import { executeSyntheticInteraction } from '../domScanner/syntheticInteraction'
 import { matchSelectOption } from './optionMatching';
 import { OPTION_MATCHERS_SCRIPT } from './optionMatchingScript';
 /**
- * ZeroApply Form Filler - Advanced Multi-Component Form Filler
+ * Cosmic Apply Form Filler - Advanced Multi-Component Form Filler
  * Orchestrates synthetic event typing, selection, radio toggling, and dropzones
  * with realistic human stealth 3D visual purple cursor simulation.
  */
@@ -343,7 +343,7 @@ async function fillFieldOnce(
 
     // 2. Custom Combobox & Dropdowns (Google Forms, Radix, Select2, React-Select, AntD, LinkedIn Typeahead)
     if (inputType === 'combobox' || (field.isCustomComponent && inputType !== 'select' && inputType !== 'checkbox' && inputType !== 'switch' && inputType !== 'radio' && inputType !== 'file')) {
-      await cursorMoveAndClick(webview, selector, { label: `ZeroApply AI: Select ${cleanLabel}` });
+      await cursorMoveAndClick(webview, selector, { label: `Cosmic Apply AI: Select ${cleanLabel}` });
       const selectResult = await webview.executeJavaScript<boolean>(`
         (async () => {
           const __name = (fn) => fn;
@@ -501,7 +501,7 @@ async function fillFieldOnce(
     if (field.tagName === 'select' || inputType === 'select') {
       const selectVal = field.options?.length ? matchSelectOption(value, field.options) : value;
       if (!selectVal) return { success: false, selector, value, error: 'No dropdown option matches the supplied answer.' };
-      await cursorMoveAndSelect(webview, selector, selectVal, { label: `ZeroApply AI: Select ${selectVal}` }).catch(() => false);
+      await cursorMoveAndSelect(webview, selector, selectVal, { label: `Cosmic Apply AI: Select ${selectVal}` }).catch(() => false);
       const selected = await webview.executeJavaScript<boolean>(buildSyntheticEventScript(allSelectors, selectVal, 'select', hints)).catch(() => false);
       await new Promise<void>((resolve) => setTimeout(resolve, 250));
       const verified = selected && await webview.executeJavaScript<boolean>(`(() => {
@@ -546,7 +546,7 @@ async function fillFieldOnce(
       }
     }
 
-    await cursorMoveAndType(webview, allSelectors.length > 0 ? allSelectors : selector, finalValue, { label: `ZeroApply AI: Fill ${cleanLabel}` });
+    await cursorMoveAndType(webview, allSelectors.length > 0 ? allSelectors : selector, finalValue, { label: `Cosmic Apply AI: Fill ${cleanLabel}` });
     await webview.executeJavaScript(buildSyntheticEventScript(allSelectors, finalValue, inputType, hints)).catch(() => false);
     await new Promise((r) => setTimeout(r, 220 + Math.random() * 200));
     const verified = await webview.executeJavaScript<boolean>(`(() => {

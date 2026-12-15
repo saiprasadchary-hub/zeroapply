@@ -885,7 +885,7 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
     ).Capacitor?.Plugins?.BackgroundKeepAlive;
     if (isAutoApplying) {
       void bgPlugin?.startBackgroundService?.({
-        title: 'ZeroApply AutoApply Active',
+        title: 'Cosmic Apply AutoApply Active',
         body: 'Applying to jobs in the background',
       }).catch(() => {});
     } else {
@@ -915,7 +915,7 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
     onSaveToast(
       mode === 'agent'
         ? '🚀 Switched to Real Chrome Agent: Applications run in your persistent Chrome browser with real saved logins.'
-        : '🖥️ Switched to In-App Embedded Browser: Applications run inside this ZeroApply window.'
+        : '🖥️ Switched to In-App Embedded Browser: Applications run inside this Cosmic Apply window.'
     );
   }, [onSaveToast]);
 
@@ -931,7 +931,7 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
       const loginUrl = destination.href;
       agentPageRef.current = await launchChromeAgentPage(loginUrl);
       handleSelectBrowserMode('agent');
-      onSaveToast('Continue in Chrome, then return to ZeroApply. This Chrome profile keeps its own saved logins; no application has been started.');
+      onSaveToast('Continue in Chrome, then return to Cosmic Apply. This Chrome profile keeps its own saved logins; no application has been started.');
     } catch (error: unknown) {
       onSaveToast(error instanceof Error ? error.message : 'Could not open Chrome for sign-in.');
     } finally {
@@ -1567,7 +1567,7 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
     platformId: PlatformId,
   ) => {
     if (window.zeroApply?.isDesktop !== true) {
-      onSaveToast('Real Chrome Agent is available only in the ZeroApply desktop app.');
+      onSaveToast('Real Chrome Agent is available only in the Cosmic Apply desktop app.');
       return;
     }
     if (agentActionInFlightRef.current) return;
@@ -2510,7 +2510,7 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
               <button type="button" onClick={() => void openChromeLogin()}
                 disabled={isOpeningChromeLogin || isAutoApplying}
                 className="rounded-xl border border-cyan-300 bg-cyan-50 px-3 py-1.5 text-xs font-bold text-cyan-900 disabled:opacity-50"
-                title="Open this website in installed Google Chrome with your saved ZeroApply logins">
+                title="Open this website in installed Google Chrome with your saved Cosmic Apply logins">
                 {isOpeningChromeLogin ? 'Opening Chrome…' : 'Open real Chrome'}
               </button>
             )}

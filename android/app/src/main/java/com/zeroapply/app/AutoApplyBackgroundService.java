@@ -26,7 +26,7 @@ public class AutoApplyBackgroundService extends Service {
         createNotificationChannel();
         PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
         if (pm != null) {
-            wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "ZeroApply::AutoApplyWakeLock");
+            wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Cosmic Apply::AutoApplyWakeLock");
             wakeLock.setReferenceCounted(false);
             wakeLock.acquire(60 * 60 * 1000L);
         }
@@ -36,7 +36,7 @@ public class AutoApplyBackgroundService extends Service {
     public int onStartCommand(Intent intent, int flags, int startId) {
         String title = intent != null && intent.hasExtra("title")
             ? intent.getStringExtra("title")
-            : "ZeroApply AutoApply Active";
+            : "Cosmic Apply AutoApply Active";
         String body = intent != null && intent.hasExtra("body")
             ? intent.getStringExtra("body")
             : "Running applications & Local AI in the background";
@@ -105,7 +105,7 @@ public class AutoApplyBackgroundService extends Service {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             NotificationChannel channel = new NotificationChannel(
                 CHANNEL_ID,
-                "ZeroApply Background Automation",
+                "Cosmic Apply Background Automation",
                 NotificationManager.IMPORTANCE_LOW
             );
             channel.setDescription("Keeps AutoApply and Local AI active in the background");

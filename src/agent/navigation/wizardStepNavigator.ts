@@ -1,6 +1,6 @@
 import { assertSecureStorageHealthy } from '../../services/secureStorage';
 /**
- * ZeroApply Navigation - Advanced Wizard Step Navigator
+ * Cosmic Apply Navigation - Advanced Wizard Step Navigator
  * Detects, evaluates, and advances multi-step wizard buttons across all major ATS platforms
  * (LinkedIn, Greenhouse, Lever, Workday, Ashby, SmartRecruiters, Indeed, and generic portals)
  * with robust validation error diagnosis and recovery hooks.
@@ -395,12 +395,12 @@ export class WizardStepNavigator {
 
     try {
       const actionLabel = btn.action === 'submit'
-        ? 'ZeroApply AI: Submitting Application'
+        ? 'Cosmic Apply AI: Submitting Application'
         : btn.action === 'review'
-        ? 'ZeroApply AI: Reviewing Application'
+        ? 'Cosmic Apply AI: Reviewing Application'
         : btn.action === 'done'
-        ? 'ZeroApply AI: Completed Application'
-        : 'ZeroApply AI: Advancing Step';
+        ? 'Cosmic Apply AI: Completed Application'
+        : 'Cosmic Apply AI: Advancing Step';
 
       await ensureVisualCursor(webview);
       await webview.executeJavaScript(`(() => { const roots = [document]; for (let i = 0; i < roots.length; i++) { for (const element of roots[i].querySelectorAll('*')) if (element.shadowRoot) roots.push(element.shadowRoot); try { const button = roots[i].querySelector(${JSON.stringify(btn.selector)}); if (button) { button.scrollIntoView({ block: 'nearest', behavior: 'instant' }); return; } } catch {} } })()`).catch(() => {});

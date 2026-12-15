@@ -4,7 +4,7 @@ import { hasSecureStorageFailure, subscribeSecureStorageFailure } from '../servi
 function StorageFailureNotice(): React.JSX.Element {
   return <main role="alert" className="min-h-screen flex items-center justify-center bg-white p-8 text-zinc-900">
     <div className="max-w-lg space-y-3"><h1 className="text-xl font-semibold">Saved data needs attention</h1>
-      <p>ZeroApply could not read or save its protected data. Profile changes, cloud writes and automation are disabled to protect your information.</p>
+      <p>Cosmic Apply could not read or save its protected data. Profile changes, cloud writes and automation are disabled to protect your information.</p>
       <p>Close the app and reopen it using the original launch method and macOS account. Your saved data has not been reset.</p>
     </div>
   </main>;

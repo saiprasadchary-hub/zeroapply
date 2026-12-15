@@ -136,7 +136,7 @@ public class LocalLlmPlugin extends Plugin {
     private void downloadModelWithNotification(Context appContext, File outFile, File partFile) throws Exception {
         DownloadNotificationHelper.ensureChannels(appContext);
         Bitmap largeIcon = DownloadNotificationHelper.decodeAppBitmap(appContext);
-        String title = "Downloading ZeroApply AI (1.5B)";
+        String title = "Downloading Cosmic Apply AI (1.5B)";
         boolean startedKeeper = DownloadNotificationHelper.startForegroundKeepAlive(
             appContext,
             MODEL_PROGRESS_NOTIFICATION_ID,
@@ -271,7 +271,7 @@ public class LocalLlmPlugin extends Plugin {
                 appContext,
                 MODEL_READY_NOTIFICATION_ID,
                 largeIcon,
-                "ZeroApply AI Brain Ready",
+                "Cosmic Apply AI Brain Ready",
                 "Offline Qwen 2.5 1.5B downloaded (" + DownloadNotificationHelper.formatBytes(outFile.length()) + ") — kept across future updates",
                 "Ready Offline",
                 null
@@ -283,7 +283,7 @@ public class LocalLlmPlugin extends Plugin {
                 appContext,
                 MODEL_READY_NOTIFICATION_ID,
                 largeIcon,
-                "ZeroApply AI Download Paused",
+                "Cosmic Apply AI Download Paused",
                 e.getMessage()
             );
             throw e;

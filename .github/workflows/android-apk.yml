@@ -86,6 +86,6 @@ jobs:
             gh release upload android-latest android/app/build/outputs/apk/debug/zeroapply-latest.apk --clobber
           else
             gh release create android-latest android/app/build/outputs/apk/debug/zeroapply-latest.apk \
-              --title "ZeroApply Android Latest" \
-              --notes "Latest ZeroApply Android APK for 1-tap in-app updates."
+              --title "Cosmic Apply Android Latest" \
+              --notes "Latest Cosmic Apply Android APK for 1-tap in-app updates."
           fi

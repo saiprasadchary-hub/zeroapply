@@ -103,7 +103,7 @@ function buildProcessLogText(
   }
 
   lines.push(divider);
-  lines.push('ZeroApply · Local Persona & Autonomous Navigation System · 100% On-Device');
+  lines.push('Cosmic Apply · Local Persona & Autonomous Navigation System · 100% On-Device');
   lines.push(divider);
 
   return lines.join('\n');

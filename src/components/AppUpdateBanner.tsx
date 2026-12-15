@@ -122,8 +122,8 @@ export const AppUpdateBanner: React.FC = () => {
               localStorage.setItem(notifiedKey, '1');
               sendMobileSystemNotification({
                 id: 4100 + remote.versionCode,
-                title: `ZeroApply v${remote.versionName || remote.versionCode} Available`,
-                body: remote.notes || 'Tap to open ZeroApply and update now.',
+                title: `Cosmic Apply v${remote.versionName || remote.versionCode} Available`,
+                body: remote.notes || 'Tap to open Cosmic Apply and update now.',
                 subText: 'App Update Ready',
                 tapTab: 'dashboard',
               });

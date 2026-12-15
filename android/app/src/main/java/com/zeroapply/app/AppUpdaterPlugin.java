@@ -94,8 +94,8 @@ public class AppUpdaterPlugin extends Plugin {
         }
 
         final String versionTitle = versionLabel != null && !versionLabel.isEmpty() && !versionLabel.equals("latest")
-            ? "ZeroApply v" + versionLabel
-            : "ZeroApply Update";
+            ? "Cosmic Apply v" + versionLabel
+            : "Cosmic Apply Update";
         final Bitmap largeIcon = DownloadNotificationHelper.decodeAppBitmap(appContext);
         final boolean startedKeeper = DownloadNotificationHelper.startForegroundKeepAlive(
             appContext,
