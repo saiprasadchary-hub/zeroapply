@@ -946,3 +946,27 @@ html.dark #ats-resume-canvas .bg-slate-50 {
     bottom: 8px !important;
   }
 }
+
+@keyframes zaSheetFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes zaSheetSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(26px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.za-sheet-backdrop {
+  animation: zaSheetFadeIn 220ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.za-sheet-panel {
+  animation: zaSheetSlideUp 280ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}

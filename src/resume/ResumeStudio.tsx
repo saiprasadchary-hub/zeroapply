@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import type { PersonaData } from '../types';
 import type { ResumeDocument, ResumeTemplateId } from './types';
 import {
@@ -60,6 +61,8 @@ import {
   CheckCheck,
   ArrowRight,
   Eye,
+  Palette,
+  X,
 } from 'lucide-react';
 import { FirebaseCloudSync } from '../services/firebase/cloudSyncService';
 import { getSecureItem, setSecureItem } from '../services/secureStorage';
@@ -210,6 +213,7 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({
   const [isAnalyzingLlm, setIsAnalyzingLlm] = useState(false);
   const [isDocumentEditMode, setIsDocumentEditMode] = useState(false);
   const [showExportMenu, setShowExportMenu] = useState(false);
+  const [showThemeModal, setShowThemeModal] = useState(false);
 
   useEffect(() => {
     const frame = previewFrameRef.current;
@@ -558,6 +562,181 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({
   };
 
   // Render Template
+  const activeTemplateMeta =
+    RESUME_TEMPLATES.find((t) => t.id === document.settings.templateId) || RESUME_TEMPLATES[0];
+
+  const renderThemePickerBody = (closeOnSelect: boolean) => (
+    <div className="space-y-5">
+      <div className="space-y-2.5">
+        <div className="grid grid-cols-1 gap-2.5">
+          {RESUME_TEMPLATES.map((tpl) => {
+            const selected = document.settings.templateId === tpl.id;
+            return (
+              <button
+                key={tpl.id}
+                type="button"
+                onClick={() => {
+                  setDocument((prev) => ({
+                    ...prev,
+                    updatedAt: Date.now(),
+                    settings: {
+                      ...prev.settings,
+                      templateId: tpl.id,
+                      accentColor: tpl.defaultAccent,
+                    },
+                  }));
+                  onSaveToast(`Applied ${tpl.name} theme`);
+                  if (closeOnSelect) {
+                    setTimeout(() => setShowThemeModal(false), 140);
+                  }
+                }}
+                className={`w-full text-left p-3 rounded-2xl border transition-all duration-200 active:scale-[0.985] flex items-center gap-3 cursor-pointer ${
+                  selected
+                    ? 'border-slate-900 bg-slate-900 text-white shadow-sm'
+                    : 'border-slate-200 bg-white hover:border-slate-300 text-slate-900'
+                }`}
+              >
+                <div className="w-11 h-14 rounded-lg bg-white border border-slate-200 shrink-0 p-1.5 flex flex-col gap-1 overflow-hidden shadow-2xs">
+                  {tpl.align === 'band' && (
+                    <div className="h-1 w-full rounded-full" style={{ backgroundColor: tpl.defaultAccent }} />
+                  )}
+                  <div
+                    className={`flex flex-col gap-0.5 ${
+                      tpl.align === 'center' ? 'items-center' : 'items-start'
+                    }`}
+                  >
+                    <div className="h-1.5 w-6 rounded-xs bg-slate-800" />
+                    <div className="h-0.5 w-8 rounded-xs bg-slate-300" />
+                  </div>
+                  <div className="h-px w-full bg-slate-200 my-0.5" />
+                  <div className="flex items-center gap-1">
+                    <span
+                      className="h-1 w-1 rounded-xs shrink-0"
+                      style={{ backgroundColor: tpl.defaultAccent }}
+                    />
+                    <div className="h-1 w-5 rounded-xs bg-slate-500" />
+                  </div>
+                  <div className="h-0.5 w-full rounded-xs bg-slate-200" />
+                  <div className="h-0.5 w-4/5 rounded-xs bg-slate-200" />
+                  <div className="h-0.5 w-full rounded-xs bg-slate-200" />
+                </div>
+
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[13px] font-bold truncate">{tpl.name}</span>
+                    {selected && (
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-white text-slate-950 shrink-0">
+                        Selected
+                      </span>
+                    )}
+                  </div>
+                  <p
+                    className={`text-[11px] leading-snug mt-0.5 ${
+                      selected ? 'text-slate-300' : 'text-slate-500'
+                    }`}
+                  >
+                    {tpl.tagline}
+                  </p>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div>
+        <label className="text-xs font-bold text-slate-700 block mb-2">
+          Accent Color
+        </label>
+        <div className="flex items-center gap-2 flex-wrap">
+          {THEME_ACCENT_SWATCHES.map((swatch) => {
+            const active = (document.settings.accentColor || '#0f172a').toLowerCase() === swatch.color.toLowerCase();
+            return (
+              <button
+                key={swatch.color}
+                type="button"
+                onClick={() =>
+                  setDocument((prev) => ({
+                    ...prev,
+                    updatedAt: Date.now(),
+                    settings: { ...prev.settings, accentColor: swatch.color },
+                  }))
+                }
+                className={`min-h-[36px] px-3 py-1.5 rounded-full border text-xs font-semibold flex items-center gap-2 cursor-pointer transition active:scale-95 ${
+                  active
+                    ? 'border-slate-900 bg-slate-100 text-slate-900 shadow-2xs'
+                    : 'border-slate-200 bg-white text-slate-600'
+                }`}
+              >
+                <span
+                  className="w-3 h-3 rounded-full shrink-0 border border-black/10"
+                  style={{ backgroundColor: swatch.color }}
+                />
+                <span>{swatch.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="space-y-3 pt-1">
+        <div>
+          <label className="text-xs font-bold text-slate-700 block mb-1.5">
+            Font Family
+          </label>
+          <div className="flex gap-2">
+            {(['serif', 'sans', 'mono'] as const).map((font) => (
+              <button
+                key={font}
+                type="button"
+                onClick={() =>
+                  setDocument((prev) => ({
+                    ...prev,
+                    settings: { ...prev.settings, fontFamily: font },
+                  }))
+                }
+                className={`flex-1 min-h-[40px] py-2 rounded-xl text-xs font-semibold capitalize border transition-all active:scale-95 cursor-pointer ${
+                  document.settings.fontFamily === font
+                    ? 'bg-slate-900 text-white border-slate-900 shadow-2xs'
+                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                }`}
+              >
+                {font === 'serif' ? 'Serif' : font === 'sans' ? 'Sans' : 'Mono'}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div>
+          <label className="text-xs font-bold text-slate-700 block mb-1.5">
+            Text Spacing
+          </label>
+          <div className="flex gap-2">
+            {(['compact', 'standard', 'spacious'] as const).map((sz) => (
+              <button
+                key={sz}
+                type="button"
+                onClick={() =>
+                  setDocument((prev) => ({
+                    ...prev,
+                    settings: { ...prev.settings, fontSize: sz },
+                  }))
+                }
+                className={`flex-1 min-h-[40px] py-2 rounded-xl text-xs font-semibold capitalize border transition-all active:scale-95 cursor-pointer ${
+                  document.settings.fontSize === sz
+                    ? 'bg-slate-900 text-white border-slate-900 shadow-2xs'
+                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                }`}
+              >
+                {sz}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+
   const renderTemplate = () => {
     switch (document.settings.templateId) {
       case 'modern':
@@ -599,29 +778,19 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({
 
           <div className="h-4 w-px bg-zinc-200 hidden md:block" />
 
-          {/* Desktop Template Switcher */}
-          <div className="hidden md:flex items-center gap-1 bg-zinc-100/90 p-1 rounded-xl border border-zinc-200/70 text-xs font-semibold shrink-0">
-            {RESUME_TEMPLATES.map((tpl) => (
-              <button
-                key={tpl.id}
-                type="button"
-                onClick={() =>
-                  setDocument((prev) => ({
-                    ...prev,
-                    updatedAt: Date.now(),
-                    settings: { ...prev.settings, templateId: tpl.id },
-                  }))
-                }
-                className={`px-2.5 py-1 rounded-lg transition-all text-xs shrink-0 ${
-                  document.settings.templateId === tpl.id
-                    ? 'bg-white text-zinc-900 shadow-2xs font-bold border border-zinc-200/60'
-                    : 'text-zinc-500 hover:text-zinc-900 font-medium'
-                }`}
-              >
-                {tpl.shortLabel}
-              </button>
-            ))}
-          </div>
+          {/* Desktop Unified Themes Trigger */}
+          <button
+            type="button"
+            onClick={() => setShowThemeModal(true)}
+            className="hidden md:inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200/80 border border-slate-200 text-xs font-semibold text-slate-800 transition-all active:scale-95 shrink-0 cursor-pointer"
+            title="Select Resume Theme"
+          >
+            <Palette size={13} className="text-slate-600" />
+            <span>Themes</span>
+            <span className="px-1.5 py-0.5 rounded-md bg-white border border-slate-200 text-[10px] font-bold text-slate-700">
+              {activeTemplateMeta.shortLabel}
+            </span>
+          </button>
         </div>
 
         {/* Right: Actions */}
@@ -1588,7 +1757,7 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({
 
             {/* 7. THEME, RESUME TYPES & TYPOGRAPHY SETTINGS */}
             {activeSection === 'settings' && (
-              <div className="space-y-5 animate-fadeIn">
+              <div className="space-y-4 animate-fadeIn">
                 <div>
                   <h3 className="font-bold text-base sm:text-sm text-slate-900 tracking-tight">
                     Resume Theme &amp; Type
@@ -1597,172 +1766,7 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({
                     Tap any resume type below to switch layout immediately.
                   </p>
                 </div>
-
-                {/* Clickable Resume Types Selector */}
-                <div className="space-y-2.5">
-                  <div className="grid grid-cols-1 gap-2.5">
-                    {RESUME_TEMPLATES.map((tpl) => {
-                      const selected = document.settings.templateId === tpl.id;
-                      return (
-                        <button
-                          key={tpl.id}
-                          type="button"
-                          onClick={() => {
-                            setDocument((prev) => ({
-                              ...prev,
-                              updatedAt: Date.now(),
-                              settings: {
-                                ...prev.settings,
-                                templateId: tpl.id,
-                                accentColor: tpl.defaultAccent,
-                              },
-                            }));
-                            onSaveToast(`Applied ${tpl.name} theme`);
-                          }}
-                          className={`w-full text-left p-3 rounded-2xl border transition-all flex items-center gap-3 cursor-pointer ${
-                            selected
-                              ? 'border-slate-900 bg-slate-900 text-white shadow-sm'
-                              : 'border-slate-200 bg-white hover:border-slate-300 text-slate-900'
-                          }`}
-                        >
-                          {/* Mini Paper Layout Thumbnail */}
-                          <div className="w-11 h-14 rounded-lg bg-white border border-slate-200 shrink-0 p-1.5 flex flex-col gap-1 overflow-hidden shadow-2xs">
-                            {tpl.align === 'band' && (
-                              <div className="h-1 w-full rounded-full" style={{ backgroundColor: tpl.defaultAccent }} />
-                            )}
-                            <div
-                              className={`flex flex-col gap-0.5 ${
-                                tpl.align === 'center' ? 'items-center' : 'items-start'
-                              }`}
-                            >
-                              <div className="h-1.5 w-6 rounded-xs bg-slate-800" />
-                              <div className="h-0.5 w-8 rounded-xs bg-slate-300" />
-                            </div>
-                            <div className="h-px w-full bg-slate-200 my-0.5" />
-                            <div className="flex items-center gap-1">
-                              <span
-                                className="h-1 w-1 rounded-xs shrink-0"
-                                style={{ backgroundColor: tpl.defaultAccent }}
-                              />
-                              <div className="h-1 w-5 rounded-xs bg-slate-500" />
-                            </div>
-                            <div className="h-0.5 w-full rounded-xs bg-slate-200" />
-                            <div className="h-0.5 w-4/5 rounded-xs bg-slate-200" />
-                            <div className="h-0.5 w-full rounded-xs bg-slate-200" />
-                          </div>
-
-                          <div className="min-w-0 flex-1">
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="text-[13px] font-bold truncate">{tpl.name}</span>
-                              {selected && (
-                                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-white text-slate-950 shrink-0">
-                                  Selected
-                                </span>
-                              )}
-                            </div>
-                            <p
-                              className={`text-[11px] leading-snug mt-0.5 ${
-                                selected ? 'text-slate-300' : 'text-slate-500'
-                              }`}
-                            >
-                              {tpl.tagline}
-                            </p>
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Accent Color Picker */}
-                <div>
-                  <label className="text-xs font-bold text-slate-700 block mb-2">
-                    Accent Color
-                  </label>
-                  <div className="flex items-center gap-2.5 flex-wrap">
-                    {THEME_ACCENT_SWATCHES.map((swatch) => {
-                      const active = (document.settings.accentColor || '#0f172a').toLowerCase() === swatch.color.toLowerCase();
-                      return (
-                        <button
-                          key={swatch.color}
-                          type="button"
-                          onClick={() =>
-                            setDocument((prev) => ({
-                              ...prev,
-                              updatedAt: Date.now(),
-                              settings: { ...prev.settings, accentColor: swatch.color },
-                            }))
-                          }
-                          className={`min-h-[36px] px-3 py-1.5 rounded-full border text-xs font-semibold flex items-center gap-2 cursor-pointer transition ${
-                            active
-                              ? 'border-slate-900 bg-slate-100 text-slate-900 shadow-2xs'
-                              : 'border-slate-200 bg-white text-slate-600'
-                          }`}
-                        >
-                          <span
-                            className="w-3 h-3 rounded-full shrink-0 border border-black/10"
-                            style={{ backgroundColor: swatch.color }}
-                          />
-                          <span>{swatch.label}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <div className="space-y-3 pt-1">
-                  <div>
-                    <label className="text-xs font-bold text-slate-700 block mb-1.5">
-                      Font Family
-                    </label>
-                    <div className="flex gap-2">
-                      {(['serif', 'sans', 'mono'] as const).map((font) => (
-                        <button
-                          key={font}
-                          onClick={() =>
-                            setDocument((prev) => ({
-                              ...prev,
-                              settings: { ...prev.settings, fontFamily: font },
-                            }))
-                          }
-                          className={`flex-1 min-h-[40px] py-2 rounded-xl text-xs font-semibold capitalize border transition-all cursor-pointer ${
-                            document.settings.fontFamily === font
-                              ? 'bg-slate-900 text-white border-slate-900 shadow-2xs'
-                              : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                          }`}
-                        >
-                          {font === 'serif' ? 'Serif' : font === 'sans' ? 'Sans' : 'Mono'}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="text-xs font-bold text-slate-700 block mb-1.5">
-                      Text Spacing
-                    </label>
-                    <div className="flex gap-2">
-                      {(['compact', 'standard', 'spacious'] as const).map((sz) => (
-                        <button
-                          key={sz}
-                          onClick={() =>
-                            setDocument((prev) => ({
-                              ...prev,
-                              settings: { ...prev.settings, fontSize: sz },
-                            }))
-                          }
-                          className={`flex-1 min-h-[40px] py-2 rounded-xl text-xs font-semibold capitalize border transition-all cursor-pointer ${
-                            document.settings.fontSize === sz
-                              ? 'bg-slate-900 text-white border-slate-900 shadow-2xs'
-                              : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                          }`}
-                        >
-                          {sz}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                </div>
+                {renderThemePickerBody(false)}
               </div>
             )}
 
@@ -1912,42 +1916,31 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({
             </div>
           </div>
 
-          {/* Mobile Template & Quick Layout Strip */}
-          <div className="md:hidden bg-slate-50/95 border-b border-slate-200 px-3 py-2 flex items-center justify-between gap-2 shrink-0 overflow-x-auto no-scrollbar">
-            <div className="flex items-center gap-1 bg-slate-200/75 p-0.5 rounded-xl shrink-0">
-              {RESUME_TEMPLATES.map((tpl) => (
-                <button
-                  key={tpl.id}
-                  type="button"
-                  onClick={() =>
-                    setDocument((prev) => ({
-                      ...prev,
-                      updatedAt: Date.now(),
-                      settings: { ...prev.settings, templateId: tpl.id },
-                    }))
-                  }
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
-                    document.settings.templateId === tpl.id
-                      ? 'bg-white text-slate-900 shadow-2xs'
-                      : 'text-slate-600'
-                  }`}
-                >
-                  {tpl.shortLabel}
-                </button>
-              ))}
-            </div>
+          {/* Mobile Themes Popup Trigger & Quick Layout Actions */}
+          <div className="md:hidden bg-slate-50/95 border-b border-slate-200 px-3 py-2 flex items-center justify-between gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowThemeModal(true)}
+              className="min-h-[34px] px-3 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-semibold inline-flex items-center gap-2 shadow-2xs active:scale-95 transition-all cursor-pointer"
+            >
+              <Palette size={13} className="text-slate-200" />
+              <span>Themes</span>
+              <span className="px-1.5 py-0.5 rounded-md bg-white/15 text-[10px] font-medium text-white">
+                {activeTemplateMeta.shortLabel}
+              </span>
+            </button>
             <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
                 onClick={handleAutoFix}
-                className="px-2.5 py-1 bg-white border border-slate-200 rounded-lg text-[11px] font-semibold text-slate-700"
+                className="min-h-[34px] px-3 py-1 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 active:scale-95 transition"
               >
                 Format
               </button>
               <button
                 type="button"
                 onClick={handleFitToOnePage}
-                className="px-2.5 py-1 bg-white border border-slate-200 rounded-lg text-[11px] font-semibold text-slate-700"
+                className="min-h-[34px] px-3 py-1 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 active:scale-95 transition"
               >
                 1-Page
               </button>
@@ -2207,6 +2200,58 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({
             </div>
           </div>
         </div>
+      )}
+
+      {/* Smooth Animated Themes Selection Popup (Portaled above bottom nav pill) */}
+      {showThemeModal && typeof document !== 'undefined' && typeof globalThis.document !== 'undefined' && createPortal(
+        <div
+          className="za-sheet-backdrop fixed inset-0 z-[10001] bg-slate-950/55 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"
+          onClick={() => setShowThemeModal(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Choose Resume Theme"
+        >
+          <div
+            className="za-sheet-panel bg-slate-50 w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl shadow-2xl border border-slate-200/80 max-h-[85vh] flex flex-col overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="md:hidden w-10 h-1 rounded-full bg-slate-300 mx-auto mt-2.5 mb-0.5 shrink-0" />
+            <div className="px-5 py-3.5 bg-white border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
+              <div className="flex items-center gap-2.5">
+                <div className="h-8 w-8 rounded-xl bg-slate-900 text-white flex items-center justify-center">
+                  <Palette size={15} />
+                </div>
+                <div>
+                  <h3 className="font-bold text-sm text-slate-900">Resume Themes</h3>
+                  <p className="text-[11px] text-slate-500">Pick a layout and style</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowThemeModal(false)}
+                className="p-2 rounded-xl text-slate-500 hover:bg-slate-100 hover:text-slate-900 transition cursor-pointer"
+                aria-label="Close themes"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-5">
+              {renderThemePickerBody(true)}
+            </div>
+
+            <div className="px-5 py-3 bg-white border-t border-slate-200 flex justify-end shrink-0">
+              <button
+                type="button"
+                onClick={() => setShowThemeModal(false)}
+                className="min-h-[40px] px-5 py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold active:scale-95 transition cursor-pointer"
+              >
+                Done
+              </button>
+            </div>
+          </div>
+        </div>,
+        globalThis.document.body
       )}
     </div>
   );
