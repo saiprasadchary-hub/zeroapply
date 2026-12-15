@@ -11,6 +11,7 @@ import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Environment;
 import android.os.Message;
 import android.text.InputType;
@@ -75,9 +76,9 @@ import org.brotli.dec.BrotliInputStream;
 @CapacitorPlugin(name = "NativeBrowser")
 public class NativeBrowserPlugin extends Plugin {
     private static final String DESKTOP_UA =
-        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36";
     private static final String MOBILE_UA =
-        "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
+        "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Mobile Safari/537.36";
 
     private static class TabState {
         WebView webView;
@@ -126,6 +127,9 @@ public class NativeBrowserPlugin extends Plugin {
     private void configureWebViewSettings(WebView wv, boolean isPopup, boolean desktopMode) {
         wv.setFocusable(true);
         wv.setFocusableInTouchMode(true);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            wv.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_YES);
+        }
         WebSettings settings = wv.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
@@ -436,18 +440,22 @@ public class NativeBrowserPlugin extends Plugin {
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(Color.WHITE);
 
+        float density = getContext().getResources().getDisplayMetrics().density;
         LinearLayout header = new LinearLayout(getContext());
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setBackgroundColor(Color.parseColor("#F1F5F9"));
-        int pad = Math.round(10 * getContext().getResources().getDisplayMetrics().density);
-        header.setPadding(pad, pad, pad, pad);
+        header.setBackgroundColor(Color.parseColor("#0F172A"));
+        int hPad = Math.round(10 * density);
+        int vPad = Math.round(8 * density);
+        header.setPadding(hPad, vPad, hPad, vPad);
 
         TextView titleView = new TextView(getContext());
-        titleView.setText("Sign in");
-        titleView.setTextSize(14f);
-        titleView.setTextColor(Color.parseColor("#0F172A"));
+        titleView.setText("Secure Sign-In");
+        titleView.setTextSize(13.5f);
+        titleView.setTextColor(Color.parseColor("#F8FAFC"));
+        titleView.setSingleLine(true);
         LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        tp.setMargins(Math.round(8 * density), 0, Math.round(8 * density), 0);
         header.addView(titleView, tp);
 
         WebView popupWv = new WebView(getContext());
@@ -455,8 +463,12 @@ public class NativeBrowserPlugin extends Plugin {
         attachRealBrowserHandlers(popupWv, null);
 
         Button backBtn = new Button(getContext());
-        backBtn.setText("<");
-        backBtn.setTextSize(12f);
+        backBtn.setText("‹");
+        backBtn.setTextSize(16f);
+        backBtn.setTextColor(Color.WHITE);
+        backBtn.setBackgroundColor(Color.TRANSPARENT);
+        backBtn.setMinWidth(Math.round(36 * density));
+        backBtn.setMinimumWidth(Math.round(36 * density));
         backBtn.setOnClickListener(v -> {
             if (popupWv.canGoBack()) popupWv.goBack();
         });
@@ -464,13 +476,21 @@ public class NativeBrowserPlugin extends Plugin {
 
         Button reloadBtn = new Button(getContext());
         reloadBtn.setText("↻");
-        reloadBtn.setTextSize(13f);
+        reloadBtn.setTextSize(14f);
+        reloadBtn.setTextColor(Color.parseColor("#CBD5E1"));
+        reloadBtn.setBackgroundColor(Color.TRANSPARENT);
+        reloadBtn.setMinWidth(Math.round(36 * density));
+        reloadBtn.setMinimumWidth(Math.round(36 * density));
         reloadBtn.setOnClickListener(v -> popupWv.reload());
         header.addView(reloadBtn);
 
         Button closeBtn = new Button(getContext());
-        closeBtn.setText("Close");
-        closeBtn.setTextSize(12f);
+        closeBtn.setText("Done");
+        closeBtn.setAllCaps(false);
+        closeBtn.setTextSize(12.5f);
+        closeBtn.setTextColor(Color.parseColor("#0F172A"));
+        closeBtn.setBackgroundColor(Color.parseColor("#E2E8F0"));
+        closeBtn.setPadding(Math.round(12 * density), Math.round(4 * density), Math.round(12 * density), Math.round(4 * density));
         closeBtn.setOnClickListener(v -> {
             CookieManager.getInstance().flush();
             popupWv.destroy();
@@ -1316,5 +1336,31 @@ public class NativeBrowserPlugin extends Plugin {
             }
         }
         call.resolve();
+    }
+
+    private static boolean hasAnyCookie(CookieManager cm, String url, String... names) {
+        try {
+            String raw = cm.getCookie(url);
+            if (raw == null || raw.isEmpty()) return false;
+            for (String name : names) {
+                if (raw.contains(name + "=")) return true;
+            }
+        } catch (Exception ignored) {}
+        return false;
+    }
+
+    @PluginMethod
+    public void getSessionStatus(PluginCall call) {
+        getActivity().runOnUiThread(() -> {
+            CookieManager cm = CookieManager.getInstance();
+            JSObject ret = new JSObject();
+            ret.put("linkedin", hasAnyCookie(cm, "https://www.linkedin.com", "li_at"));
+            ret.put("indeed", hasAnyCookie(cm, "https://secure.indeed.com", "PPID", "SOCK", "SHOE")
+                || hasAnyCookie(cm, "https://www.indeed.com", "PPID", "SOCK", "SHOE"));
+            ret.put("naukri", hasAnyCookie(cm, "https://www.naukri.com", "nauk_at", "MYNAUKRI", "NKPARAM"));
+            ret.put("glassdoor", hasAnyCookie(cm, "https://www.glassdoor.com", "gdId", "GDSESSION"));
+            ret.put("unstop", hasAnyCookie(cm, "https://unstop.com", "unstop_session", "d2c_token", "token"));
+            call.resolve(ret);
+        });
     }
 }

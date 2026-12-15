@@ -1,6 +1,6 @@
 {
-  "versionCode": 16,
-  "versionName": "1.4.7",
+  "versionCode": 17,
+  "versionName": "1.4.8",
   "apkUrl": "https://github.com/saiprasadchary-hub/zeroapply/releases/download/android-latest/zeroapply-latest.apk",
-  "notes": "Lightweight ~14 MB APK updates! Your 1.5B AI model stays saved across updates (or downloads once with live progress)."
+  "notes": "Smart APK browser login: Google Password Manager autofill, live session badges, Focus Login Mode, 1-tap Email/Phone fill, and auto-return to jobs."
 }

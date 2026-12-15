@@ -120,6 +120,7 @@ interface NativeBrowserPluginApi {
   findInPage?: (opts: { tabId: string; query: string; step?: boolean; forward?: boolean }) => Promise<void>;
   stopFindInPage?: (opts: { tabId: string }) => Promise<void>;
   saveResumeFile?: (opts: { fileName: string; base64Data: string }) => Promise<void>;
+  getSessionStatus?: () => Promise<Record<string, boolean>>;
   addListener?: (eventName: string, cb: (data: any) => void) => Promise<{ remove: () => Promise<void> }> | { remove: () => void };
 }
 
@@ -291,6 +292,48 @@ const PLATFORMS: Array<{ id: PlatformId; label: string; loginUrl: string }> = [
   { id: 'testbed', label: 'LinkedIn Demo (Clone)', loginUrl: 'http://localhost:5173/clone-linkedin/index.html' },
   { id: 'auto', label: 'Auto-Detect', loginUrl: 'https://www.google.com' },
 ];
+
+function isAuthLoginUrl(url: string): boolean {
+  if (!url) return false;
+  const lower = url.toLowerCase();
+  return (
+    lower.includes('accounts.google.') ||
+    lower.includes('appleid.apple.') ||
+    lower.includes('login.microsoftonline.') ||
+    /\/(login|signin|sign-in|signup|sign-up|uas\/login|auth|checkpoint|challenge|two-factor|2fa|otp|nlogin)/.test(lower)
+  );
+}
+
+function isJobListingOrSearchUrl(url: string): boolean {
+  if (!url || isAuthLoginUrl(url)) return false;
+  const lower = url.toLowerCase();
+  return /\/jobs|\/internships|\/job\/|\/viewjob|currentjobid=|vjk=|jk=|keywords=/.test(lower);
+}
+
+function isPostLoginFeedLanding(url: string): boolean {
+  if (!url) return false;
+  try {
+    const u = new URL(url);
+    const h = u.hostname.toLowerCase();
+    const p = u.pathname.toLowerCase();
+    if (h.includes('linkedin.com')) {
+      return p === '/' || p.startsWith('/feed') || p.startsWith('/onboarding') || p.startsWith('/mynetwork');
+    }
+    if (h.includes('naukri.com')) {
+      return p === '/' || p.startsWith('/mnjuser/homepage');
+    }
+    if (h.includes('glassdoor.')) {
+      return p === '/' || p.startsWith('/member/home');
+    }
+    if (h.includes('indeed.com')) {
+      return h === 'www.indeed.com' && (p === '/' || p === '/m/');
+    }
+    if (h.includes('unstop.com')) {
+      return p === '/' || p.startsWith('/dashboard');
+    }
+  } catch {}
+  return false;
+}
 
 interface BrowserWebviewProps {
   tab: BrowserTab;
@@ -806,6 +849,26 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
   const standardFormsEngineRef = useRef<StandardFormsEngine>(new StandardFormsEngine());
   const [isAutoApplying, setIsAutoApplying] = useState(false);
   const [automationStatus, setAutomationStatus] = useState('');
+  const [sessionStatus, setSessionStatus] = useState<Record<string, boolean>>({});
+  const [savedReturnJobUrl, setSavedReturnJobUrl] = useState<string | null>(null);
+  const returnUrlBeforeLoginRef = useRef<string | null>(null);
+  const wasInAuthRef = useRef(false);
+
+  const refreshSessionStatus = useCallback(() => {
+    const plugin = getNativeBrowserPlugin();
+    if (!plugin?.getSessionStatus) return;
+    void plugin.getSessionStatus()
+      .then((res) => {
+        if (res && typeof res === 'object') setSessionStatus(res);
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (isAndroidNativeBrowser && browserTabVisible) {
+      refreshSessionStatus();
+    }
+  }, [isAndroidNativeBrowser, browserTabVisible, refreshSessionStatus]);
   useEffect(() => {
     void window.zeroApply?.setAutoApplyActive?.(isAutoApplying).catch(() => {});
     const bgPlugin = (
@@ -1351,7 +1414,33 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
         void view.executeJavaScript(LOCK_PC_VIEWPORT_SCRIPT).catch((): void => {});
       }
     }
-  }, [updateTab, isAndroidNativeBrowser, desktopMode]);
+
+    if (activeTabIdRef.current === tabId) {
+      if (isJobListingOrSearchUrl(normalized)) {
+        returnUrlBeforeLoginRef.current = normalized;
+        setSavedReturnJobUrl(normalized);
+        wasInAuthRef.current = false;
+      } else if (isAuthLoginUrl(normalized)) {
+        wasInAuthRef.current = true;
+      } else if (
+        wasInAuthRef.current &&
+        isPostLoginFeedLanding(normalized) &&
+        returnUrlBeforeLoginRef.current &&
+        !isAutoApplyingRef.current
+      ) {
+        const backUrl = returnUrlBeforeLoginRef.current;
+        wasInAuthRef.current = false;
+        returnUrlBeforeLoginRef.current = null;
+        setSavedReturnJobUrl(null);
+        refreshSessionStatus();
+        const view = webviewRefs.current.get(tabId);
+        if (view && typeof view.loadURL === 'function') {
+          onSaveToast('✓ Signed in! Returning to your job listings...');
+          void view.loadURL(backUrl);
+        }
+      }
+    }
+  }, [updateTab, isAndroidNativeBrowser, desktopMode, onSaveToast, refreshSessionStatus]);
 
   const handleWebviewTitle = useCallback((tabId: string, title: string) => {
     const cleanTitle = title.replace(/\s+/g, ' ').trim().slice(0, 80);
@@ -1379,8 +1468,9 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
     if (isAndroidNativeBrowser) {
       void view.executeJavaScript(LOCK_PC_VIEWPORT_SCRIPT).catch((): void => {});
       void view.executeJavaScript(WEBVIEW_LIGHT_DARK_CSS_POLYFILL).catch((): void => {});
+      refreshSessionStatus();
     }
-  }, [updateTab, isAndroidNativeBrowser]);
+  }, [updateTab, isAndroidNativeBrowser, refreshSessionStatus]);
 
   const handleWebviewError = useCallback((tabId: string, message?: string) => {
     const safeMessage = message || 'The page stopped responding.';
@@ -1626,6 +1716,8 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
         loading: !reusePage,
         error: undefined,
       });
+      returnUrlBeforeLoginRef.current = searchUrl;
+      setSavedReturnJobUrl(searchUrl);
       setAddress(searchUrl);
 
       if (action === 'search') {
@@ -2232,12 +2324,58 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
     displayHost = parsed.hostname.replace(/^www\./, '');
   } catch {}
 
+  const isLoginFocus = isAuthLoginUrl(activeUrl);
+  const activePlatformSignedIn = isAndroidNativeBrowser ? sessionStatus[selectedPlatform] : undefined;
+
+  const fillLoginContact = useCallback(async (kind: 'email' | 'phone') => {
+    const val = ((kind === 'email' ? persona?.email : persona?.phone) || '').trim();
+    if (!val) {
+      onSaveToast(kind === 'email' ? 'No email saved on your Resume profile yet.' : 'No phone number saved on your Resume profile yet.');
+      return;
+    }
+    const view = webviewRefs.current.get(activeTabIdRef.current);
+    if (!view || typeof view.executeJavaScript !== 'function') return;
+    const script = `(() => {
+      try {
+        const val = ${JSON.stringify(val)};
+        const kind = ${JSON.stringify(kind)};
+        const isVis = (el) => {
+          if (!el || el.disabled || el.readOnly) return false;
+          const r = el.getBoundingClientRect();
+          return r.width > 10 && r.height > 10;
+        };
+        const inputs = Array.from(document.querySelectorAll('input')).filter(isVis);
+        let target = null;
+        if (kind === 'email') {
+          target = inputs.find((el) => /email|username|session_key|login/i.test((el.type || '') + ' ' + (el.name || '') + ' ' + (el.id || '') + ' ' + (el.autocomplete || '') + ' ' + (el.placeholder || '')));
+          if (!target) target = inputs.find((el) => el.type === 'text' || el.type === 'email');
+        } else {
+          target = inputs.find((el) => el.type === 'tel' || /phone|mobile|tel/i.test((el.name || '') + ' ' + (el.id || '') + ' ' + (el.autocomplete || '') + ' ' + (el.placeholder || '')));
+        }
+        if (!target) return false;
+        target.focus();
+        const proto = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value');
+        if (proto && proto.set) proto.set.call(target, val);
+        else target.value = val;
+        target.dispatchEvent(new Event('input', { bubbles: true }));
+        target.dispatchEvent(new Event('change', { bubbles: true }));
+        return true;
+      } catch { return false; }
+    })()`;
+    try {
+      const filled = await view.executeJavaScript(script);
+      onSaveToast(filled ? `✓ Filled ${kind} from your profile` : `Tap the ${kind} box on the page first`);
+    } catch {
+      onSaveToast(`Could not auto-fill ${kind}`);
+    }
+  }, [persona?.email, persona?.phone, onSaveToast]);
+
   return (
     <div className="flex-1 bg-white flex flex-col h-full relative overflow-hidden font-sans">
       <div className="flex-1 bg-white flex flex-col overflow-hidden">
 
-        {/* Persistent in-app tabs keep each application page and login session alive. */}
-        <div className="h-10 bg-[#E8EEF5] border-b border-zinc-300/80 px-2 pt-1.5 flex items-end gap-1 shrink-0 overflow-x-auto" role="tablist" aria-label="Browser tabs">
+        {/* Persistent in-app tabs keep each application page and login session alive (hidden on mobile during Login Focus Mode for keyboard room). */}
+        <div className={`h-10 bg-[#E8EEF5] border-b border-zinc-300/80 px-2 pt-1.5 flex items-end gap-1 shrink-0 overflow-x-auto ${isLoginFocus ? 'max-md:hidden' : ''}`} role="tablist" aria-label="Browser tabs">
           {tabs.map((tab) => (
             <div
               key={tab.id}
@@ -2377,13 +2515,31 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
               </button>
             )}
 
+            {isAndroidNativeBrowser && typeof activePlatformSignedIn === 'boolean' && (
+              <span
+                className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold border ${
+                  activePlatformSignedIn
+                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                    : 'bg-amber-50 text-amber-800 border-amber-200'
+                }`}
+                title={activePlatformSignedIn ? 'Active login session detected in browser cookies' : 'Sign in to enable AutoApply on this portal'}
+              >
+                <span className={`h-1.5 w-1.5 rounded-full ${activePlatformSignedIn ? 'bg-emerald-500' : 'bg-amber-500'}`} />
+                <span className="max-sm:hidden">{activePlatformSignedIn ? 'Logged in' : 'Sign in'}</span>
+              </span>
+            )}
+
             <select
               value={selectedPlatform}
               onChange={(event) => selectPlatform(event.target.value as (typeof PLATFORMS)[number]['id'])}
               className="bg-white border border-zinc-200/90 rounded-xl px-2 sm:px-2.5 py-1.5 text-xs font-bold text-zinc-800 outline-none focus:border-cyan-500 cursor-pointer shadow-2xs max-w-[100px] sm:max-w-none"
               aria-label="Job platform"
             >
-              {PLATFORMS.map((platform) => <option key={platform.id} value={platform.id}>{platform.label}</option>)}
+              {PLATFORMS.map((platform) => (
+                <option key={platform.id} value={platform.id}>
+                  {sessionStatus[platform.id] ? `${platform.label} ✓` : platform.label}
+                </option>
+              ))}
             </select>
 
             <button
@@ -2535,7 +2691,10 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
                         onClick={() => {
                           const plugin = getNativeBrowserPlugin();
                           if (plugin?.clearCookies && activeTab?.id) {
-                            void plugin.clearCookies({ tabId: activeTab.id, reload: true }).catch(() => {});
+                            setSessionStatus({});
+                            void plugin.clearCookies({ tabId: activeTab.id, reload: true })
+                              .then(() => refreshSessionStatus())
+                              .catch(() => {});
                           }
                           setBrowserMenuOpen(false);
                         }}
@@ -2602,33 +2761,67 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
           await handleAutoFillAndApply(true);
         }} />
 
-        {/* Sign-in advisory banner if user is on an authentication or guest page */}
-        {(activeUrl.includes('/login') || activeUrl.includes('/signup') || activeUrl.includes('/auth') || activeUrl.includes('/checkpoint')) && (
-          <div className="bg-amber-50 border-b border-amber-200 px-3 py-1.5 flex items-center justify-between text-xs text-amber-900 shrink-0">
-            <div className="flex items-center gap-2">
-              <span className="font-bold">⚠️ Sign-in detected:</span>
-              <span>Please log in to your account above. Once logged in, click <strong>Fill & Apply</strong> or <strong>Auto-Fill</strong>.</span>
+        {/* Smart Sign-In Focus Assist Banner */}
+        {isLoginFocus && (
+          <div className="bg-amber-50/95 border-b border-amber-200 px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-1.5 text-[11px] text-amber-950 shrink-0">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span className="font-bold shrink-0">🔐 Sign-in:</span>
+              <span className="truncate text-amber-900">
+                {isAndroidNativeBrowser ? 'Tap autofill or quick-fill below' : 'Log in above, then tap Fill & Apply.'}
+              </span>
             </div>
-            {isElectron && (
-              <button
-                type="button"
-                onClick={() => void openChromeLogin()}
-                disabled={isOpeningChromeLogin || isAutoApplying}
-                className="mx-2 shrink-0 rounded border border-amber-300 px-2 py-1 font-semibold disabled:opacity-50"
-                title="Use a persistent Chrome profile when a website does not support embedded sign-in"
-              >
-                {isOpeningChromeLogin ? 'Opening Chrome…' : 'Sign in with Chrome'}
-              </button>
-            )}
-            {selectedPlatform === 'linkedin' && (
-              <button
-                type="button"
-                onClick={openLinkedInSignup}
-                className="text-amber-800 underline hover:text-amber-950 text-[11px] font-semibold cursor-pointer"
-              >
-                Create Account
-              </button>
-            )}
+            <div className="flex items-center gap-1.5 flex-wrap">
+              {persona?.email && (
+                <button
+                  type="button"
+                  onClick={() => void fillLoginContact('email')}
+                  className="rounded-lg bg-white border border-amber-300 px-2 py-0.5 font-semibold text-amber-950 hover:bg-amber-100 cursor-pointer"
+                >
+                  Fill Email
+                </button>
+              )}
+              {persona?.phone && (
+                <button
+                  type="button"
+                  onClick={() => void fillLoginContact('phone')}
+                  className="rounded-lg bg-white border border-amber-300 px-2 py-0.5 font-semibold text-amber-950 hover:bg-amber-100 cursor-pointer"
+                >
+                  Fill Phone
+                </button>
+              )}
+              {savedReturnJobUrl && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const view = webviewRefs.current.get(activeTabIdRef.current);
+                    if (view && typeof view.loadURL === 'function') void view.loadURL(savedReturnJobUrl);
+                  }}
+                  className="rounded-lg bg-emerald-600 px-2 py-0.5 font-semibold text-white hover:bg-emerald-700 cursor-pointer"
+                >
+                  Back to Jobs
+                </button>
+              )}
+              {isElectron && (
+                <button
+                  type="button"
+                  onClick={() => void openChromeLogin()}
+                  disabled={isOpeningChromeLogin || isAutoApplying}
+                  className="rounded border border-amber-300 px-2 py-0.5 font-semibold disabled:opacity-50"
+                  title="Use a persistent Chrome profile when a website does not support embedded sign-in"
+                >
+                  {isOpeningChromeLogin ? 'Opening Chrome…' : 'Sign in with Chrome'}
+                </button>
+              )}
+              {selectedPlatform === 'linkedin' && (
+                <button
+                  type="button"
+                  onClick={openLinkedInSignup}
+                  className="text-amber-800 underline hover:text-amber-950 font-semibold cursor-pointer px-1"
+                >
+                  Create Account
+                </button>
+              )}
+            </div>
           </div>
         )}
 
