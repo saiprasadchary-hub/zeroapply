@@ -1,6 +1,6 @@
 {
-  "versionCode": 10,
-  "versionName": "1.4.1",
+  "versionCode": 11,
+  "versionName": "1.4.2",
   "apkUrl": "https://github.com/saiprasadchary-hub/zeroapply/releases/download/android-latest/zeroapply-latest.apk",
-  "notes": "Added background run permissions, foreground AutoApply service, Qwen 2.5 1.5B, and zero-bounce Liquid Glass."
+  "notes": "1-tap Google Chrome sign-in with automatic return straight into ZeroApply (no second login)."
 }

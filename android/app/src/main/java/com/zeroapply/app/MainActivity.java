@@ -36,7 +36,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(BackgroundKeepAlivePlugin.class);
         super.onCreate(savedInstanceState);
         configureSystemBarsAndInsets();
-        NativeAuthPlugin.handleDeepLinkIntent(getIntent());
+        NativeAuthPlugin.handleDeepLinkIntent(this, getIntent());
         requestAllAppPermissions();
     }
 
@@ -87,7 +87,7 @@ public class MainActivity extends BridgeActivity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
-        NativeAuthPlugin.handleDeepLinkIntent(intent);
+        NativeAuthPlugin.handleDeepLinkIntent(this, intent);
     }
 
     private void requestAllAppPermissions() {
@@ -121,7 +121,10 @@ public class MainActivity extends BridgeActivity {
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
-            if (pm != null && !pm.isIgnoringBatteryOptimizations(getPackageName())) {
+            android.content.SharedPreferences prefs = getSharedPreferences("zeroapply_app_prefs", MODE_PRIVATE);
+            boolean alreadyPrompted = prefs.getBoolean("prompted_battery_opt", false);
+            if (pm != null && !pm.isIgnoringBatteryOptimizations(getPackageName()) && !alreadyPrompted) {
+                prefs.edit().putBoolean("prompted_battery_opt", true).apply();
                 try {
                     Intent intent = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
                     intent.setData(Uri.parse("package:" + getPackageName()));

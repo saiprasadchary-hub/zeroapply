@@ -46,6 +46,9 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     } catch {
       // Restricted local storage must not prevent the login screen opening.
     }
+    void AuthService.consumePendingNativeGoogleLogin().catch((err) => {
+      if (mounted) setAuthError(getFriendlyAuthErrorMessage(err));
+    });
     const unsubscribe = onAuthStateChanged(auth, (currentUser): void => {
       if (!mounted) return;
       cancelTimeout();

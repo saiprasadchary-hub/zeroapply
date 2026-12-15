@@ -1,6 +1,8 @@
 package com.zeroapply.app;
 
+import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.net.Uri;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
@@ -21,7 +23,12 @@ import java.util.concurrent.Executors;
 
 @CapacitorPlugin(name = "NativeAuth")
 public class NativeAuthPlugin extends Plugin {
-    private static final String LOGIN_PAGE_URL = "https://zero-apply.web.app/?desktop-google-login=1";
+    private static final String LOGIN_PAGE_URL = "https://zero-apply.firebaseapp.com/?desktop-google-login=1";
+    private static final String AUTH_PREFS = "zeroapply_auth_prefs";
+    private static final String KEY_PENDING_STATE = "pending_state";
+    private static final String KEY_PENDING_TOKEN = "pending_id_token";
+    private static final String KEY_PENDING_AT = "pending_received_at";
+
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private volatile ServerSocket activeServer;
     private static volatile PluginCall pendingAuthCall;
@@ -38,6 +45,10 @@ public class NativeAuthPlugin extends Plugin {
     }
 
     public static void handleDeepLinkIntent(Intent intent) {
+        handleDeepLinkIntent(null, intent);
+    }
+
+    public static void handleDeepLinkIntent(Context ctx, Intent intent) {
         if (intent == null) return;
         Uri data = intent.getData();
         if (data == null || !"zeroapply".equals(data.getScheme()) || !"auth".equals(data.getHost())) {
@@ -45,21 +56,61 @@ public class NativeAuthPlugin extends Plugin {
         }
         String state = data.getQueryParameter("state");
         String idToken = data.getQueryParameter("idToken");
+        if (idToken == null || idToken.isEmpty() || state == null || state.isEmpty()) {
+            return;
+        }
+
         PluginCall call = pendingAuthCall;
         String expectedState = pendingState;
-        if (call != null && idToken != null && !idToken.isEmpty() && expectedState != null && expectedState.equals(state)) {
-            pendingAuthCall = null;
-            pendingState = null;
-            JSObject ret = new JSObject();
-            ret.put("idToken", idToken);
-            call.resolve(ret);
+        if ((expectedState == null || expectedState.isEmpty()) && ctx != null) {
+            expectedState = ctx.getSharedPreferences(AUTH_PREFS, Context.MODE_PRIVATE)
+                .getString(KEY_PENDING_STATE, null);
         }
+
+        if (expectedState != null && expectedState.equals(state)) {
+            if (call != null) {
+                pendingAuthCall = null;
+                pendingState = null;
+                if (ctx != null) {
+                    ctx.getSharedPreferences(AUTH_PREFS, Context.MODE_PRIVATE).edit()
+                        .remove(KEY_PENDING_STATE)
+                        .remove(KEY_PENDING_TOKEN)
+                        .apply();
+                }
+                JSObject ret = new JSObject();
+                ret.put("idToken", idToken);
+                call.resolve(ret);
+            } else if (ctx != null) {
+                // Activity was killed/recreated while Chrome was open; persist token for immediate startup login
+                ctx.getSharedPreferences(AUTH_PREFS, Context.MODE_PRIVATE).edit()
+                    .putString(KEY_PENDING_TOKEN, idToken)
+                    .putLong(KEY_PENDING_AT, System.currentTimeMillis())
+                    .remove(KEY_PENDING_STATE)
+                    .apply();
+            }
+        }
+    }
+
+    @PluginMethod
+    public void consumePendingGoogleToken(PluginCall call) {
+        SharedPreferences prefs = getContext().getSharedPreferences(AUTH_PREFS, Context.MODE_PRIVATE);
+        String token = prefs.getString(KEY_PENDING_TOKEN, "");
+        long receivedAt = prefs.getLong(KEY_PENDING_AT, 0L);
+        prefs.edit().remove(KEY_PENDING_TOKEN).remove(KEY_PENDING_AT).apply();
+        boolean valid = token != null && !token.isEmpty() && (System.currentTimeMillis() - receivedAt) < 180_000L;
+        JSObject ret = new JSObject();
+        ret.put("idToken", valid ? token : "");
+        call.resolve(ret);
     }
 
     @PluginMethod
     public void cancelGoogleLogin(PluginCall call) {
         pendingAuthCall = null;
         pendingState = null;
+        getContext().getSharedPreferences(AUTH_PREFS, Context.MODE_PRIVATE).edit()
+            .remove(KEY_PENDING_STATE)
+            .remove(KEY_PENDING_TOKEN)
+            .apply();
         closeActiveServer();
         call.resolve();
     }
@@ -78,6 +129,10 @@ public class NativeAuthPlugin extends Plugin {
         String state = randomHex64();
         pendingAuthCall = call;
         pendingState = state;
+        getContext().getSharedPreferences(AUTH_PREFS, Context.MODE_PRIVATE).edit()
+            .putString(KEY_PENDING_STATE, state)
+            .remove(KEY_PENDING_TOKEN)
+            .apply();
 
         executor.execute(() -> {
             ServerSocket server = null;
@@ -109,6 +164,7 @@ public class NativeAuthPlugin extends Plugin {
                         if (requestLine == null) continue;
 
                         int contentLength = 0;
+                        String requestOrigin = "";
                         String line;
                         while ((line = reader.readLine()) != null && !line.isEmpty()) {
                             String lower = line.toLowerCase();
@@ -116,11 +172,13 @@ public class NativeAuthPlugin extends Plugin {
                                 try {
                                     contentLength = Integer.parseInt(line.substring(15).trim());
                                 } catch (NumberFormatException ignored) {}
+                            } else if (lower.startsWith("origin:")) {
+                                requestOrigin = line.substring(7).trim();
                             }
                         }
 
                         if (requestLine.startsWith("OPTIONS ")) {
-                            writeHttpResponse(client, 204, "");
+                            writeHttpResponse(client, 204, "", requestOrigin);
                             continue;
                         }
 
@@ -138,28 +196,27 @@ public class NativeAuthPlugin extends Plugin {
                             String idToken = json.optString("idToken", "");
 
                             if (!state.equals(respState) || idToken.isEmpty()) {
-                                writeHttpResponse(client, 400, "{\"ok\":false}");
+                                writeHttpResponse(client, 400, "{\"ok\":false}", requestOrigin);
                                 continue;
                             }
 
-                            writeHttpResponse(client, 200, "{\"ok\":true}");
+                            writeHttpResponse(client, 200, "{\"ok\":true}", requestOrigin);
                             closeActiveServer();
 
                             if (pendingAuthCall == call) {
                                 pendingAuthCall = null;
                                 pendingState = null;
-                                getActivity().runOnUiThread(() -> {
-                                    Intent bringBack = new Intent(getContext(), MainActivity.class);
-                                    bringBack.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-                                    getActivity().startActivity(bringBack);
-                                });
+                                getContext().getSharedPreferences(AUTH_PREFS, Context.MODE_PRIVATE).edit()
+                                    .remove(KEY_PENDING_STATE)
+                                    .remove(KEY_PENDING_TOKEN)
+                                    .apply();
                                 JSObject ret = new JSObject();
                                 ret.put("idToken", idToken);
                                 call.resolve(ret);
                             }
                             return;
                         } else {
-                            writeHttpResponse(client, 404, "{\"ok\":false}");
+                            writeHttpResponse(client, 404, "{\"ok\":false}", requestOrigin);
                         }
                     }
                 }
@@ -174,12 +231,21 @@ public class NativeAuthPlugin extends Plugin {
         });
     }
 
-    private static void writeHttpResponse(Socket client, int status, String jsonBody) throws Exception {
+    private static String allowedOriginFor(String origin) {
+        if ("https://zero-apply.firebaseapp.com".equals(origin)
+            || "https://zero-apply.web.app".equals(origin)
+            || "https://zero-apply-app.web.app".equals(origin)) {
+            return origin;
+        }
+        return "https://zero-apply.firebaseapp.com";
+    }
+
+    private static void writeHttpResponse(Socket client, int status, String jsonBody, String origin) throws Exception {
         byte[] bytes = jsonBody.getBytes(StandardCharsets.UTF_8);
         String statusText = status == 200 ? "OK" : status == 204 ? "No Content" : "Bad Request";
         String headers =
             "HTTP/1.1 " + status + " " + statusText + "\r\n" +
-            "Access-Control-Allow-Origin: https://zero-apply.web.app\r\n" +
+            "Access-Control-Allow-Origin: " + allowedOriginFor(origin) + "\r\n" +
             "Access-Control-Allow-Methods: POST, OPTIONS\r\n" +
             "Access-Control-Allow-Headers: Content-Type\r\n" +
             "Access-Control-Allow-Private-Network: true\r\n" +

@@ -56,6 +56,28 @@ async function syncUserToFirestore(user: User): Promise<void> {
 }
 
 export class AuthService {
+  public static async consumePendingNativeGoogleLogin(): Promise<User | null> {
+    if (typeof window === 'undefined') return null;
+    const nativeAuth = (
+      window as unknown as {
+        Capacitor?: {
+          Plugins?: {
+            NativeAuth?: {
+              consumePendingGoogleToken?: () => Promise<{ idToken?: string }>;
+            };
+          };
+        };
+      }
+    ).Capacitor?.Plugins?.NativeAuth;
+    if (!nativeAuth?.consumePendingGoogleToken) return null;
+    const pending = await nativeAuth.consumePendingGoogleToken().catch(() => null);
+    if (!pending?.idToken) return null;
+    await ensurePersistentSession();
+    const result = await signInWithCredential(auth, GoogleAuthProvider.credential(pending.idToken));
+    await syncUserToFirestore(result.user);
+    return result.user;
+  }
+
   /**
    * One-click Google Authentication
    */
