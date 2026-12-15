@@ -81,42 +81,53 @@ async function fillFieldOnce(
     const inputType = (field.inputType || '').toLowerCase();
     const cleanLabel = field.label ? field.label.replace(/\s*\*.*$/, '').trim() : (value || 'Field');
 
-    // Safety Guard: NEVER interact with global navigation, site header, job search bars, or job alert/newsletter widgets!
-    const isSearchBarOrNav = await webview.executeJavaScript<boolean>(`
+    // Batch preflight in ONE round-trip: safety check (nav/search/alert), visibility scroll, and typeahead detection.
+    const preflight = await webview.executeJavaScript<{
+      blocked: boolean;
+      scrolled: boolean;
+      isTypeahead: boolean;
+    }>(`
       (() => {
         try {
           const el = document.querySelector(${JSON.stringify(selector)});
-          if (!el) return false;
+          if (!el) return { blocked: false, scrolled: false, isTypeahead: false };
           if (el.closest('.jobs-search-box, .global-nav, header, nav, [role="search"], .search-global-typeahead, [data-view-name*="search-box"], .keywordsearch, .jobsearch, form[action*="jobalert"], .jobs-alert-form, .jobs-search-create-alert, [data-test-job-alert-modal], [class*="subscribe"], form[action*="alert"], .search-wrapper, .search-container, #search-wrapper, [class*="talentnetwork"], [class*="talent-community"], .searchfield')) {
-            return true;
+            return { blocked: true, scrolled: false, isTypeahead: false };
           }
           const text = ((el.getAttribute('aria-label') || '') + ' ' + (el.placeholder || '') + ' ' + (el.name || '') + ' ' + (el.id || '')).toLowerCase();
           if (/(?:receive|create|get)\\s*(?:an?\\s*)?job\\s*alert|job\\s*alert\\s*frequency|search\\s*by\\s*keyword|search\\s*by\\s*location|search\\s*by\\s*postal/i.test(text)) {
-            return true;
+            return { blocked: true, scrolled: false, isTypeahead: false };
           }
-          return false;
-        } catch(e) {
-          return false;
+          let scrolled = false;
+          const rect = el.getBoundingClientRect();
+          const inView = rect.top >= 40 && rect.bottom <= (window.innerHeight - 40);
+          if (!inView && typeof el.scrollIntoView === 'function') {
+            el.scrollIntoView({ behavior: 'auto', block: 'center', inline: 'nearest' });
+            scrolled = true;
+          }
+          let isTypeahead = false;
+          for (const sel of ${JSON.stringify(allSelectors)}) {
+            try {
+              const cand = document.querySelector(sel);
+              if (cand?.tagName === 'INPUT' && (cand.getAttribute('aria-autocomplete') === 'list' || cand.getAttribute('data-testid') === 'typeahead-input')) {
+                isTypeahead = true;
+                break;
+              }
+            } catch {}
+          }
+          return { blocked: false, scrolled, isTypeahead };
+        } catch (e) {
+          return { blocked: false, scrolled: false, isTypeahead: false };
         }
       })()
-    `).catch(() => false);
+    `).catch(() => ({ blocked: false, scrolled: false, isTypeahead: false }));
 
-    if (isSearchBarOrNav === true) {
+    if (preflight?.blocked === true) {
       return { success: false, error: 'Target element is inside global navigation, job search bar, or job alert subscription widget' };
     }
-
-    // Smoothly scroll target element into viewport center before interaction
-    await webview.executeJavaScript(`
-      (() => {
-        try {
-          const el = document.querySelector(${JSON.stringify(selector)});
-          if (el && typeof el.scrollIntoView === 'function') {
-            el.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
-          }
-        } catch(e) {}
-      })()
-    `).catch(() => {});
-    await new Promise((r) => setTimeout(r, 120));
+    if (preflight?.scrolled) {
+      await new Promise((r) => setTimeout(r, 55));
+    }
     if (inputType !== 'file') {
       const ready = await waitForControlReady(webview, allSelectors);
       if (!ready && inputType !== 'radio') {
@@ -124,15 +135,7 @@ async function fillFieldOnce(
       }
     }
 
-    const isTypeahead = await webview.executeJavaScript<boolean>(`(() => {
-      for (const selector of ${JSON.stringify(allSelectors)}) {
-        try { const el = document.querySelector(selector);
-          if (el?.tagName === 'INPUT' && (el.getAttribute('aria-autocomplete') === 'list' || el.getAttribute('data-testid') === 'typeahead-input')) return true;
-        } catch {}
-      }
-      return false;
-    })()`).catch(() => false);
-    if (isTypeahead) {
+    if (preflight?.isTypeahead) {
       const selected = await selectTypeaheadOption(webview, allSelectors, value);
       return { success: selected, selector, value, error: selected ? undefined : 'Matching autocomplete suggestion was not selected and confirmed.' };
     }

@@ -85,8 +85,10 @@ export class AgentEngine {
               );
             }
             if (!fillRes.success) fillFailures.push(`${field.label || field.name || 'Field'}: ${fillRes.error || 'selection failed'}`);
-            // Natural human reading/transition pause between fields
-            await new Promise((r) => setTimeout(r, 380 + Math.random() * 320));
+            // Respect Fast typing cadence with tighter inter-field transitions while keeping natural pauses
+            const minPause = persona.typingCadence === 'fast' ? 110 : persona.typingCadence === 'careful' ? 500 : 280;
+            const jitter = persona.typingCadence === 'fast' ? 90 : 260;
+            await new Promise((r) => setTimeout(r, minPause + Math.random() * jitter));
           }
         }
       }

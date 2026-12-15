@@ -11,10 +11,139 @@ std::mutex g_llm_mutex;
 llama_model* g_model = nullptr;
 llama_context* g_ctx = nullptr;
 bool g_backend_inited = false;
+std::vector<llama_token> g_last_prompt_tokens;
 constexpr int kContextSize = 2048;
 constexpr int kBatchSize = 512;
 constexpr int kMaxPromptTokens = 1200;
+
+void resetKvCacheLocked() {
+    g_last_prompt_tokens.clear();
+    if (g_ctx) {
+        llama_memory_clear(llama_get_memory(g_ctx), true);
+    }
 }
+
+bool prepareAndDecodePrompt(
+    JNIEnv* env,
+    jstring jPrompt,
+    const llama_vocab*& outVocab,
+    int& outPromptLen
+) {
+    if (!g_model || !g_ctx) return false;
+
+    const char* rawPrompt = env->GetStringUTFChars(jPrompt, nullptr);
+    if (!rawPrompt) return false;
+    std::string raw(rawPrompt);
+    env->ReleaseStringUTFChars(jPrompt, rawPrompt);
+
+    std::string prompt = raw.find("<|im_start|>") != std::string::npos
+        ? raw
+        : "<|im_start|>user\n" + raw + "<|im_end|>\n<|im_start|>assistant\n";
+
+    outVocab = llama_model_get_vocab(g_model);
+    std::vector<llama_token> tokens(kMaxPromptTokens);
+    int n_prompt = llama_tokenize(
+        outVocab,
+        prompt.c_str(),
+        (int)prompt.size(),
+        tokens.data(),
+        (int)tokens.size(),
+        true,
+        true
+    );
+    if (n_prompt < 0) {
+        tokens.resize(-n_prompt);
+        n_prompt = llama_tokenize(
+            outVocab,
+            prompt.c_str(),
+            (int)prompt.size(),
+            tokens.data(),
+            (int)tokens.size(),
+            true,
+            true
+        );
+    }
+    if (n_prompt <= 0) return false;
+    tokens.resize(n_prompt);
+
+    if ((int)tokens.size() > kMaxPromptTokens) {
+        // Keep the latest tail of long prompts so screening question & options stay intact
+        tokens.erase(tokens.begin(), tokens.end() - kMaxPromptTokens);
+    }
+
+    // Reuse KV cache for any matching system/conversation prefix so repeated prompts skip re-evaluating shared tokens.
+    int maxCommon = std::min((int)g_last_prompt_tokens.size(), (int)tokens.size()) - 1;
+    int commonPrefix = 0;
+    while (commonPrefix < maxCommon && g_last_prompt_tokens[commonPrefix] == tokens[commonPrefix]) {
+        commonPrefix++;
+    }
+
+    llama_memory_t mem = llama_get_memory(g_ctx);
+    if (commonPrefix > 0) {
+        if (!llama_memory_seq_rm(mem, 0, commonPrefix, -1)) {
+            commonPrefix = 0;
+            llama_memory_clear(mem, true);
+        }
+    } else {
+        llama_memory_clear(mem, true);
+    }
+
+    for (int offset = commonPrefix; offset < (int)tokens.size(); offset += kBatchSize) {
+        int chunkLen = std::min(kBatchSize, (int)tokens.size() - offset);
+        llama_batch batch = llama_batch_get_one(tokens.data() + offset, chunkLen);
+        if (llama_decode(g_ctx, batch) != 0) {
+            resetKvCacheLocked();
+            return false;
+        }
+    }
+
+    g_last_prompt_tokens = std::move(tokens);
+    outPromptLen = (int)g_last_prompt_tokens.size();
+    return true;
+}
+
+std::string runTokenGeneration(
+    JNIEnv* env,
+    const llama_vocab* vocab,
+    int promptLen,
+    jint maxTokens,
+    jobject jCallback
+) {
+    jclass cbClass = jCallback ? env->GetObjectClass(jCallback) : nullptr;
+    jmethodID onTokenMethod = cbClass ? env->GetMethodID(cbClass, "onToken", "(Ljava/lang/String;)V") : nullptr;
+
+    llama_sampler* smpl = llama_sampler_chain_init(llama_sampler_chain_default_params());
+    llama_sampler_chain_add(smpl, llama_sampler_init_greedy());
+
+    std::string output;
+    const int availCtx = std::max(1, kContextSize - promptLen - 8);
+    const int limit = std::min(availCtx, std::max(1, std::min((int)maxTokens, 1024)));
+    for (int i = 0; i < limit; ++i) {
+        llama_token new_token = llama_sampler_sample(smpl, g_ctx, -1);
+        if (llama_vocab_is_eog(vocab, new_token)) break;
+
+        char buf[256];
+        int n = llama_token_to_piece(vocab, new_token, buf, sizeof(buf), 0, true);
+        if (n > 0) {
+            output.append(buf, n);
+            if (jCallback && onTokenMethod) {
+                std::string piece(buf, n);
+                jstring jPiece = env->NewStringUTF(piece.c_str());
+                if (jPiece) {
+                    env->CallVoidMethod(jCallback, onTokenMethod, jPiece);
+                    env->DeleteLocalRef(jPiece);
+                }
+            }
+        }
+
+        llama_batch next = llama_batch_get_one(&new_token, 1);
+        if (llama_decode(g_ctx, next) != 0) break;
+    }
+
+    llama_sampler_free(smpl);
+    return output;
+}
+} // namespace
 
 extern "C" {
 
@@ -28,6 +157,7 @@ Java_com_zeroapply_app_LocalLlmPlugin_nativeInitModel(
     const char* modelPath = env->GetStringUTFChars(jModelPath, nullptr);
     if (!modelPath) return JNI_FALSE;
 
+    g_last_prompt_tokens.clear();
     if (g_ctx) {
         llama_free(g_ctx);
         g_ctx = nullptr;
@@ -82,65 +212,12 @@ Java_com_zeroapply_app_LocalLlmPlugin_nativeGenerate(
     jint maxTokens
 ) {
     std::lock_guard<std::mutex> lock(g_llm_mutex);
-    if (!g_model || !g_ctx) {
+    const llama_vocab* vocab = nullptr;
+    int promptLen = 0;
+    if (!prepareAndDecodePrompt(env, jPrompt, vocab, promptLen)) {
         return env->NewStringUTF("");
     }
-
-    const char* rawPrompt = env->GetStringUTFChars(jPrompt, nullptr);
-    if (!rawPrompt) return env->NewStringUTF("");
-    std::string raw(rawPrompt);
-    env->ReleaseStringUTFChars(jPrompt, rawPrompt);
-
-    std::string prompt = raw.find("<|im_start|>") != std::string::npos
-        ? raw
-        : "<|im_start|>user\n" + raw + "<|im_end|>\n<|im_start|>assistant\n";
-
-    const llama_vocab* vocab = llama_model_get_vocab(g_model);
-    std::vector<llama_token> tokens(kMaxPromptTokens);
-    int n_prompt = llama_tokenize(vocab, prompt.c_str(), (int)prompt.size(), tokens.data(), (int)tokens.size(), true, true);
-    if (n_prompt < 0) {
-        tokens.resize(-n_prompt);
-        n_prompt = llama_tokenize(vocab, prompt.c_str(), (int)prompt.size(), tokens.data(), (int)tokens.size(), true, true);
-    }
-    if (n_prompt <= 0) return env->NewStringUTF("");
-    tokens.resize(n_prompt);
-
-    if ((int)tokens.size() > kMaxPromptTokens) {
-        // Keep the latest tail of long prompts so screening question & options stay intact
-        tokens.erase(tokens.begin(), tokens.end() - kMaxPromptTokens);
-    }
-
-    llama_memory_clear(llama_get_memory(g_ctx), true);
-
-    for (int offset = 0; offset < (int)tokens.size(); offset += kBatchSize) {
-        int chunkLen = std::min(kBatchSize, (int)tokens.size() - offset);
-        llama_batch batch = llama_batch_get_one(tokens.data() + offset, chunkLen);
-        if (llama_decode(g_ctx, batch) != 0) {
-            return env->NewStringUTF("");
-        }
-    }
-
-    llama_sampler* smpl = llama_sampler_chain_init(llama_sampler_chain_default_params());
-    llama_sampler_chain_add(smpl, llama_sampler_init_greedy());
-
-    std::string output;
-    const int availCtx = std::max(1, kContextSize - (int)tokens.size() - 8);
-    const int limit = std::min(availCtx, std::max(1, std::min((int)maxTokens, 1024)));
-    for (int i = 0; i < limit; ++i) {
-        llama_token new_token = llama_sampler_sample(smpl, g_ctx, -1);
-        if (llama_vocab_is_eog(vocab, new_token)) break;
-
-        char buf[256];
-        int n = llama_token_to_piece(vocab, new_token, buf, sizeof(buf), 0, true);
-        if (n > 0) {
-            output.append(buf, n);
-        }
-
-        llama_batch next = llama_batch_get_one(&new_token, 1);
-        if (llama_decode(g_ctx, next) != 0) break;
-    }
-
-    llama_sampler_free(smpl);
+    std::string output = runTokenGeneration(env, vocab, promptLen, maxTokens, nullptr);
     return env->NewStringUTF(output.c_str());
 }
 
@@ -153,75 +230,12 @@ Java_com_zeroapply_app_LocalLlmPlugin_nativeGenerateStream(
     jobject jCallback
 ) {
     std::lock_guard<std::mutex> lock(g_llm_mutex);
-    if (!g_model || !g_ctx) {
+    const llama_vocab* vocab = nullptr;
+    int promptLen = 0;
+    if (!prepareAndDecodePrompt(env, jPrompt, vocab, promptLen)) {
         return env->NewStringUTF("");
     }
-
-    const char* rawPrompt = env->GetStringUTFChars(jPrompt, nullptr);
-    if (!rawPrompt) return env->NewStringUTF("");
-    std::string raw(rawPrompt);
-    env->ReleaseStringUTFChars(jPrompt, rawPrompt);
-
-    std::string prompt = raw.find("<|im_start|>") != std::string::npos
-        ? raw
-        : "<|im_start|>user\n" + raw + "<|im_end|>\n<|im_start|>assistant\n";
-
-    const llama_vocab* vocab = llama_model_get_vocab(g_model);
-    std::vector<llama_token> tokens(kMaxPromptTokens);
-    int n_prompt = llama_tokenize(vocab, prompt.c_str(), (int)prompt.size(), tokens.data(), (int)tokens.size(), true, true);
-    if (n_prompt < 0) {
-        tokens.resize(-n_prompt);
-        n_prompt = llama_tokenize(vocab, prompt.c_str(), (int)prompt.size(), tokens.data(), (int)tokens.size(), true, true);
-    }
-    if (n_prompt <= 0) return env->NewStringUTF("");
-    tokens.resize(n_prompt);
-
-    if ((int)tokens.size() > kMaxPromptTokens) {
-        tokens.erase(tokens.begin(), tokens.end() - kMaxPromptTokens);
-    }
-
-    llama_memory_clear(llama_get_memory(g_ctx), true);
-
-    for (int offset = 0; offset < (int)tokens.size(); offset += kBatchSize) {
-        int chunkLen = std::min(kBatchSize, (int)tokens.size() - offset);
-        llama_batch batch = llama_batch_get_one(tokens.data() + offset, chunkLen);
-        if (llama_decode(g_ctx, batch) != 0) {
-            return env->NewStringUTF("");
-        }
-    }
-
-    jclass cbClass = jCallback ? env->GetObjectClass(jCallback) : nullptr;
-    jmethodID onTokenMethod = cbClass ? env->GetMethodID(cbClass, "onToken", "(Ljava/lang/String;)V") : nullptr;
-
-    llama_sampler* smpl = llama_sampler_chain_init(llama_sampler_chain_default_params());
-    llama_sampler_chain_add(smpl, llama_sampler_init_greedy());
-
-    std::string output;
-    const int availCtx = std::max(1, kContextSize - (int)tokens.size() - 8);
-    const int limit = std::min(availCtx, std::max(1, std::min((int)maxTokens, 1024)));
-    for (int i = 0; i < limit; ++i) {
-        llama_token new_token = llama_sampler_sample(smpl, g_ctx, -1);
-        if (llama_vocab_is_eog(vocab, new_token)) break;
-
-        char buf[256];
-        int n = llama_token_to_piece(vocab, new_token, buf, sizeof(buf), 0, true);
-        if (n > 0) {
-            output.append(buf, n);
-            if (jCallback && onTokenMethod) {
-                std::string piece(buf, n);
-                jstring jPiece = env->NewStringUTF(piece.c_str());
-                if (jPiece) {
-                    env->CallVoidMethod(jCallback, onTokenMethod, jPiece);
-                    env->DeleteLocalRef(jPiece);
-                }
-            }
-        }
-
-        llama_batch next = llama_batch_get_one(&new_token, 1);
-        if (llama_decode(g_ctx, next) != 0) break;
-    }
-
-    llama_sampler_free(smpl);
+    std::string output = runTokenGeneration(env, vocab, promptLen, maxTokens, jCallback);
     return env->NewStringUTF(output.c_str());
 }
 

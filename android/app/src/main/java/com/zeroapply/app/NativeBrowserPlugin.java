@@ -7,13 +7,18 @@ import android.app.Dialog;
 import android.app.DownloadManager;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Environment;
 import android.os.Message;
 import android.text.InputType;
+import android.util.Base64;
 import android.util.Log;
+import androidx.core.content.FileProvider;
+import java.io.File;
+import java.io.FileOutputStream;
 import android.util.LruCache;
 import android.view.Gravity;
 import android.view.View;
@@ -273,12 +278,34 @@ public class NativeBrowserPlugin extends Plugin {
             .show();
     }
 
-    private boolean launchFileChooser(ValueCallback<Uri[]> filePathCallback, WebChromeClient.FileChooserParams params) {
-        if (pendingFileCallback != null) {
-            try { pendingFileCallback.onReceiveValue(null); } catch (Exception ignored) {}
-            pendingFileCallback = null;
+    private static final String RESUME_PREFS = "zeroapply_resume_prefs";
+    private static final String KEY_RESUME_NAME = "saved_resume_name";
+
+    private File getSavedResumeFile() {
+        String name = getContext().getSharedPreferences(RESUME_PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_RESUME_NAME, "");
+        if (name == null || name.isEmpty()) return null;
+        File dir = new File(getContext().getCacheDir(), "resumes");
+        String safeName = name.replaceAll("[^a-zA-Z0-9._-]", "_");
+        File f = new File(dir, safeName.isEmpty() ? "resume.pdf" : safeName);
+        return (f.exists() && f.length() > 32) ? f : null;
+    }
+
+    private static boolean acceptsResumeFile(WebChromeClient.FileChooserParams params) {
+        if (params == null) return true;
+        String[] types = params.getAcceptTypes();
+        if (types == null || types.length == 0) return true;
+        for (String raw : types) {
+            if (raw == null || raw.trim().isEmpty()) return true;
+            String lower = raw.toLowerCase(Locale.US);
+            if (lower.contains("*/*") || lower.contains("pdf") || lower.contains("doc") || lower.contains("application/")) {
+                return true;
+            }
         }
-        pendingFileCallback = filePathCallback;
+        return false;
+    }
+
+    private void openSystemFilePicker(WebChromeClient.FileChooserParams params) {
         try {
             Intent intent = params != null ? params.createIntent() : new Intent(Intent.ACTION_GET_CONTENT);
             if (params == null) {
@@ -286,22 +313,62 @@ public class NativeBrowserPlugin extends Plugin {
                 intent.setType("*/*");
             }
             startActivityForResult((PluginCall) null, intent, "onFilePickerResult");
-            return true;
         } catch (Exception e) {
             try {
                 Intent fallback = new Intent(Intent.ACTION_GET_CONTENT);
                 fallback.addCategory(Intent.CATEGORY_OPENABLE);
                 fallback.setType("*/*");
                 startActivityForResult((PluginCall) null, Intent.createChooser(fallback, "Select file"), "onFilePickerResult");
-                return true;
             } catch (Exception ignored) {
                 if (pendingFileCallback != null) {
                     pendingFileCallback.onReceiveValue(null);
                     pendingFileCallback = null;
                 }
-                return false;
             }
         }
+    }
+
+    private boolean launchFileChooser(ValueCallback<Uri[]> filePathCallback, WebChromeClient.FileChooserParams params) {
+        if (pendingFileCallback != null) {
+            try { pendingFileCallback.onReceiveValue(null); } catch (Exception ignored) {}
+            pendingFileCallback = null;
+        }
+        pendingFileCallback = filePathCallback;
+
+        File savedResume = acceptsResumeFile(params) ? getSavedResumeFile() : null;
+        if (savedResume != null && getActivity() != null && !getActivity().isFinishing()) {
+            String displayName = savedResume.getName();
+            getActivity().runOnUiThread(() -> new AlertDialog.Builder(getActivity())
+                .setTitle("Attach Saved Resume?")
+                .setMessage("Ready to attach: " + displayName)
+                .setPositiveButton("Attach Resume", (d, w) -> {
+                    if (pendingFileCallback == null) return;
+                    try {
+                        Uri uri = FileProvider.getUriForFile(
+                            getContext(),
+                            getContext().getPackageName() + ".fileprovider",
+                            savedResume
+                        );
+                        pendingFileCallback.onReceiveValue(new Uri[]{ uri });
+                    } catch (Exception err) {
+                        openSystemFilePicker(params);
+                        return;
+                    }
+                    pendingFileCallback = null;
+                })
+                .setNegativeButton("Browse Phone Files", (d, w) -> openSystemFilePicker(params))
+                .setOnCancelListener(d -> {
+                    if (pendingFileCallback != null) {
+                        pendingFileCallback.onReceiveValue(null);
+                        pendingFileCallback = null;
+                    }
+                })
+                .show());
+            return true;
+        }
+
+        openSystemFilePicker(params);
+        return true;
     }
 
     @ActivityCallback
@@ -1194,5 +1261,60 @@ public class NativeBrowserPlugin extends Plugin {
             }
             call.resolve();
         });
+    }
+
+    @PluginMethod
+    public void saveResumeFile(PluginCall call) {
+        String fileName = call.getString("fileName", "resume.pdf");
+        String base64Data = call.getString("base64Data", "");
+        if (base64Data == null || base64Data.isEmpty()) {
+            call.resolve();
+            return;
+        }
+        int commaIdx = base64Data.indexOf(',');
+        if (commaIdx >= 0) base64Data = base64Data.substring(commaIdx + 1);
+        final String cleanB64 = base64Data;
+        final String safeName = (fileName != null ? fileName : "resume.pdf").replaceAll("[^a-zA-Z0-9._-]", "_");
+        try {
+            byte[] decoded = Base64.decode(cleanB64, Base64.DEFAULT);
+            File dir = new File(getContext().getCacheDir(), "resumes");
+            if (!dir.exists()) dir.mkdirs();
+            File[] oldFiles = dir.listFiles();
+            if (oldFiles != null) {
+                for (File old : oldFiles) {
+                    //noinspection ResultOfMethodCallIgnored
+                    old.delete();
+                }
+            }
+            File outFile = new File(dir, safeName.isEmpty() ? "resume.pdf" : safeName);
+            try (FileOutputStream fos = new FileOutputStream(outFile)) {
+                fos.write(decoded);
+                fos.flush();
+            }
+            getContext().getSharedPreferences(RESUME_PREFS, Context.MODE_PRIVATE)
+                .edit()
+                .putString(KEY_RESUME_NAME, outFile.getName())
+                .apply();
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("Failed to cache resume file: " + e.getMessage());
+        }
+    }
+
+    @PluginMethod
+    public void clearResumeFile(PluginCall call) {
+        getContext().getSharedPreferences(RESUME_PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .remove(KEY_RESUME_NAME)
+            .apply();
+        File dir = new File(getContext().getCacheDir(), "resumes");
+        File[] oldFiles = dir.listFiles();
+        if (oldFiles != null) {
+            for (File old : oldFiles) {
+                //noinspection ResultOfMethodCallIgnored
+                old.delete();
+            }
+        }
+        call.resolve();
     }
 }

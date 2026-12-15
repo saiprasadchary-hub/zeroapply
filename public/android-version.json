@@ -1,6 +1,6 @@
 {
-  "versionCode": 11,
-  "versionName": "1.4.2",
+  "versionCode": 12,
+  "versionName": "1.4.3",
   "apkUrl": "https://github.com/saiprasadchary-hub/zeroapply/releases/download/android-latest/zeroapply-latest.apk",
-  "notes": "1-tap Google Chrome sign-in with automatic return straight into ZeroApply (no second login)."
+  "notes": "KV-cache prefix reuse, 2x-3x faster short form AI answers, batch DOM preflight, and 1-tap saved resume attachment."
 }

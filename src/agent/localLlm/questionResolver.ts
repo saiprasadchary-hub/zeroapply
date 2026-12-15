@@ -1032,7 +1032,17 @@ async function resolveQuestionInternal(
         jobContext: field.jobContext,
       });
 
-      const maxTokens = field.inputType === 'textarea' ? 384 : 110;
+      const hasFixedChoices =
+        field.inputType === 'radio' ||
+        field.inputType === 'checkbox' ||
+        field.inputType === 'select' ||
+        Boolean(field.options && field.options.length > 0);
+      const isScalarInput =
+        field.inputType === 'number' ||
+        field.inputType === 'tel' ||
+        field.inputType === 'email' ||
+        field.inputType === 'date';
+      const maxTokens = field.inputType === 'textarea' ? 240 : hasFixedChoices || isScalarInput ? 44 : 64;
       const fieldId = (field.id || field.selector || label).slice(0, 200);
       const schema = answerSchema(fieldId);
       // Clear DOM questions already contain the control type, label and options.

@@ -119,6 +119,7 @@ interface NativeBrowserPluginApi {
   openExternal?: (opts: { tabId: string; url?: string }) => Promise<void>;
   findInPage?: (opts: { tabId: string; query: string; step?: boolean; forward?: boolean }) => Promise<void>;
   stopFindInPage?: (opts: { tabId: string }) => Promise<void>;
+  saveResumeFile?: (opts: { fileName: string; base64Data: string }) => Promise<void>;
   addListener?: (eventName: string, cb: (data: any) => void) => Promise<{ remove: () => Promise<void> }> | { remove: () => void };
 }
 
@@ -737,6 +738,20 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
   const [address, setAddress] = useState(initialActiveTab.url);
   const [isElectron] = useState(() => window.zeroApply?.isDesktop === true);
   const [isAndroidNativeBrowser] = useState(() => Boolean(getNativeBrowserPlugin()));
+  useEffect(() => {
+    if (!isAndroidNativeBrowser) return;
+    const plugin = getNativeBrowserPlugin();
+    if (!plugin?.saveResumeFile) return;
+    void import('../src/agent/autofill/resumeInjector')
+      .then(({ getSavedResumeFileFromStorage }) => {
+        const stored = getSavedResumeFileFromStorage();
+        const b64 = stored?.base64 || stored?.base64Data || '';
+        if (stored?.name && b64 && !b64.startsWith('data:application/pdf;base64,JVBERi0xLjQKJcTl')) {
+          void plugin.saveResumeFile?.({ fileName: stored.name, base64Data: b64 }).catch(() => {});
+        }
+      })
+      .catch(() => {});
+  }, [isAndroidNativeBrowser]);
   const [findOpen, setFindOpen] = useState(false);
   const [findQuery, setFindQuery] = useState('');
   const [findResult, setFindResult] = useState({ active: 0, total: 0 });
