@@ -1,6 +1,6 @@
 {
-  "versionCode": 13,
-  "versionName": "1.4.4",
+  "versionCode": 14,
+  "versionName": "1.4.5",
   "apkUrl": "https://github.com/saiprasadchary-hub/zeroapply/releases/download/android-latest/zeroapply-latest.apk",
-  "notes": "Fixed white screen gap above Android keyboard across Android 15/16 & Chrome 140+ devices."
+  "notes": "Updated ZeroApply metallic Silver Crystal app logo across launcher, splash screen, and web."
 }
