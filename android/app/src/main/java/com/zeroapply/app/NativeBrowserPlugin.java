@@ -57,6 +57,9 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 import androidx.activity.result.ActivityResult;
+import androidx.webkit.UserAgentMetadata;
+import androidx.webkit.WebSettingsCompat;
+import androidx.webkit.WebViewFeature;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -72,22 +75,32 @@ import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.InflaterInputStream;
 import org.brotli.dec.BrotliInputStream;
 
 @CapacitorPlugin(name = "NativeBrowser")
 public class NativeBrowserPlugin extends Plugin {
-    private static final String DESKTOP_UA =
+    private static final String FALLBACK_DESKTOP_UA =
         "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36";
-    private static final String MOBILE_UA =
+    private static final String FALLBACK_MOBILE_UA =
         "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Mobile Safari/537.36";
+    private static final Pattern CHROME_VERSION_PATTERN = Pattern.compile("Chrome/(\\d+\\.\\d+\\.\\d+\\.\\d+)");
+
+    private String cachedChromeFullVersion;
+    private String cachedChromeMajorVersion;
+    private String cachedMobileChromeUa;
+    private String cachedDesktopChromeUa;
 
     private static class TabState {
         WebView webView;
@@ -193,6 +206,92 @@ public class NativeBrowserPlugin extends Plugin {
         return (id == null || id.isEmpty()) ? "default" : id;
     }
 
+    private void ensureChromeIdentityResolved() {
+        if (cachedMobileChromeUa != null && cachedDesktopChromeUa != null) return;
+        String defaultUa = "";
+        try {
+            if (getContext() != null) {
+                defaultUa = WebSettings.getDefaultUserAgent(getContext());
+            }
+        } catch (Exception ignored) {}
+
+        String fullVer = "134.0.0.0";
+        String majorVer = "134";
+        Matcher m = CHROME_VERSION_PATTERN.matcher(defaultUa);
+        if (m.find()) {
+            fullVer = m.group(1);
+            int dot = fullVer.indexOf('.');
+            majorVer = dot > 0 ? fullVer.substring(0, dot) : fullVer;
+        }
+        cachedChromeFullVersion = fullVer;
+        cachedChromeMajorVersion = majorVer;
+
+        // Strip Android WebView markers ("; wv" and "Version/x.y ") while keeping exact Chromium version
+        if (!defaultUa.isEmpty()) {
+            String cleaned = defaultUa
+                .replace("; wv)", ")")
+                .replace("; wv;", ";")
+                .replaceFirst("Version/\\d+(?:\\.\\d+)*\\s+", "");
+            cachedMobileChromeUa = cleaned;
+        } else {
+            cachedMobileChromeUa = FALLBACK_MOBILE_UA;
+        }
+        cachedDesktopChromeUa =
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/"
+                + majorVer + ".0.0.0 Safari/537.36";
+    }
+
+    /**
+     * Configures HTTP User-Agent, Client Hints (Sec-CH-UA / navigator.userAgentData), and suppresses
+     * the X-Requested-With app package header so Google/Apple/Microsoft OAuth pages recognize WebView
+     * as standard Chrome rather than blocking with "This browser or app may not be secure".
+     */
+    private void applyBrowserIdentity(WebView wv, boolean useDesktop) {
+        ensureChromeIdentityResolved();
+        WebSettings settings = wv.getSettings();
+        String targetUa = useDesktop ? cachedDesktopChromeUa : cachedMobileChromeUa;
+        if (!targetUa.equals(settings.getUserAgentString())) {
+            settings.setUserAgentString(targetUa);
+        }
+        wv.setInitialScale(useDesktop ? 35 : 0);
+
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST)) {
+            WebSettingsCompat.setRequestedWithHeaderOriginAllowList(settings, Collections.emptySet());
+        }
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)) {
+            String fullVer = cachedChromeFullVersion != null ? cachedChromeFullVersion : "134.0.0.0";
+            String majorVer = cachedChromeMajorVersion != null ? cachedChromeMajorVersion : "134";
+            List<UserAgentMetadata.BrandVersion> brands = Arrays.asList(
+                new UserAgentMetadata.BrandVersion.Builder()
+                    .setBrand("Google Chrome")
+                    .setMajorVersion(majorVer)
+                    .setFullVersion(fullVer)
+                    .build(),
+                new UserAgentMetadata.BrandVersion.Builder()
+                    .setBrand("Chromium")
+                    .setMajorVersion(majorVer)
+                    .setFullVersion(fullVer)
+                    .build(),
+                new UserAgentMetadata.BrandVersion.Builder()
+                    .setBrand("Not-A.Brand")
+                    .setMajorVersion("99")
+                    .setFullVersion("99.0.0.0")
+                    .build()
+            );
+            String androidRel = Build.VERSION.RELEASE != null ? Build.VERSION.RELEASE : "14";
+            UserAgentMetadata metadata = new UserAgentMetadata.Builder()
+                .setBrandVersionList(brands)
+                .setFullVersion(fullVer)
+                .setPlatform(useDesktop ? "macOS" : "Android")
+                .setPlatformVersion(useDesktop ? "14.5.0" : androidRel)
+                .setArchitecture(useDesktop ? "arm" : "")
+                .setModel(useDesktop ? "" : (Build.MODEL != null ? Build.MODEL : ""))
+                .setMobile(!useDesktop)
+                .build();
+            WebSettingsCompat.setUserAgentMetadata(settings, metadata);
+        }
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     private void configureWebViewSettings(WebView wv, boolean isPopup, boolean desktopMode) {
         wv.setFocusable(true);
@@ -215,9 +314,8 @@ public class NativeBrowserPlugin extends Plugin {
         settings.setJavaScriptCanOpenWindowsAutomatically(true);
         settings.setSupportMultipleWindows(true);
 
-        boolean useMobileMode = isPopup || !desktopMode;
-        settings.setUserAgentString(useMobileMode ? MOBILE_UA : DESKTOP_UA);
-        wv.setInitialScale(useMobileMode ? 0 : 35);
+        boolean useDesktop = !isPopup && desktopMode;
+        applyBrowserIdentity(wv, useDesktop);
 
         CookieManager cookieManager = CookieManager.getInstance();
         cookieManager.setAcceptCookie(true);
@@ -612,15 +710,41 @@ public class NativeBrowserPlugin extends Plugin {
         + "window.__zaVpObs.observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:['content']});}"
         + "}catch(e){}})();";
 
-    private static boolean isOAuthUrl(String url) {
+    private static boolean isThirdPartyAuthProviderUrl(String url) {
         if (url == null) return false;
-        String lower = url.toLowerCase();
-        return lower.contains("accounts.google.com")
+        String lower = url.toLowerCase(Locale.US);
+        return lower.contains("accounts.google.")
+            || lower.contains("apis.google.com")
             || lower.contains("appleid.apple.com")
             || lower.contains("login.microsoftonline.com")
             || lower.contains("github.com/login")
+            || lower.contains("github.com/sessions");
+    }
+
+    private static boolean isOAuthUrl(String url) {
+        if (url == null) return false;
+        String lower = url.toLowerCase(Locale.US);
+        return isThirdPartyAuthProviderUrl(url)
             || lower.contains("oauth")
             || lower.contains("/auth/");
+    }
+
+    private boolean handleNavigationRequest(WebView view, WebResourceRequest request, boolean defaultDesktop) {
+        String url = request != null && request.getUrl() != null ? request.getUrl().toString() : "";
+        if (handleSpecialSchemeUrl(view, url)) return true;
+        if (request != null && request.isForMainFrame()) {
+            boolean wantDesktop = defaultDesktop && !isThirdPartyAuthProviderUrl(url);
+            ensureChromeIdentityResolved();
+            String desiredUa = wantDesktop ? cachedDesktopChromeUa : cachedMobileChromeUa;
+            if (!desiredUa.equals(view.getSettings().getUserAgentString())) {
+                applyBrowserIdentity(view, wantDesktop);
+                if ("GET".equalsIgnoreCase(request.getMethod())) {
+                    view.loadUrl(url);
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -704,8 +828,7 @@ public class NativeBrowserPlugin extends Plugin {
 
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                String url = request != null && request.getUrl() != null ? request.getUrl().toString() : "";
-                return handleSpecialSchemeUrl(view, url);
+                return handleNavigationRequest(view, request, false);
             }
 
             @Override
@@ -1051,8 +1174,7 @@ public class NativeBrowserPlugin extends Plugin {
 
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                String url = request != null && request.getUrl() != null ? request.getUrl().toString() : "";
-                return handleSpecialSchemeUrl(view, url);
+                return handleNavigationRequest(view, request, state.desktopMode);
             }
 
             @Override
@@ -1307,6 +1429,7 @@ public class NativeBrowserPlugin extends Plugin {
         getActivity().runOnUiThread(() -> {
             TabState state = ensureTab(tabId);
             state.url = url;
+            applyBrowserIdentity(state.webView, state.desktopMode && !isThirdPartyAuthProviderUrl(url));
             state.webView.loadUrl(url);
             call.resolve();
         });
