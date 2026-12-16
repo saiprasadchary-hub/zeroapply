@@ -5,7 +5,6 @@ import {
   Zap,
   CheckCircle2,
   FileText,
-  Sparkles,
   Download,
   Upload,
   Plus,
@@ -13,6 +12,7 @@ import {
   ExternalLink,
   Square,
 } from 'lucide-react';
+import appLogo from '../assets/logo.png';
 import type { PersonaData, WorkLocation, PersonaTone, ApplyMode } from '../types';
 import type { BrowserMode } from '../browserSelect/types';
 import type { PlatformId } from '../agent/ui/AgentControlBar';
@@ -286,8 +286,8 @@ export const MobileHomeView: React.FC<MobileHomeViewProps> = ({
     <div className="mobile-liquid-stage min-h-full w-full overflow-y-auto pb-24">
       <header className="px-4 pt-4 pb-3 flex items-center justify-between max-w-md mx-auto">
         <div className="flex items-center gap-2.5">
-          <div data-glass className="liquid-crystal-card w-10 h-10 rounded-full flex items-center justify-center">
-            <Sparkles size={18} className="text-[#0F172A] dark:text-[#34d399]" />
+          <div data-glass className="liquid-crystal-card w-10 h-10 rounded-full overflow-hidden flex items-center justify-center bg-black">
+            <img src={appLogo} alt="Cosmic Apply" className="w-full h-full object-cover" />
           </div>
           <div>
             <h1 className="text-base font-bold text-[#09090B] leading-tight">Cosmic Apply</h1>

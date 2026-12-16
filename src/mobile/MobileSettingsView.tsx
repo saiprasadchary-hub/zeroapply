@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { RefreshCw, LogOut, Palette, MousePointer2, Bot, ChevronDown, Check, Sparkles, MessageSquare, Send, Square, Zap, Trash2, Mic, Volume2, ArrowLeft, Copy } from 'lucide-react';
+import { RefreshCw, LogOut, Palette, MousePointer2, Bot, ChevronDown, Check, MessageSquare, Send, Square, Trash2, Mic, Volume2, ArrowLeft, Copy } from 'lucide-react';
 import { ChatMessageContent, copyTextSafely } from './ChatMessageContent';
 import type { PersonaData, ApplyMode } from '../types';
 import { useAuth } from '../auth/AuthContext';
@@ -173,12 +173,10 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
   const [chatOpen, setChatOpen] = useState(false);
   const [chatInput, setChatInput] = useState('');
   const [chatSending, setChatSending] = useState(false);
-  const [useResumeContext, setUseResumeContext] = useState(true);
-  const [turboMode, setTurboMode] = useState(true);
   const [isListening, setIsListening] = useState(false);
   const [customModelName, setCustomModelName] = useState<string | null>(null);
   const [chatMessages, setChatMessages] = useState<
-    Array<{ id: string; role: 'user' | 'assistant'; text: string; stats?: string }>
+    Array<{ id: string; role: 'user' | 'assistant'; text: string }>
   >([
     {
       id: 'welcome',
@@ -270,33 +268,25 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
     ) ||
     promptText.length > 90;
 
-  // Static prefix per (useResumeContext + turboMode) so native llama.cpp reuses the KV cache 100% across turns.
+  // Resume context stays always enabled with a deterministic system prefix so native llama.cpp reuses the KV cache across turns.
   const resumeSystemPrompt = useMemo(() => {
-    const modeRule = turboMode
-      ? 'Be ultra-fast, direct, and crisp using short bullets or fenced code blocks (```lang) when writing code.'
-      : 'Be thorough and structured using clear headings, concise bullets, and fenced code blocks (```lang) when writing code.';
+    const skills = (persona.techStack || []).slice(0, 12).join(', ');
+    const roles = (persona.targetRoles || []).slice(0, 4).join(', ');
+    const exp = persona.experienceYears ? `Experience: ${persona.experienceYears} years` : 'Experience: Fresher (0 years)';
+    const workPref = persona.workPreference || 'Flexible';
+    const summary = (persona.summary || '').trim().slice(0, 200);
+    const resumeSnippet =
+      ` Candidate: ${persona.fullName || 'Applicant'}, ${exp}, Location: ${persona.location || 'India'}, Work: ${workPref}` +
+      (skills ? `; Skills: ${skills}` : '') +
+      (roles ? `; Roles: ${roles}` : '') +
+      (summary ? `; Summary: ${summary}` : '') +
+      '.';
 
-    const resumeSnippet = useResumeContext
-      ? (() => {
-          const skills = (persona.techStack || []).slice(0, turboMode ? 10 : 14).join(', ');
-          const roles = (persona.targetRoles || []).slice(0, 4).join(', ');
-          const exp = persona.experienceYears ? `Experience: ${persona.experienceYears} years` : 'Experience: Fresher (0 years)';
-          const workPref = persona.workPreference || 'Flexible';
-          const summary = (persona.summary || '').trim().slice(0, turboMode ? 160 : 260);
-          return (
-            ` Candidate: ${persona.fullName || 'Applicant'}, ${exp}, Location: ${persona.location || 'India'}, Work: ${workPref}` +
-            (skills ? `; Skills: ${skills}` : '') +
-            (roles ? `; Roles: ${roles}` : '') +
-            (summary ? `; Summary: ${summary}` : '') +
-            '.'
-          );
-        })()
-      : '';
-
-    return `You are Cosmic Apply AI, an on-device assistant.${resumeSnippet} ${modeRule}`;
+    return (
+      `You are Cosmic Apply AI, an on-device assistant.${resumeSnippet} ` +
+      'Be fast, direct, and crisp using short bullets or fenced code blocks (```lang) when writing code.'
+    );
   }, [
-    turboMode,
-    useResumeContext,
     persona.fullName,
     persona.experienceYears,
     persona.location,
@@ -373,7 +363,7 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
     const replyId = `a-${nowTs + 1}`;
     const recentHistory = chatMessages
       .filter((m) => m.id !== 'welcome' && m.text && !m.text.startsWith('Error:'))
-      .slice(turboMode ? -3 : -4);
+      .slice(-3);
     setChatMessages((prev) => [...prev, userMsg]);
     if (!overridePrompt) setChatInput('');
     setChatSending(true);
@@ -415,9 +405,7 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
     try {
       const coding = isCodingPrompt(prompt);
       const isLong = wantsLongReply(prompt);
-      const targetMaxTokens = turboMode
-        ? (coding ? 640 : isLong ? 340 : 140)
-        : (coding ? 1100 : isLong ? 720 : 280);
+      const targetMaxTokens = coding ? 720 : isLong ? 380 : 160;
 
       if (androidLlm?.generateStream && androidLlm.addListener) {
         const requestId = `chat_${nowTs}`;
@@ -447,16 +435,8 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
         const finalClean =
           (res?.text || '').trim() ||
           (chatAbortedRef.current ? 'Generation stopped.' : 'I could not generate a response.');
-        const statsLabel =
-          typeof res?.tokensPerSec === 'number' && res.tokensPerSec > 0
-            ? `${res.tokensPerSec.toFixed(1)} tok/s${
-                typeof res.ttftMs === 'number' && res.ttftMs > 0
-                  ? ` · ${(res.ttftMs / 1000).toFixed(2)}s first`
-                  : ''
-              }`
-            : undefined;
         setChatMessages((prev) =>
-          prev.map((m) => (m.id === replyId ? { ...m, text: finalClean, stats: statsLabel } : m))
+          prev.map((m) => (m.id === replyId ? { ...m, text: finalClean } : m))
         );
         return;
       }
@@ -607,41 +587,13 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
                     <ArrowLeft size={18} />
                   </button>
                   <div className="min-w-0">
-                    <div className="flex items-center gap-1.5">
-                      <Sparkles size={14} className="text-cyan-600 shrink-0" />
-                      <span className="text-sm font-bold text-slate-900 truncate">Cosmic AI</span>
-                    </div>
+                    <span className="text-sm font-bold text-slate-900 block truncate">Cosmic Apply AI</span>
                     <p className="text-[10px] font-mono text-slate-500 truncate">
                       {customModelName || 'Qwen 2.5 1.5B • On-Device'}
                     </p>
                   </div>
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => setTurboMode((v) => !v)}
-                    className={`px-2.5 py-1 rounded-full text-[11px] font-bold border inline-flex items-center gap-1 transition-colors cursor-pointer ${
-                      turboMode
-                        ? 'bg-cyan-50 border-cyan-300 text-cyan-800'
-                        : 'bg-slate-100 border-slate-200 text-slate-600'
-                    }`}
-                    title={turboMode ? 'Turbo mode: fastest answers' : 'Detailed mode: longer replies'}
-                  >
-                    <Zap size={11} />
-                    <span>{turboMode ? 'Turbo' : 'Detailed'}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setUseResumeContext((v) => !v)}
-                    className={`px-2 py-1 rounded-full text-[11px] font-bold border transition-colors cursor-pointer ${
-                      useResumeContext
-                        ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
-                        : 'bg-slate-100 border-slate-200 text-slate-500'
-                    }`}
-                    title="Include your resume & persona in AI replies"
-                  >
-                    {useResumeContext ? 'Resume ON' : 'Resume OFF'}
-                  </button>
                   <button
                     type="button"
                     onClick={() =>
@@ -726,12 +678,6 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
                                 <Volume2 size={12} />
                                 <span>Listen</span>
                               </button>
-                              {m.stats && (
-                                <span className="ml-auto inline-flex items-center gap-1 text-[10px] font-mono text-cyan-700">
-                                  <Zap size={10} />
-                                  <span>{m.stats}</span>
-                                </span>
-                              )}
                             </div>
                           )}
                         </>
