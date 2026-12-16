@@ -280,11 +280,11 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
       ? (() => {
           const skills = (persona.techStack || []).slice(0, turboMode ? 10 : 14).join(', ');
           const roles = (persona.targetRoles || []).slice(0, 4).join(', ');
-          const exp = persona.experienceYears ? `${persona.experienceYears}y` : '0y';
+          const exp = persona.experienceYears ? `Experience: ${persona.experienceYears} years` : 'Experience: Fresher (0 years)';
           const workPref = persona.workPreference || 'Flexible';
           const summary = (persona.summary || '').trim().slice(0, turboMode ? 160 : 260);
           return (
-            ` Candidate: ${persona.fullName || 'Applicant'} (${exp}, ${persona.location || 'India'}, ${workPref})` +
+            ` Candidate: ${persona.fullName || 'Applicant'}, ${exp}, Location: ${persona.location || 'India'}, Work: ${workPref}` +
             (skills ? `; Skills: ${skills}` : '') +
             (roles ? `; Roles: ${roles}` : '') +
             (summary ? `; Summary: ${summary}` : '') +
