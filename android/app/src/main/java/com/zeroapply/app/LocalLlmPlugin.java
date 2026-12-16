@@ -10,6 +10,8 @@ import android.net.Uri;
 import android.os.Process;
 import android.os.SystemClock;
 import android.provider.OpenableColumns;
+import android.speech.tts.TextToSpeech;
+import android.speech.tts.UtteranceProgressListener;
 import androidx.activity.result.ActivityResult;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
@@ -24,6 +26,7 @@ import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -47,6 +50,10 @@ public class LocalLlmPlugin extends Plugin {
 
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private final Object modelFileLock = new Object();
+    private TextToSpeech ttsEngine;
+    private volatile boolean ttsReady = false;
+    private volatile String pendingSpeakText = null;
+    private volatile String pendingSpeakId = null;
 
     @Override
     public void load() {
@@ -500,6 +507,109 @@ public class LocalLlmPlugin extends Plugin {
                 try { Process.setThreadPriority(prevPrio); } catch (Exception ignored) {}
             }
         });
+    }
+
+    private void emitTtsState(String utteranceId, String state) {
+        JSObject ev = new JSObject();
+        ev.put("utteranceId", utteranceId != null ? utteranceId : "");
+        ev.put("state", state);
+        notifyListeners("ttsState", ev);
+    }
+
+    private void ensureTtsInitialized(Runnable onReady) {
+        if (ttsEngine != null && ttsReady) {
+            onReady.run();
+            return;
+        }
+        Context appCtx = getContext().getApplicationContext();
+        if (ttsEngine == null) {
+            ttsEngine = new TextToSpeech(appCtx, status -> {
+                if (status == TextToSpeech.SUCCESS) {
+                    try {
+                        int res = ttsEngine.setLanguage(Locale.getDefault());
+                        if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
+                            ttsEngine.setLanguage(Locale.US);
+                        }
+                        ttsEngine.setSpeechRate(1.02f);
+                        ttsEngine.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+                            @Override
+                            public void onStart(String utteranceId) {
+                                emitTtsState(utteranceId, "start");
+                            }
+
+                            @Override
+                            public void onDone(String utteranceId) {
+                                emitTtsState(utteranceId, "done");
+                            }
+
+                            @Override
+                            public void onError(String utteranceId) {
+                                emitTtsState(utteranceId, "error");
+                            }
+                        });
+                    } catch (Exception ignored) {}
+                    ttsReady = true;
+                    onReady.run();
+                } else {
+                    ttsReady = false;
+                    emitTtsState(pendingSpeakId, "error");
+                }
+            });
+        }
+    }
+
+    @PluginMethod
+    public void speak(PluginCall call) {
+        String text = call.getString("text", "");
+        String utteranceId = call.getString("utteranceId", "tts_" + System.currentTimeMillis());
+        if (text == null || text.trim().isEmpty()) {
+            call.resolve();
+            return;
+        }
+        String trimmed = text.trim();
+        if (trimmed.length() > 3800) {
+            trimmed = trimmed.substring(0, 3800);
+        }
+        final String finalText = trimmed;
+        pendingSpeakText = finalText;
+        pendingSpeakId = utteranceId;
+
+        getActivity().runOnUiThread(() -> {
+            ensureTtsInitialized(() -> {
+                String toSpeak = pendingSpeakText;
+                String uid = pendingSpeakId;
+                pendingSpeakText = null;
+                if (ttsEngine != null && ttsReady && toSpeak != null) {
+                    ttsEngine.speak(toSpeak, TextToSpeech.QUEUE_FLUSH, null, uid);
+                }
+            });
+            call.resolve();
+        });
+    }
+
+    @PluginMethod
+    public void stopSpeaking(PluginCall call) {
+        pendingSpeakText = null;
+        if (ttsEngine != null && ttsReady) {
+            try {
+                ttsEngine.stop();
+            } catch (Exception ignored) {}
+        }
+        emitTtsState(pendingSpeakId, "done");
+        call.resolve();
+    }
+
+    @Override
+    protected void handleOnDestroy() {
+        if (ttsEngine != null) {
+            try {
+                ttsEngine.stop();
+                ttsEngine.shutdown();
+            } catch (Exception ignored) {}
+            ttsEngine = null;
+            ttsReady = false;
+        }
+        super.handleOnDestroy();
     }
 
     @PluginMethod

@@ -47,6 +47,17 @@ interface StudioOptionItem<T extends string> {
   svg: string;
 }
 
+function stripMarkdownForSpeech(raw: string): string {
+  return raw
+    .replace(/```[\s\S]*?```/g, ' Code snippet omitted. ')
+    .replace(/`([^`\n]+)`/g, '$1')
+    .replace(/\*\*([^*\n]+)\*\*/g, '$1')
+    .replace(/^#{1,6}\s+/gm, '')
+    .replace(/^\s*[-*•]\s+/gm, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 /**
  * Normalizes SVG dimensions and crops the viewBox around only the cursor pointer,
  * companion avatar, or combined duo so thumbnails stay centered and large in mobile cards.
@@ -173,6 +184,8 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
   const [chatOpen, setChatOpen] = useState(false);
   const [chatInput, setChatInput] = useState('');
   const [chatSending, setChatSending] = useState(false);
+  const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);
+  const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
   const [isListening, setIsListening] = useState(false);
   const [customModelName, setCustomModelName] = useState<string | null>(null);
   const [chatMessages, setChatMessages] = useState<
@@ -244,6 +257,10 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
           Plugins?: {
             LocalLlm?: {
               getModelInfo?: () => Promise<{ isCustom?: boolean; modelName?: string }>;
+              addListener?: (
+                eventName: 'ttsState',
+                cb: (ev: { utteranceId?: string; state?: string }) => void
+              ) => Promise<{ remove: () => Promise<void> }> | { remove: () => void };
             };
           };
         };
@@ -254,6 +271,24 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
         if (info?.isCustom && info.modelName) setCustomModelName(info.modelName);
       }).catch(() => {});
     }
+    let ttsHandle: { remove: () => Promise<void> | void } | null = null;
+    if (androidLlm?.addListener) {
+      const sub = androidLlm.addListener('ttsState', (ev) => {
+        if (ev?.state === 'done' || ev?.state === 'error') {
+          setSpeakingMsgId(null);
+        }
+      });
+      if (typeof (sub as Promise<{ remove: () => Promise<void> }>).then === 'function') {
+        void (sub as Promise<{ remove: () => Promise<void> }>).then((h) => {
+          ttsHandle = h;
+        });
+      } else {
+        ttsHandle = sub as { remove: () => void };
+      }
+    }
+    return () => {
+      if (ttsHandle) void ttsHandle.remove();
+    };
   }, []);
 
   const isCodingPrompt = (promptText: string): boolean =>
@@ -333,14 +368,67 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
     }
   };
 
-  const handleSpeakText = (text: string) => {
+  const handleStopSpeaking = async () => {
+    setSpeakingMsgId(null);
+    const androidLlm = (
+      window as unknown as {
+        Capacitor?: {
+          Plugins?: {
+            LocalLlm?: { stopSpeaking?: () => Promise<void> };
+          };
+        };
+      }
+    ).Capacitor?.Plugins?.LocalLlm;
+    if (androidLlm?.stopSpeaking) {
+      await androidLlm.stopSpeaking().catch(() => {});
+    }
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // ignore
+      }
+    }
+  };
+
+  const handleSpeakText = async (msgId: string, text: string) => {
+    if (speakingMsgId === msgId) {
+      await handleStopSpeaking();
+      return;
+    }
+    const cleanSpeech = stripMarkdownForSpeech(text);
+    if (!cleanSpeech) return;
+
+    const androidLlm = (
+      window as unknown as {
+        Capacitor?: {
+          Plugins?: {
+            LocalLlm?: { speak?: (opts: { text: string; utteranceId?: string }) => Promise<void> };
+          };
+        };
+      }
+    ).Capacitor?.Plugins?.LocalLlm;
+
+    if (androidLlm?.speak) {
+      setSpeakingMsgId(msgId);
+      try {
+        await androidLlm.speak({ text: cleanSpeech, utteranceId: msgId });
+        return;
+      } catch {
+        setSpeakingMsgId(null);
+      }
+    }
+
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
       onSaveToast('Read aloud is not supported on this device');
       return;
     }
     window.speechSynthesis.cancel();
-    const utter = new SpeechSynthesisUtterance(text);
+    const utter = new SpeechSynthesisUtterance(cleanSpeech);
     utter.rate = 1.02;
+    utter.onend = () => setSpeakingMsgId(null);
+    utter.onerror = () => setSpeakingMsgId(null);
+    setSpeakingMsgId(msgId);
     window.speechSynthesis.speak(utter);
   };
 
@@ -575,7 +663,10 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
                 <div className="flex items-center gap-2 min-w-0">
                   <button
                     type="button"
-                    onClick={() => setChatOpen(false)}
+                    onClick={() => {
+                      void handleStopSpeaking();
+                      setChatOpen(false);
+                    }}
                     className="h-9 w-9 shrink-0 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-800 flex items-center justify-center cursor-pointer active:scale-95 transition-transform"
                     title="Back to Settings"
                     aria-label="Back to Settings"
@@ -592,15 +683,16 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
                 <div className="flex items-center gap-1.5 shrink-0">
                   <button
                     type="button"
-                    onClick={() =>
+                    onClick={() => {
+                      void handleStopSpeaking();
                       setChatMessages([
                         {
                           id: 'welcome',
                           role: 'assistant',
                           text: 'Chat cleared. Ask me anything about your resume, cover letters, or job questions!',
                         },
-                      ])
-                    }
+                      ]);
+                    }}
                     className="h-8 w-8 rounded-full text-slate-500 hover:text-slate-800 hover:bg-slate-100 flex items-center justify-center cursor-pointer"
                     title="Clear chat"
                     aria-label="Clear chat"
@@ -651,28 +743,54 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
                             onCopyToast={onSaveToast}
                           />
                           {!isActivelyStreaming && m.text && (
-                            <div className="mt-2 pt-1.5 border-t border-slate-100 flex items-center gap-3 text-[11px] font-semibold text-slate-500">
+                            <div className="mt-2 pt-1.5 border-t border-slate-100 flex items-center gap-4 text-[11px] font-semibold text-slate-500">
                               <button
                                 type="button"
                                 onClick={() => {
                                   void copyTextSafely(m.text).then((ok) => {
-                                    if (ok) onSaveToast('Reply copied');
+                                    if (ok) {
+                                      setCopiedMsgId(m.id);
+                                      window.setTimeout(() => {
+                                        setCopiedMsgId((cur) => (cur === m.id ? null : cur));
+                                      }, 1500);
+                                      onSaveToast('Reply copied');
+                                    }
                                   });
                                 }}
                                 className="inline-flex items-center gap-1 hover:text-cyan-700 cursor-pointer"
                                 aria-label="Copy reply"
                               >
-                                <Copy size={12} />
-                                <span>Copy</span>
+                                {copiedMsgId === m.id ? (
+                                  <>
+                                    <Check size={12} className="text-emerald-600" />
+                                    <span className="text-emerald-700">Copied</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Copy size={12} />
+                                    <span>Copy</span>
+                                  </>
+                                )}
                               </button>
                               <button
                                 type="button"
-                                onClick={() => handleSpeakText(m.text)}
-                                className="inline-flex items-center gap-1 hover:text-cyan-700 cursor-pointer"
-                                aria-label="Read aloud"
+                                onClick={() => void handleSpeakText(m.id, m.text)}
+                                className={`inline-flex items-center gap-1 cursor-pointer ${
+                                  speakingMsgId === m.id ? 'text-cyan-700' : 'hover:text-cyan-700'
+                                }`}
+                                aria-label={speakingMsgId === m.id ? 'Stop reading' : 'Read aloud'}
                               >
-                                <Volume2 size={12} />
-                                <span>Listen</span>
+                                {speakingMsgId === m.id ? (
+                                  <>
+                                    <Square size={11} fill="currentColor" />
+                                    <span>Stop</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Volume2 size={12} />
+                                    <span>Listen</span>
+                                  </>
+                                )}
                               </button>
                             </div>
                           )}
