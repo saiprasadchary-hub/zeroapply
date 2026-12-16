@@ -18,7 +18,7 @@ import type { BrowserMode } from '../browserSelect/types';
 import type { PlatformId } from '../agent/ui/AgentControlBar';
 import { ApplicationLogger, type ApplicationLogRecord } from '../agent/tracker/applicationLogger';
 import { dailyQuotaManager } from '../agent/stealth/dailyQuotaManager';
-import { getWebLlmState, initWebLlmEngine, subscribeWebLlmState } from '../agent/llm/webLlmEngine';
+import { initWebLlmEngine } from '../agent/llm/webLlmEngine';
 import { useAuth } from '../auth/AuthContext';
 import { FirebaseCloudSync } from '../services/firebase/cloudSyncService';
 import { PersonaManager, type PersonaProfile } from '../persona/personaManager';
@@ -121,17 +121,14 @@ export const MobileHomeView: React.FC<MobileHomeViewProps> = ({
   const [qaQuestion, setQaQuestion] = useState('');
   const [qaAnswer, setQaAnswer] = useState('');
   const [stealthConfig, setStealthConfig] = useState(() => stealthEngine.getConfig());
-  const [webLlmState, setWebLlmState] = useState(() => getWebLlmState());
 
   useEffect(() => {
     const unsubLogs = ApplicationLogger.subscribe((updated) => {
       setLogs(updated);
       setRemainingQuota(dailyQuotaManager.getRemainingQuota());
     });
-    const unsubLlm = subscribeWebLlmState(setWebLlmState);
     return () => {
       unsubLogs();
-      unsubLlm();
     };
   }, []);
 
@@ -151,11 +148,6 @@ export const MobileHomeView: React.FC<MobileHomeViewProps> = ({
     if (historyFilter === 'all') return logs.slice(0, 25);
     return logs.filter((l) => l.status === historyFilter).slice(0, 25);
   }, [logs, historyFilter]);
-
-  const llmLabel = useMemo(() => {
-    if (webLlmState.isLoading) return `Loading ${webLlmState.progressPercent || 0}%`;
-    return webLlmState.isReady ? 'WebLLM Ready' : 'On-Device • Qwen 2.5';
-  }, [webLlmState]);
 
   const resumeWordCount = useMemo(() => {
     const txt = persona.resumeText?.trim();
@@ -286,13 +278,12 @@ export const MobileHomeView: React.FC<MobileHomeViewProps> = ({
     <div className="mobile-liquid-stage min-h-full w-full overflow-y-auto pb-24">
       <header className="px-4 pt-4 pb-3 flex items-center justify-between max-w-md mx-auto">
         <div className="flex items-center gap-2.5">
-          <div data-glass className="liquid-crystal-card w-10 h-10 rounded-full overflow-hidden flex items-center justify-center bg-black">
-            <img src={appLogo} alt="Cosmic Apply" className="w-full h-full object-cover" />
-          </div>
-          <div>
-            <h1 className="text-base font-bold text-[#09090B] leading-tight">Cosmic Apply</h1>
-            <p className="font-mono text-[11px] text-slate-600">{llmLabel}</p>
-          </div>
+          <img
+            src={appLogo}
+            alt="Cosmic Apply"
+            className="w-9 h-9 object-contain shrink-0 drop-shadow-xs"
+          />
+          <h1 className="text-base font-bold text-[#09090B] dark:text-white leading-tight">Cosmic Apply</h1>
         </div>
         <div data-glass className="liquid-crystal-card px-3 py-1.5 rounded-full flex items-center gap-1.5">
           <span className="w-2 h-2 rounded-full bg-emerald-500" />
