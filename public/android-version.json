@@ -1,6 +1,6 @@
 {
-  "versionCode": 26,
-  "versionName": "1.5.7",
+  "versionCode": 27,
+  "versionName": "1.5.8",
   "apkUrl": "https://github.com/saiprasadchary-hub/zeroapply/releases/download/android-latest/zeroapply-latest.apk",
-  "notes": "Native Android TextToSpeech for Chat Listen button, clean work-focused AI intros, and 7x faster zero-copy AI startup."
+  "notes": "Fixed Google Sign-In ('This browser or app may not be secure') in the in-app browser, plus clean Cosmic Apply header and chat UI."
 }
