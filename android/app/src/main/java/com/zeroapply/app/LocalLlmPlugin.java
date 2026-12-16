@@ -409,8 +409,22 @@ public class LocalLlmPlugin extends Plugin {
 
     @PluginMethod
     public void initModel(PluginCall call) {
+        if (nativeIsReady()) {
+            JSObject ret = new JSObject();
+            ret.put("ready", true);
+            emitModelStage("ready", 100, 1, 1, 0);
+            call.resolve(ret);
+            return;
+        }
         executor.execute(() -> {
             try {
+                if (nativeIsReady()) {
+                    JSObject ret = new JSObject();
+                    ret.put("ready", true);
+                    emitModelStage("ready", 100, 1, 1, 0);
+                    call.resolve(ret);
+                    return;
+                }
                 File modelFile = ensureModelFile(getContext());
                 emitModelStage("loading", 100, modelFile.length(), modelFile.length(), 0);
                 boolean ok = nativeInitModel(modelFile.getAbsolutePath());

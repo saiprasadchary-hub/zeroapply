@@ -609,7 +609,7 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5">
                       <Sparkles size={14} className="text-cyan-600 shrink-0" />
-                      <span className="text-sm font-bold text-slate-900 truncate">Cosmic Apply AI</span>
+                      <span className="text-sm font-bold text-slate-900 truncate">Cosmic AI</span>
                     </div>
                     <p className="text-[10px] font-mono text-slate-500 truncate">
                       {customModelName || 'Qwen 2.5 1.5B • On-Device'}

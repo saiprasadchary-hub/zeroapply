@@ -16,8 +16,7 @@ namespace {
 std::mutex g_llm_mutex;
 llama_model* g_model = nullptr;
 llama_context* g_ctx = nullptr;
-ggml_threadpool_t g_pool_gen = nullptr;
-ggml_threadpool_t g_pool_batch = nullptr;
+ggml_threadpool_t g_pool = nullptr;
 bool g_backend_inited = false;
 std::vector<llama_token> g_last_prompt_tokens;
 
@@ -40,13 +39,9 @@ void destroyThreadpoolsLocked() {
     if (g_ctx) {
         llama_detach_threadpool(g_ctx);
     }
-    if (g_pool_gen) {
-        ggml_threadpool_free(g_pool_gen);
-        g_pool_gen = nullptr;
-    }
-    if (g_pool_batch) {
-        ggml_threadpool_free(g_pool_batch);
-        g_pool_batch = nullptr;
+    if (g_pool) {
+        ggml_threadpool_free(g_pool);
+        g_pool = nullptr;
     }
 }
 
@@ -159,35 +154,28 @@ CpuTopologyPlan detectOptimalCpuPlan() {
 void setupThreadpoolsLocked(const CpuTopologyPlan& plan) {
     destroyThreadpoolsLocked();
 
-    struct ggml_threadpool_params genParams = ggml_threadpool_params_default(plan.nGen);
-    genParams.prio = GGML_SCHED_PRIO_HIGH;
-    genParams.poll = 75;
-    genParams.paused = true;
-    if (plan.useAffinity) {
-        std::copy(std::begin(plan.genCpumask), std::end(plan.genCpumask), std::begin(genParams.cpumask));
-        genParams.strict_cpu = true;
-    }
-    g_pool_gen = ggml_threadpool_new(&genParams);
-
-    struct ggml_threadpool_params batchParams = ggml_threadpool_params_default(plan.nBatch);
-    batchParams.prio = GGML_SCHED_PRIO_HIGH;
-    batchParams.poll = 50;
-    batchParams.paused = true;
-    g_pool_batch = ggml_threadpool_new(&batchParams);
-
-    if (g_ctx && (g_pool_gen || g_pool_batch)) {
-        llama_attach_threadpool(g_ctx, g_pool_gen, g_pool_batch);
+    // Only attach a single pinned threadpool on heterogeneous SoCs so worker threads avoid slow LITTLE cores
+    // while using zero-overhead OS wake (poll = 0) so threads never spin-starve each other or the UI.
+    if (plan.useAffinity && g_ctx) {
+        struct ggml_threadpool_params params = ggml_threadpool_params_default(plan.nGen);
+        params.prio = GGML_SCHED_PRIO_MEDIUM;
+        params.poll = 0;
+        params.paused = true;
+        std::copy(std::begin(plan.genCpumask), std::end(plan.genCpumask), std::begin(params.cpumask));
+        params.strict_cpu = true;
+        g_pool = ggml_threadpool_new(&params);
+        if (g_pool) {
+            llama_attach_threadpool(g_ctx, g_pool, g_pool);
+        }
     }
 }
 
 void resumePoolsLocked() {
-    if (g_pool_batch) ggml_threadpool_resume(g_pool_batch);
-    if (g_pool_gen) ggml_threadpool_resume(g_pool_gen);
+    if (g_pool) ggml_threadpool_resume(g_pool);
 }
 
 void pausePoolsLocked() {
-    if (g_pool_gen) ggml_threadpool_pause(g_pool_gen);
-    if (g_pool_batch) ggml_threadpool_pause(g_pool_batch);
+    if (g_pool) ggml_threadpool_pause(g_pool);
 }
 
 void warmupContextLocked() {
@@ -448,7 +436,7 @@ Java_com_zeroapply_app_LocalLlmPlugin_nativeInitModel(
     cparams.n_ubatch = kBatchSize;
     cparams.n_threads = plan.nGen;
     cparams.n_threads_batch = plan.nBatch;
-    cparams.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_ENABLED;
+    cparams.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_AUTO;
     cparams.type_k = GGML_TYPE_Q8_0;
     cparams.type_v = GGML_TYPE_Q8_0;
     cparams.no_perf = true;
