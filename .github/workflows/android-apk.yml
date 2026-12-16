@@ -50,12 +50,12 @@ jobs:
         run: |
           rm -rf android/app/src/main/assets/models
 
-      - name: Cache llama.cpp Source (for -O3 + ARM dotprod native build)
+      - name: Cache llama.cpp Source (for -O3 + KleidiAI + Repack native build)
         uses: actions/cache@v4
         id: cache-llama-cpp
         with:
           path: android/app/src/main/cpp/llama.cpp
-          key: llama-cpp-master-v1
+          key: llama-cpp-master-v2
 
       - name: Clone llama.cpp if not cached
         if: steps.cache-llama-cpp.outputs.cache-hit != 'true'

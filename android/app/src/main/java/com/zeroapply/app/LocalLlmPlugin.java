@@ -7,6 +7,7 @@ import android.content.SharedPreferences;
 import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.net.Uri;
+import android.os.Process;
 import android.os.SystemClock;
 import android.provider.OpenableColumns;
 import androidx.activity.result.ActivityResult;
@@ -22,6 +23,7 @@ import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -68,11 +70,13 @@ public class LocalLlmPlugin extends Plugin {
 
     private native boolean nativeInitModel(String modelPath);
     private native boolean nativeIsReady();
-    private native String nativeGenerate(String prompt, int maxTokens);
-    private native String nativeGenerateStream(String prompt, int maxTokens, TokenCallback callback);
+    private native void nativeAbort();
+    private native int[] nativeGetLastStats();
+    private native byte[] nativeGenerate(String prompt, int maxTokens);
+    private native byte[] nativeGenerateStream(String prompt, int maxTokens, TokenCallback callback);
 
     public interface TokenCallback {
-        void onToken(String piece);
+        void onTokenBytes(byte[] utf8Bytes);
     }
 
     private void emitModelStage(String stage, int pct, long downloaded, long total, long speed) {
@@ -436,9 +440,26 @@ public class LocalLlmPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void abort(PluginCall call) {
+        nativeAbort();
+        call.resolve();
+    }
+
+    private void attachStats(JSObject ret) {
+        try {
+            int[] stats = nativeGetLastStats();
+            if (stats != null && stats.length >= 3) {
+                ret.put("ttftMs", stats[0]);
+                ret.put("tokensPerSec", stats[1] / 10.0);
+                ret.put("tokenCount", stats[2]);
+            }
+        } catch (Exception ignored) {}
+    }
+
+    @PluginMethod
     public void generate(PluginCall call) {
         String prompt = call.getString("prompt", "");
-        int maxTokens = call.getInt("maxTokens", 96);
+        int maxTokens = call.getInt("maxTokens", 128);
         if (prompt == null || prompt.isEmpty()) {
             JSObject ret = new JSObject();
             ret.put("text", "");
@@ -446,17 +467,23 @@ public class LocalLlmPlugin extends Plugin {
             return;
         }
         executor.execute(() -> {
+            int prevPrio = Process.getThreadPriority(Process.myTid());
             try {
+                Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_DISPLAY);
                 if (!nativeIsReady()) {
                     File modelFile = ensureModelFile(getContext());
                     nativeInitModel(modelFile.getAbsolutePath());
                 }
-                String result = nativeGenerate(prompt, maxTokens);
+                byte[] outBytes = nativeGenerate(prompt, maxTokens);
+                String result = outBytes != null ? new String(outBytes, StandardCharsets.UTF_8) : "";
                 JSObject ret = new JSObject();
-                ret.put("text", result != null ? result : "");
+                ret.put("text", result);
+                attachStats(ret);
                 call.resolve(ret);
             } catch (Exception e) {
                 call.reject("LocalLlm generate error: " + e.getMessage(), e);
+            } finally {
+                try { Process.setThreadPriority(prevPrio); } catch (Exception ignored) {}
             }
         });
     }
@@ -464,7 +491,7 @@ public class LocalLlmPlugin extends Plugin {
     @PluginMethod
     public void generateStream(PluginCall call) {
         String prompt = call.getString("prompt", "");
-        int maxTokens = call.getInt("maxTokens", 80);
+        int maxTokens = call.getInt("maxTokens", 128);
         String requestId = call.getString("requestId", "");
         if (prompt == null || prompt.isEmpty()) {
             JSObject ret = new JSObject();
@@ -472,24 +499,34 @@ public class LocalLlmPlugin extends Plugin {
             call.resolve(ret);
             return;
         }
+        // Cancel any lingering stale generation before enqueueing the active request.
+        nativeAbort();
         executor.execute(() -> {
+            int prevPrio = Process.getThreadPriority(Process.myTid());
             try {
+                Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_DISPLAY);
                 if (!nativeIsReady()) {
                     File modelFile = ensureModelFile(getContext());
                     nativeInitModel(modelFile.getAbsolutePath());
                 }
-                String result = nativeGenerateStream(prompt, maxTokens, piece -> {
-                    if (piece == null || piece.isEmpty()) return;
+                byte[] outBytes = nativeGenerateStream(prompt, maxTokens, utf8Bytes -> {
+                    if (utf8Bytes == null || utf8Bytes.length == 0) return;
+                    String piece = new String(utf8Bytes, StandardCharsets.UTF_8);
+                    if (piece.isEmpty()) return;
                     JSObject ev = new JSObject();
                     ev.put("requestId", requestId);
                     ev.put("token", piece);
                     notifyListeners("llmToken", ev);
                 });
+                String result = outBytes != null ? new String(outBytes, StandardCharsets.UTF_8) : "";
                 JSObject ret = new JSObject();
-                ret.put("text", result != null ? result : "");
+                ret.put("text", result);
+                attachStats(ret);
                 call.resolve(ret);
             } catch (Exception e) {
                 call.reject("LocalLlm generateStream error: " + e.getMessage(), e);
+            } finally {
+                try { Process.setThreadPriority(prevPrio); } catch (Exception ignored) {}
             }
         });
     }

@@ -65,7 +65,7 @@ import {
 import { FirebaseCloudSync } from '../services/firebase/cloudSyncService';
 import { getSecureItem, setSecureItem } from '../services/secureStorage';
 import { useAuth } from '../auth/AuthContext';
-import { generateWebLlmResponse, initWebLlmEngine } from '../agent/llm/webLlmEngine';
+import { abortEmbeddedLlm, generateWebLlmResponse, initWebLlmEngine } from '../agent/llm/webLlmEngine';
 import { checkOllamaHealth, ollamaClient } from '../agent/localLlm/ollamaClient';
 
 const STORAGE_KEY = 'zeroapply_ats_resume_studio_document';
@@ -455,11 +455,16 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({
     setAiEditError(null);
 
     try {
-      const compactExp = document.experience.slice(0, 4).map((e) => ({
-        role: e.role,
-        company: e.company,
-        bullets: e.bullets.filter((b) => b.trim()).slice(0, 5),
-      }));
+      const wantsExp = /\b(experience|bullet|work|project|job|role|tailor|page|shrink|shorten|all|full|everything|rewrite)\b/i.test(
+        instruction
+      );
+      const compactExp = wantsExp
+        ? document.experience.slice(0, 3).map((e) => ({
+            role: e.role,
+            company: e.company,
+            bullets: e.bullets.filter((b) => b.trim()).slice(0, 4),
+          }))
+        : [];
       const currentSkills = [
         ...(document.skills.languages || []),
         ...(document.skills.frontend || []),
@@ -467,24 +472,24 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({
         ...(document.skills.databases || []),
         ...(document.skills.cloudDevops || []),
         ...(document.skills.tools || []),
-      ].slice(0, 24);
+      ].slice(0, 18);
 
       const sysPrompt =
-        'You are Cosmic Apply Resume Editor. Edit the user resume accurately based on their request. ' +
-        'Return ONLY valid JSON matching this schema (include only fields that need updates): ' +
-        '{"summary":"updated summary string","experience":[{"role":"...","bullets":["bullet 1","bullet 2"]}],"addSkills":["Skill1"]}. ' +
-        'Do not invent fake companies or dates. Keep language concise, metric-driven, and ATS-friendly.';
+        'You are Cosmic Apply Resume Editor. Edit the resume accurately and return ONLY valid JSON: ' +
+        '{"summary":"...","experience":[{"role":"...","bullets":["..."]}],"addSkills":["..."]}. ' +
+        'Include only changed fields. Keep bullets metric-driven and concise.';
 
       const userPrompt =
-        `User request: ${instruction}\n` +
-        `Current Title: ${document.contact.jobTitle || 'Software Engineer'}\n` +
-        `Current Summary: ${document.summary || ''}\n` +
-        `Current Skills: ${currentSkills.join(', ')}\n` +
-        `Current Experience: ${JSON.stringify(compactExp)}`;
+        `Request: ${instruction}\n` +
+        `Title: ${document.contact.jobTitle || 'Software Engineer'}\n` +
+        `Summary: ${document.summary || ''}\n` +
+        `Skills: ${currentSkills.join(', ')}` +
+        (compactExp.length > 0 ? `\nExperience: ${JSON.stringify(compactExp)}` : '');
 
+      const targetTokens = wantsExp ? 460 : 220;
       let raw = '';
       try {
-        raw = await generateWebLlmResponse(userPrompt, sysPrompt, 0.25, 900);
+        raw = await generateWebLlmResponse(userPrompt, sysPrompt, 0.2, targetTokens);
       } catch (localErr) {
         const ollamaOnline = await checkOllamaHealth(1500).catch(() => false);
         if (ollamaOnline) {
@@ -2374,11 +2379,15 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({
             <div className="px-5 py-3 bg-white border-t border-slate-200 flex items-center justify-end gap-2 shrink-0">
               <button
                 type="button"
-                disabled={aiEditing}
-                onClick={() => setShowAiEditModal(false)}
-                className="min-h-[40px] px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer disabled:opacity-40"
+                onClick={() => {
+                  if (aiEditing) {
+                    void abortEmbeddedLlm();
+                  }
+                  setShowAiEditModal(false);
+                }}
+                className="min-h-[40px] px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer"
               >
-                Cancel
+                {aiEditing ? 'Stop' : 'Cancel'}
               </button>
               <button
                 type="button"

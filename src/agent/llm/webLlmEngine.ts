@@ -26,40 +26,51 @@ function updateState(state: WebLlmEngineState): void {
   currentState = { ...state };
   for (const subscriber of subscribers) subscriber(getWebLlmState());
 }
-function getNativeAndroidLlmPlugin():
-  | {
-      initModel: () => Promise<{ ready: boolean; modelPath?: string }>;
-      isReady: () => Promise<{ ready: boolean }>;
-      generate: (opts: { prompt: string; maxTokens?: number }) => Promise<{ text: string }>;
-      addListener?: (
-        eventName: 'modelDownloadProgress',
-        cb: (ev: {
-          stage?: string;
-          progress?: number;
-          downloadedBytes?: number;
-          totalBytes?: number;
-        }) => void
-      ) => Promise<{ remove: () => Promise<void> }> | { remove: () => void };
-    }
-  | undefined {
+interface AndroidLocalLlmPlugin {
+  initModel: () => Promise<{ ready: boolean; modelPath?: string }>;
+  isReady: () => Promise<{ ready: boolean }>;
+  abort?: () => Promise<void>;
+  generate: (opts: { prompt: string; maxTokens?: number }) => Promise<{
+    text: string;
+    tokensPerSec?: number;
+    ttftMs?: number;
+    tokenCount?: number;
+  }>;
+  generateStream?: (opts: { prompt: string; maxTokens?: number; requestId?: string }) => Promise<{
+    text: string;
+    tokensPerSec?: number;
+    ttftMs?: number;
+    tokenCount?: number;
+  }>;
+  addListener?: (
+    eventName: 'modelDownloadProgress',
+    cb: (ev: {
+      stage?: string;
+      progress?: number;
+      downloadedBytes?: number;
+      totalBytes?: number;
+    }) => void
+  ) => Promise<{ remove: () => Promise<void> }> | { remove: () => void };
+}
+
+function getNativeAndroidLlmPlugin(): AndroidLocalLlmPlugin | undefined {
   if (typeof window === 'undefined') return undefined;
   const cap = (window as unknown as { Capacitor?: { Plugins?: { LocalLlm?: unknown } } }).Capacitor;
-  return cap?.Plugins?.LocalLlm as
-    | {
-        initModel: () => Promise<{ ready: boolean; modelPath?: string }>;
-        isReady: () => Promise<{ ready: boolean }>;
-        generate: (opts: { prompt: string; maxTokens?: number }) => Promise<{ text: string }>;
-        addListener?: (
-          eventName: 'modelDownloadProgress',
-          cb: (ev: {
-            stage?: string;
-            progress?: number;
-            downloadedBytes?: number;
-            totalBytes?: number;
-          }) => void
-        ) => Promise<{ remove: () => Promise<void> }> | { remove: () => void };
-      }
-    | undefined;
+  return cap?.Plugins?.LocalLlm as AndroidLocalLlmPlugin | undefined;
+}
+
+export function formatQwenChatMlPrompt(prompt: string, systemPrompt = ''): string {
+  if (prompt.includes('<|im_start|>')) return prompt;
+  const sys = systemPrompt.trim();
+  const prefix = sys ? `<|im_start|>system\n${sys}<|im_end|>\n` : '';
+  return `${prefix}<|im_start|>user\n${prompt}<|im_end|>\n<|im_start|>assistant\n`;
+}
+
+export async function abortEmbeddedLlm(): Promise<void> {
+  const androidLlm = getNativeAndroidLlmPlugin();
+  if (androidLlm?.abort) {
+    await androidLlm.abort().catch(() => {});
+  }
 }
 
 function formatModelProgressSize(bytes: number): string {
@@ -210,8 +221,8 @@ export async function generateWebLlmResponse(prompt: string, systemPrompt = '', 
   const id = beginInference(currentState.modelName || 'Local AI', Boolean(acceptedImages?.length));
   try {
     if (androidLlm && !generate) {
-      const fullPrompt = systemPrompt ? `${systemPrompt}\n\n${prompt}` : prompt;
-      const res = await androidLlm.generate({ prompt: fullPrompt, maxTokens });
+      const chatMlPrompt = formatQwenChatMlPrompt(prompt, systemPrompt);
+      const res = await androidLlm.generate({ prompt: chatMlPrompt, maxTokens });
       finishInference(id);
       return res?.text || '';
     }

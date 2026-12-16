@@ -1,18 +1,18 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { RefreshCw, LogOut, Palette, MousePointer2, Bot, ChevronDown, Check, Sparkles, MessageSquare, Send, Trash2, Mic, Volume2, ArrowLeft, Copy } from 'lucide-react';
+import { RefreshCw, LogOut, Palette, MousePointer2, Bot, ChevronDown, Check, Sparkles, MessageSquare, Send, Square, Zap, Trash2, Mic, Volume2, ArrowLeft, Copy } from 'lucide-react';
 import { ChatMessageContent, copyTextSafely } from './ChatMessageContent';
 import type { PersonaData, ApplyMode } from '../types';
 import { useAuth } from '../auth/AuthContext';
 import { FirebaseCloudSync } from '../services/firebase/cloudSyncService';
 import {
-  DEFAULT_SETTINGS,
   loadStoredSettings,
   saveStoredSettings,
   type AppSettings,
 } from '../settings/settingsManager';
 import { checkOllamaHealth, ollamaClient } from '../agent/localLlm/ollamaClient';
 import {
+  abortEmbeddedLlm,
   generateWebLlmResponse,
   getWebLlmState,
   initWebLlmEngine,
@@ -174,15 +174,19 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
   const [chatInput, setChatInput] = useState('');
   const [chatSending, setChatSending] = useState(false);
   const [useResumeContext, setUseResumeContext] = useState(true);
+  const [turboMode, setTurboMode] = useState(true);
   const [isListening, setIsListening] = useState(false);
   const [customModelName, setCustomModelName] = useState<string | null>(null);
-  const [chatMessages, setChatMessages] = useState<Array<{ id: string; role: 'user' | 'assistant'; text: string }>>([
+  const [chatMessages, setChatMessages] = useState<
+    Array<{ id: string; role: 'user' | 'assistant'; text: string; stats?: string }>
+  >([
     {
       id: 'welcome',
       role: 'assistant',
       text: 'Hi! I am your on-device Local AI. Ask me anything about your resume, cover letters, or job questions.',
     },
   ]);
+  const chatAbortedRef = useRef(false);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
   const [syncing, setSyncing] = useState(false);
   const [llmState, setLlmState] = useState<WebLlmEngineState>(() => getWebLlmState());
@@ -266,33 +270,41 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
     ) ||
     promptText.length > 90;
 
-  const buildResumeSystemPrompt = (longReply: boolean, codingRequest: boolean): string => {
-    const styleRule = codingRequest
-      ? 'Put complete working code inside a fenced markdown block with the language tag (e.g. ```html or ```python). Keep explanation ultra-brief and clean.'
-      : longReply
-      ? 'Answer with clear headings or concise bullet points, bold key takeaways, and be thorough yet fast to read.'
-      : 'Answer directly, smartly, and concisely using bullet points or bold key facts when helpful.';
+  // Static prefix per (useResumeContext + turboMode) so native llama.cpp reuses the KV cache 100% across turns.
+  const resumeSystemPrompt = useMemo(() => {
+    const modeRule = turboMode
+      ? 'Be ultra-fast, direct, and crisp using short bullets or fenced code blocks (```lang) when writing code.'
+      : 'Be thorough and structured using clear headings, concise bullets, and fenced code blocks (```lang) when writing code.';
 
     const resumeSnippet = useResumeContext
       ? (() => {
-          const skills = (persona.techStack || []).slice(0, 14).join(', ');
-          const roles = (persona.targetRoles || []).slice(0, 5).join(', ');
-          const exp = persona.experienceYears ? `${persona.experienceYears} years` : 'Fresher (0 years)';
+          const skills = (persona.techStack || []).slice(0, turboMode ? 10 : 14).join(', ');
+          const roles = (persona.targetRoles || []).slice(0, 4).join(', ');
+          const exp = persona.experienceYears ? `${persona.experienceYears}y` : '0y';
           const workPref = persona.workPreference || 'Flexible';
-          const summary = (persona.summary || '').trim().slice(0, 260);
+          const summary = (persona.summary || '').trim().slice(0, turboMode ? 160 : 260);
           return (
-            ` Candidate profile: Name=${persona.fullName || 'Applicant'}, Exp=${exp}, Location=${persona.location || 'India'}, Work=${workPref}` +
-            (skills ? `, Skills=${skills}` : '') +
-            (roles ? `, TargetRoles=${roles}` : '') +
-            (summary ? `, Summary=${summary}` : '') +
+            ` Candidate: ${persona.fullName || 'Applicant'} (${exp}, ${persona.location || 'India'}, ${workPref})` +
+            (skills ? `; Skills: ${skills}` : '') +
+            (roles ? `; Roles: ${roles}` : '') +
+            (summary ? `; Summary: ${summary}` : '') +
             '.'
           );
         })()
       : '';
 
-    // Keep system prefix deterministic across turns so native llama.cpp reuses the KV cache!
-    return `You are Cosmic Apply Local AI, a fast and smart assistant.${resumeSnippet} ${styleRule}`;
-  };
+    return `You are Cosmic Apply AI, an on-device assistant.${resumeSnippet} ${modeRule}`;
+  }, [
+    turboMode,
+    useResumeContext,
+    persona.fullName,
+    persona.experienceYears,
+    persona.location,
+    persona.workPreference,
+    persona.techStack,
+    persona.targetRoles,
+    persona.summary,
+  ]);
 
   const handleVoiceInput = () => {
     const win = window as unknown as {
@@ -346,15 +358,22 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
     window.speechSynthesis.speak(utter);
   };
 
+  const handleStopChat = async () => {
+    chatAbortedRef.current = true;
+    await abortEmbeddedLlm().catch(() => {});
+  };
+
   const handleSendChat = async (event?: React.FormEvent, overridePrompt?: string) => {
     event?.preventDefault();
     const prompt = (overridePrompt ?? chatInput).trim();
     if (!prompt || chatSending) return;
-    const userMsg = { id: `u-${Date.now()}`, role: 'user' as const, text: prompt };
-    const replyId = `a-${Date.now() + 1}`;
+    chatAbortedRef.current = false;
+    const nowTs = Date.now();
+    const userMsg = { id: `u-${nowTs}`, role: 'user' as const, text: prompt };
+    const replyId = `a-${nowTs + 1}`;
     const recentHistory = chatMessages
       .filter((m) => m.id !== 'welcome' && m.text && !m.text.startsWith('Error:'))
-      .slice(-4);
+      .slice(turboMode ? -3 : -4);
     setChatMessages((prev) => [...prev, userMsg]);
     if (!overridePrompt) setChatInput('');
     setChatSending(true);
@@ -364,7 +383,12 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
         Capacitor?: {
           Plugins?: {
             LocalLlm?: {
-              generateStream?: (opts: { prompt: string; maxTokens?: number; requestId?: string }) => Promise<{ text: string }>;
+              generateStream?: (opts: { prompt: string; maxTokens?: number; requestId?: string }) => Promise<{
+                text: string;
+                tokensPerSec?: number;
+                ttftMs?: number;
+                tokenCount?: number;
+              }>;
               addListener?: (
                 eventName: 'llmToken',
                 cb: (data: { requestId?: string; token?: string }) => void
@@ -391,10 +415,12 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
     try {
       const coding = isCodingPrompt(prompt);
       const isLong = wantsLongReply(prompt);
-      const targetMaxTokens = coding ? 960 : isLong ? 560 : 200;
+      const targetMaxTokens = turboMode
+        ? (coding ? 640 : isLong ? 340 : 140)
+        : (coding ? 1100 : isLong ? 720 : 280);
 
       if (androidLlm?.generateStream && androidLlm.addListener) {
-        const requestId = `chat_${Date.now()}`;
+        const requestId = `chat_${nowTs}`;
         setChatMessages((prev) => [...prev, { id: replyId, role: 'assistant', text: '' }]);
         const listener = androidLlm.addListener('llmToken', (ev) => {
           if (ev?.requestId !== requestId || !ev.token) return;
@@ -408,20 +434,29 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
             ? await (listener as Promise<{ remove: () => Promise<void> }>)
             : (listener as { remove: () => void });
 
-        const sys = buildResumeSystemPrompt(isLong, coding);
         const historyTurns = recentHistory
           .map((m) => `<|im_start|>${m.role}\n${m.text}<|im_end|>\n`)
           .join('');
-        const fullPrompt = `<|im_start|>system\n${sys}<|im_end|>\n${historyTurns}<|im_start|>user\n${prompt}<|im_end|>\n<|im_start|>assistant\n`;
+        const fullPrompt = `<|im_start|>system\n${resumeSystemPrompt}<|im_end|>\n${historyTurns}<|im_start|>user\n${prompt}<|im_end|>\n<|im_start|>assistant\n`;
         const res = await androidLlm.generateStream({ prompt: fullPrompt, maxTokens: targetMaxTokens, requestId });
         if (flushRaf) {
           window.cancelAnimationFrame(flushRaf);
           flushRaf = 0;
         }
         streamBuffer = '';
-        const finalClean = (res?.text || '').trim() || 'I could not generate a response.';
+        const finalClean =
+          (res?.text || '').trim() ||
+          (chatAbortedRef.current ? 'Generation stopped.' : 'I could not generate a response.');
+        const statsLabel =
+          typeof res?.tokensPerSec === 'number' && res.tokensPerSec > 0
+            ? `${res.tokensPerSec.toFixed(1)} tok/s${
+                typeof res.ttftMs === 'number' && res.ttftMs > 0
+                  ? ` · ${(res.ttftMs / 1000).toFixed(2)}s first`
+                  : ''
+              }`
+            : undefined;
         setChatMessages((prev) =>
-          prev.map((m) => (m.id === replyId ? { ...m, text: finalClean } : m))
+          prev.map((m) => (m.id === replyId ? { ...m, text: finalClean, stats: statsLabel } : m))
         );
         return;
       }
@@ -434,7 +469,7 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
         const contextualPrompt = historyText ? `${historyText}\nUser: ${prompt}` : prompt;
         reply = await generateWebLlmResponse(
           contextualPrompt,
-          buildResumeSystemPrompt(isLong, coding),
+          resumeSystemPrompt,
           0.3,
           targetMaxTokens
         );
@@ -462,14 +497,6 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
       if (streamHandle) void streamHandle.remove();
       setChatSending(false);
     }
-  };
-
-  const handleResetDefaults = () => {
-    saveStoredCursorId(DEFAULT_CURSOR_ID);
-    saveStoredSettings(DEFAULT_SETTINGS);
-    setCursorId(DEFAULT_CURSOR_ID);
-    setSettings(DEFAULT_SETTINGS);
-    onSaveToast('Preferences reset to defaults');
   };
 
   const initials = (user?.displayName || persona?.fullName || 'ZA')
@@ -592,8 +619,21 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
                 <div className="flex items-center gap-1.5 shrink-0">
                   <button
                     type="button"
+                    onClick={() => setTurboMode((v) => !v)}
+                    className={`px-2.5 py-1 rounded-full text-[11px] font-bold border inline-flex items-center gap-1 transition-colors cursor-pointer ${
+                      turboMode
+                        ? 'bg-cyan-50 border-cyan-300 text-cyan-800'
+                        : 'bg-slate-100 border-slate-200 text-slate-600'
+                    }`}
+                    title={turboMode ? 'Turbo mode: fastest answers' : 'Detailed mode: longer replies'}
+                  >
+                    <Zap size={11} />
+                    <span>{turboMode ? 'Turbo' : 'Detailed'}</span>
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => setUseResumeContext((v) => !v)}
-                    className={`px-2.5 py-1 rounded-full text-[11px] font-bold border transition-colors cursor-pointer ${
+                    className={`px-2 py-1 rounded-full text-[11px] font-bold border transition-colors cursor-pointer ${
                       useResumeContext
                         ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
                         : 'bg-slate-100 border-slate-200 text-slate-500'
@@ -686,6 +726,12 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
                                 <Volume2 size={12} />
                                 <span>Listen</span>
                               </button>
+                              {m.stats && (
+                                <span className="ml-auto inline-flex items-center gap-1 text-[10px] font-mono text-cyan-700">
+                                  <Zap size={10} />
+                                  <span>{m.stats}</span>
+                                </span>
+                              )}
                             </div>
                           )}
                         </>
@@ -735,14 +781,26 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
                     className="flex-1 min-w-0 rounded-full border border-slate-300 bg-slate-50 px-4 py-2.5 text-sm text-slate-900 outline-none focus:border-cyan-500 focus:bg-white"
                     disabled={chatSending}
                   />
-                  <button
-                    type="submit"
-                    disabled={chatSending || !chatInput.trim()}
-                    className="obsidian-cta h-10 w-10 shrink-0 rounded-full flex items-center justify-center disabled:opacity-40 cursor-pointer"
-                    aria-label="Send message"
-                  >
-                    <Send size={15} />
-                  </button>
+                  {chatSending ? (
+                    <button
+                      type="button"
+                      onClick={() => void handleStopChat()}
+                      className="h-10 w-10 shrink-0 rounded-full bg-rose-600 text-white hover:bg-rose-700 flex items-center justify-center shadow-2xs cursor-pointer"
+                      aria-label="Stop generating"
+                      title="Stop generating"
+                    >
+                      <Square size={14} fill="currentColor" />
+                    </button>
+                  ) : (
+                    <button
+                      type="submit"
+                      disabled={!chatInput.trim()}
+                      className="obsidian-cta h-10 w-10 shrink-0 rounded-full flex items-center justify-center disabled:opacity-40 cursor-pointer"
+                      aria-label="Send message"
+                    >
+                      <Send size={15} />
+                    </button>
+                  )}
                 </form>
               </div>
             </div>,
