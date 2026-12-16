@@ -1,6 +1,6 @@
 {
-  "versionCode": 25,
-  "versionName": "1.5.6",
+  "versionCode": 26,
+  "versionName": "1.5.7",
   "apkUrl": "https://github.com/saiprasadchary-hub/zeroapply/releases/download/android-latest/zeroapply-latest.apk",
-  "notes": "7x faster AI startup with zero-copy mmap (~1 GB lower RAM), eliminated thread contention for smooth Turbo chat streaming, Stop button, and the cropped crystal black app logo."
+  "notes": "Native Android TextToSpeech for Chat Listen button, clean work-focused AI intros, and 7x faster zero-copy AI startup."
 }
