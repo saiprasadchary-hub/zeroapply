@@ -1,6 +1,6 @@
 {
-  "versionCode": 22,
-  "versionName": "1.5.3",
+  "versionCode": 23,
+  "versionName": "1.5.4",
   "apkUrl": "https://github.com/saiprasadchary-hub/zeroapply/releases/download/android-latest/zeroapply-latest.apk",
-  "notes": "Auto-clears update banners after install, adds Resume Preview zoom and Edit with AI, cleans up Settings, and refreshes cursor & avatar names."
+  "notes": "Supercharged on-device AI with ARM KleidiAI acceleration, Flash Attention, big-core thread pooling, Turbo chat mode with live Stop button, and the new crystal black app logo."
 }
