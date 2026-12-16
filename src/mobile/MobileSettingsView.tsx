@@ -161,14 +161,6 @@ const SETTING_TOGGLES: Array<{ key: keyof AppSettings; label: string }> = [
   { key: 'reducedMotion', label: 'Reduced motion' },
 ];
 
-const ACCENT_SWATCHES: Array<{ id: AppSettings['accentColor']; label: string; hex: string }> = [
-  { id: 'cyan', label: 'Cyan', hex: '#0891b2' },
-  { id: 'indigo', label: 'Indigo', hex: '#4f46e5' },
-  { id: 'emerald', label: 'Emerald', hex: '#059669' },
-  { id: 'violet', label: 'Violet', hex: '#7c3aed' },
-  { id: 'amber', label: 'Amber', hex: '#d97706' },
-];
-
 export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
   persona,
   setPersona,
@@ -187,7 +179,6 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
   const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);
   const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
   const [isListening, setIsListening] = useState(false);
-  const [customModelName, setCustomModelName] = useState<string | null>(null);
   const [chatMessages, setChatMessages] = useState<
     Array<{ id: string; role: 'user' | 'assistant'; text: string }>
   >([
@@ -256,7 +247,6 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
         Capacitor?: {
           Plugins?: {
             LocalLlm?: {
-              getModelInfo?: () => Promise<{ isCustom?: boolean; modelName?: string }>;
               addListener?: (
                 eventName: 'ttsState',
                 cb: (ev: { utteranceId?: string; state?: string }) => void
@@ -266,11 +256,6 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
         };
       }
     ).Capacitor?.Plugins?.LocalLlm;
-    if (androidLlm?.getModelInfo) {
-      void androidLlm.getModelInfo().then((info) => {
-        if (info?.isCustom && info.modelName) setCustomModelName(info.modelName);
-      }).catch(() => {});
-    }
     let ttsHandle: { remove: () => Promise<void> | void } | null = null;
     if (androidLlm?.addListener) {
       const sub = androidLlm.addListener('ttsState', (ev) => {
@@ -675,8 +660,8 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
                   </button>
                   <div className="min-w-0">
                     <span className="text-sm font-bold text-slate-900 block truncate">Cosmic Apply AI</span>
-                    <p className="text-[10px] font-mono text-slate-500 truncate">
-                      {customModelName || 'Qwen 2.5 1.5B • On-Device'}
+                    <p className="text-[10px] font-medium text-slate-500 truncate">
+                      On-Device Local AI
                     </p>
                   </div>
                 </div>
@@ -923,31 +908,6 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
             </div>
           </div>
 
-          {/* Accent Color Swatches */}
-          <div className="flex flex-col gap-1.5">
-            <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">Accent Color</span>
-            <div className="flex flex-wrap gap-1.5">
-              {ACCENT_SWATCHES.map((swatch) => {
-                const active = settings.accentColor === swatch.id;
-                return (
-                  <button
-                    key={swatch.id}
-                    type="button"
-                    onClick={() => updateSettings({ accentColor: swatch.id })}
-                    className={`min-h-[34px] px-3 rounded-full border text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer ${
-                      active
-                        ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-950 dark:border-white shadow-2xs'
-                        : 'bg-white/85 dark:bg-white/10 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-white/15'
-                    }`}
-                  >
-                    <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: swatch.hex }} />
-                    <span>{swatch.label}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
           {/* Liquid Glass Mode Toggle */}
           <div className="flex items-center justify-between gap-3 pt-1">
             <div className="min-w-0">
@@ -1087,25 +1047,25 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
           </label>
 
           {/* Live Combined Preview (Pointer + Companion Avatar together just like live AutoApply) */}
-          <div className="rounded-2xl bg-[#0B1220] border border-slate-700/80 p-3 flex items-center gap-3.5">
-            <div className="w-16 h-16 rounded-xl bg-slate-950/90 border border-white/10 flex items-center justify-center shrink-0 overflow-hidden p-1.5">
+          <div className="rounded-2xl bg-white/90 border border-slate-200/90 dark:bg-[#0B1220] dark:border-slate-700/80 p-3 flex items-center gap-3.5 shadow-2xs">
+            <div className="w-16 h-16 rounded-xl bg-slate-200/85 border border-slate-300/70 dark:bg-slate-950/90 dark:border-white/10 flex items-center justify-center shrink-0 overflow-hidden p-1.5">
               <div
                 className="w-full h-full pointer-events-none"
                 dangerouslySetInnerHTML={{ __html: liveCombinedStudioSvg }}
               />
             </div>
             <div className="min-w-0 flex-1">
-              <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                 Live Applying Duo
               </div>
-              <div className="text-xs font-bold text-white truncate mt-0.5">
+              <div className="text-xs font-bold text-slate-900 dark:text-white truncate mt-0.5">
                 {displayMode === 'avatar'
                   ? activeAvatarOpt.name
                   : displayMode === 'cursor'
                   ? activePointerOpt.name
                   : `${activePointerOpt.name} + ${activeAvatarOpt.name}`}
               </div>
-              <div className="text-[10.5px] text-slate-400 truncate mt-0.5">
+              <div className="text-[10.5px] text-slate-600 dark:text-slate-400 truncate mt-0.5">
                 {displayMode === 'combined'
                   ? 'Both cursor pointer & avatar active while applying'
                   : displayMode === 'cursor'
