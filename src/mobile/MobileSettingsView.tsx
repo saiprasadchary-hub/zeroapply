@@ -268,29 +268,25 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
     ) ||
     promptText.length > 90;
 
-  // Resume context stays always enabled with a deterministic system prefix so native llama.cpp reuses the KV cache across turns.
+  // Resume context stays always enabled with a deterministic system prefix focused strictly on work & skills.
   const resumeSystemPrompt = useMemo(() => {
     const skills = (persona.techStack || []).slice(0, 12).join(', ');
     const roles = (persona.targetRoles || []).slice(0, 4).join(', ');
-    const exp = persona.experienceYears ? `Experience: ${persona.experienceYears} years` : 'Experience: Fresher (0 years)';
-    const workPref = persona.workPreference || 'Flexible';
-    const summary = (persona.summary || '').trim().slice(0, 200);
-    const resumeSnippet =
-      ` Candidate: ${persona.fullName || 'Applicant'}, ${exp}, Location: ${persona.location || 'India'}, Work: ${workPref}` +
+    const summary = (persona.summary || '').trim().slice(0, 220);
+    const workSnippet =
+      ` Candidate: ${persona.fullName || 'Applicant'}` +
+      (roles ? `; Target Roles: ${roles}` : '') +
       (skills ? `; Skills: ${skills}` : '') +
-      (roles ? `; Roles: ${roles}` : '') +
-      (summary ? `; Summary: ${summary}` : '') +
+      (summary ? `; Work Summary: ${summary}` : '') +
       '.';
 
     return (
-      `You are Cosmic Apply AI, an on-device assistant.${resumeSnippet} ` +
-      'Be fast, direct, and crisp using short bullets or fenced code blocks (```lang) when writing code.'
+      `You are Cosmic Apply AI, an on-device career assistant.${workSnippet} ` +
+      'Focus strictly on skills, projects, and work experience. Never mention or guess age, birth year, or personal demographics. ' +
+      'For intros or summaries, write in confident first-person ("I") when appropriate, or crisp bullet points, and use fenced code blocks (```lang) for code.'
     );
   }, [
     persona.fullName,
-    persona.experienceYears,
-    persona.location,
-    persona.workPreference,
     persona.techStack,
     persona.targetRoles,
     persona.summary,
