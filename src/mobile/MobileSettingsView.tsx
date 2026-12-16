@@ -658,12 +658,7 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
                   >
                     <ArrowLeft size={18} />
                   </button>
-                  <div className="min-w-0">
-                    <span className="text-sm font-bold text-slate-900 block truncate">Cosmic Apply AI</span>
-                    <p className="text-[10px] font-medium text-slate-500 truncate">
-                      On-Device Local AI
-                    </p>
-                  </div>
+                  <span className="text-sm font-bold text-slate-900 truncate">Cosmic Apply AI</span>
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">
                   <button
