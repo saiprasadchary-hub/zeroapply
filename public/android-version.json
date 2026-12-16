@@ -1,6 +1,6 @@
 {
-  "versionCode": 23,
-  "versionName": "1.5.4",
+  "versionCode": 25,
+  "versionName": "1.5.6",
   "apkUrl": "https://github.com/saiprasadchary-hub/zeroapply/releases/download/android-latest/zeroapply-latest.apk",
-  "notes": "Supercharged on-device AI with ARM KleidiAI acceleration, Flash Attention, big-core thread pooling, Turbo chat mode with live Stop button, and the new crystal black app logo."
+  "notes": "7x faster AI startup with zero-copy mmap (~1 GB lower RAM), eliminated thread contention for smooth Turbo chat streaming, Stop button, and the cropped crystal black app logo."
 }
