@@ -433,7 +433,9 @@ Java_com_zeroapply_app_LocalLlmPlugin_nativeInitModel(
     }
 
     llama_model_params mparams = llama_model_default_params();
-    mparams.use_mmap = true;
+    mparams.load_mode = LLAMA_LOAD_MODE_MMAP;
+    mparams.lazy_mode = LLAMA_LAZY_MODE_OFF;
+    mparams.use_extra_bufts = true;
     g_model = llama_model_load_from_file(modelPath, mparams);
     env->ReleaseStringUTFChars(jModelPath, modelPath);
 
