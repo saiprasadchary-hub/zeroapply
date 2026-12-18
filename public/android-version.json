@@ -1,6 +1,6 @@
 {
-  "versionCode": 27,
-  "versionName": "1.5.8",
+  "versionCode": 28,
+  "versionName": "1.5.9",
   "apkUrl": "https://github.com/saiprasadchary-hub/zeroapply/releases/download/android-latest/zeroapply-latest.apk",
-  "notes": "Fixed Google Sign-In ('This browser or app may not be secure') in the in-app browser, plus clean Cosmic Apply header and chat UI."
+  "notes": "Upgraded 1 GB Qwen auto-apply accuracy: 3072-token context with preserved system rules, KV-cache prompt prefixing, clean fenced-JSON extraction, and CGPA support."
 }
