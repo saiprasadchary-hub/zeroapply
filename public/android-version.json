@@ -1,6 +1,6 @@
 {
-  "versionCode": 35,
-  "versionName": "1.6.6",
+  "versionCode": 36,
+  "versionName": "1.6.7",
   "apkUrl": "https://github.com/saiprasadchary-hub/zeroapply/releases/download/android-latest/zeroapply-latest.apk",
-  "notes": "Resume-first upload + auto-confirm Overwrite/Autofill, +91/91+ dial code matching, nearby metro location selection, Experience/Education repeater expansion, rare question guard & auto-save (e.g. Date of Birth), and CAPTCHA pause notifications keeping filled website visible."
+  "notes": "Removed long-press copy bar on APK UI, added pull-to-refresh in Alerts, expandable Applied Q&A dropdowns, editable Saved Q&As, To Answer auto-move to Saved Q&A, and instant + background Android notifications."
 }
