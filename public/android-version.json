@@ -1,6 +1,6 @@
 {
-  "versionCode": 36,
-  "versionName": "1.6.7",
+  "versionCode": 37,
+  "versionName": "1.6.8",
   "apkUrl": "https://github.com/saiprasadchary-hub/zeroapply/releases/download/android-latest/zeroapply-latest.apk",
-  "notes": "Removed long-press copy bar on APK UI, added pull-to-refresh in Alerts, expandable Applied Q&A dropdowns, editable Saved Q&As, To Answer auto-move to Saved Q&A, and instant + background Android notifications."
+  "notes": "Added direct Job Role to Apply For input inside Quick Launch on Home so you can type any role directly without only seeing the saved resume profile name."
 }
