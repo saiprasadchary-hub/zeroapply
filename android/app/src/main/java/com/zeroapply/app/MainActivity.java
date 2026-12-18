@@ -16,6 +16,7 @@ import android.view.Window;
 import android.view.WindowManager;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
+import android.webkit.WebView;
 import androidx.activity.OnBackPressedCallback;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
@@ -55,9 +56,18 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(BackgroundKeepAlivePlugin.class);
         super.onCreate(savedInstanceState);
         if (getBridge() != null && getBridge().getWebView() != null) {
-            getBridge().getWebView().addJavascriptInterface(appHostBridge, "__zaAppHost");
+            WebView bridgeWebView = getBridge().getWebView();
+            bridgeWebView.addJavascriptInterface(appHostBridge, "__zaAppHost");
+            // Suppress Chromium floating Copy / Select-All action bar on non-editable app UI on long press
+            bridgeWebView.setOnLongClickListener(v -> {
+                WebView.HitTestResult hit = bridgeWebView.getHitTestResult();
+                return hit == null || hit.getType() != WebView.HitTestResult.EDIT_TEXT_TYPE;
+            });
+            bridgeWebView.setHapticFeedbackEnabled(false);
         }
         DownloadNotificationHelper.ensureChannels(this);
+        DownloadNotificationHelper.flushPendingAlerts(this);
+        UpdateCheckJobService.schedule(this);
         AppUpdaterPlugin.cleanupInstalledUpdateArtifacts(this, false);
         try { CookieManager.getInstance().setAcceptCookie(true); } catch (Exception ignored) {}
         configureSystemBarsAndInsets();
@@ -244,8 +254,11 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
-        if (requestCode == ZEROAPPLY_PERMISSIONS_REQ) {
-            maybePromptBatteryOptimization();
+        if (requestCode == ZEROAPPLY_PERMISSIONS_REQ || requestCode == 1002) {
+            DownloadNotificationHelper.flushPendingAlerts(this);
+            if (requestCode == ZEROAPPLY_PERMISSIONS_REQ) {
+                maybePromptBatteryOptimization();
+            }
         }
     }
 

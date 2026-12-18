@@ -1,5 +1,18 @@
 /* Cosmic Apply Mobile WebGL2 Liquid Glass & Caustics Surface System */
 
+/* Prevent OS floating Copy / Select-All bars on long-press in APK UI (preserve inputs/textareas/selectable blocks) */
+html, body, #root, #root *:not(input):not(textarea):not([contenteditable="true"]):not(.za-selectable):not(.za-selectable *) {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+input, textarea, [contenteditable="true"], .za-selectable, .za-selectable * {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
+}
+
 .mobile-liquid-stage {
   background: transparent;
   color: #09090b;

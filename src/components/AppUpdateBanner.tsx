@@ -122,14 +122,16 @@ export const AppUpdateBanner: React.FC = () => {
             const notifiedKey = `zeroapply_notified_apk_v_${remote.versionCode}`;
             try {
               if (!localStorage.getItem(notifiedKey)) {
-                localStorage.setItem(notifiedKey, '1');
-                sendMobileSystemNotification({
+                const posted = await sendMobileSystemNotification({
                   id: 4100 + remote.versionCode,
                   title: `Cosmic Apply v${remote.versionName || remote.versionCode} is available`,
                   body: remote.notes || 'Open Cosmic Apply to install the latest version.',
                   subText: 'Update',
                   tapTab: 'dashboard',
                 });
+                if (posted) {
+                  localStorage.setItem(notifiedKey, '1');
+                }
               }
             } catch {}
           } else {

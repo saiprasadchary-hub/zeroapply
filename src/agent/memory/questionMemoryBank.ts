@@ -138,6 +138,19 @@ export class QuestionMemoryBank {
     this.addOrUpdateEntry(question, answer, source, confidence);
   }
 
+  public deleteEntry(keyOrQuestion: string): boolean {
+    const raw = (keyOrQuestion || '').trim();
+    if (!raw) return false;
+    const scopeKey = this.scope ? raw.toLowerCase().replace(/\s+/g, ' ').trim() : normalizeQuestion(raw);
+    const removed = this.memory.delete(raw) || this.memory.delete(scopeKey);
+    if (removed) {
+      this.tokenIndex.delete(raw);
+      this.tokenIndex.delete(scopeKey);
+      this.saveToStorage();
+    }
+    return removed;
+  }
+
   public clear(): void {
     this.memory.clear();
     this.tokenIndex.clear();

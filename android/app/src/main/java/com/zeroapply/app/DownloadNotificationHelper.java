@@ -19,9 +19,11 @@ import java.util.Locale;
  * APK updates, 1-time 1.5B AI downloads, applied jobs, and skipped-question alerts.
  */
 final class DownloadNotificationHelper {
-    // Use fresh v2 channel IDs so Android registers IMPORTANCE_DEFAULT / IMPORTANCE_HIGH cleanly
+    // Use fresh v3 channel IDs so Android registers IMPORTANCE_HIGH heads-up alerts with sound/vibration cleanly
     static final String PROGRESS_CHANNEL_ID = "zeroapply_live_progress_v2";
-    static final String READY_CHANNEL_ID = "zeroapply_alerts_v2";
+    static final String READY_CHANNEL_ID = "zeroapply_alerts_v3";
+    private static final String PENDING_PREFS = "zeroapply_pending_alerts";
+    private static final String KEY_PENDING_JSON = "pending_alerts_json";
     static final long THROTTLE_MS = 450L;
 
     private DownloadNotificationHelper() {}
@@ -52,6 +54,9 @@ final class DownloadNotificationHelper {
         );
         readyChannel.setDescription("Heads-up alerts for available updates, applied jobs, and questions needing your answer");
         readyChannel.enableVibration(true);
+        readyChannel.enableLights(true);
+        readyChannel.setShowBadge(true);
+        readyChannel.setLockscreenVisibility(NotificationCompat.VISIBILITY_PUBLIC);
         nm.createNotificationChannel(readyChannel);
     }
 
@@ -160,6 +165,8 @@ final class DownloadNotificationHelper {
             .setSubText(subText)
             .setAutoCancel(true)
             .setOngoing(false)
+            .setOnlyAlertOnce(false)
+            .setDefaults(NotificationCompat.DEFAULT_ALL)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setContentIntent(tapIntent != null ? tapIntent : openAppPendingIntent(ctx, notificationId, null));
@@ -178,7 +185,10 @@ final class DownloadNotificationHelper {
         String subText,
         String tapTab
     ) {
-        if (!canPost(ctx)) return;
+        if (!canPost(ctx)) {
+            queuePendingAlert(ctx, notificationId, title, body, subText, tapTab);
+            return;
+        }
         ensureChannels(ctx);
         NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm == null) return;
@@ -192,6 +202,8 @@ final class DownloadNotificationHelper {
             .setStyle(new NotificationCompat.BigTextStyle().bigText(body))
             .setSubText(subText != null ? subText : "Cosmic Apply")
             .setAutoCancel(true)
+            .setOnlyAlertOnce(false)
+            .setDefaults(NotificationCompat.DEFAULT_ALL)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setContentIntent(openAppPendingIntent(ctx, notificationId, tapTab));
@@ -200,6 +212,56 @@ final class DownloadNotificationHelper {
         try {
             nm.notify(notificationId, builder.build());
         } catch (SecurityException ignored) {}
+    }
+
+    private static void queuePendingAlert(
+        Context ctx,
+        int id,
+        String title,
+        String body,
+        String subText,
+        String tapTab
+    ) {
+        if (ctx == null) return;
+        try {
+            android.content.SharedPreferences prefs = ctx.getSharedPreferences(PENDING_PREFS, Context.MODE_PRIVATE);
+            org.json.JSONArray arr = new org.json.JSONArray(prefs.getString(KEY_PENDING_JSON, "[]"));
+            org.json.JSONObject item = new org.json.JSONObject();
+            item.put("id", id);
+            item.put("title", title != null ? title : "Cosmic Apply");
+            item.put("body", body != null ? body : "");
+            item.put("subText", subText != null ? subText : "Cosmic Apply");
+            item.put("tapTab", tapTab != null ? tapTab : "");
+            arr.put(item);
+            // Keep most recent 10 queued alerts
+            org.json.JSONArray trimmed = new org.json.JSONArray();
+            int start = Math.max(0, arr.length() - 10);
+            for (int i = start; i < arr.length(); i++) trimmed.put(arr.get(i));
+            prefs.edit().putString(KEY_PENDING_JSON, trimmed.toString()).apply();
+        } catch (Exception ignored) {}
+    }
+
+    static void flushPendingAlerts(Context ctx) {
+        if (ctx == null || !canPost(ctx)) return;
+        try {
+            android.content.SharedPreferences prefs = ctx.getSharedPreferences(PENDING_PREFS, Context.MODE_PRIVATE);
+            String raw = prefs.getString(KEY_PENDING_JSON, "[]");
+            org.json.JSONArray arr = new org.json.JSONArray(raw);
+            if (arr.length() == 0) return;
+            prefs.edit().remove(KEY_PENDING_JSON).apply();
+            for (int i = 0; i < arr.length(); i++) {
+                org.json.JSONObject item = arr.optJSONObject(i);
+                if (item == null) continue;
+                showAlertNotification(
+                    ctx,
+                    item.optInt("id", (int) (System.currentTimeMillis() & 0x7FFFFFFF) + i),
+                    item.optString("title", "Cosmic Apply"),
+                    item.optString("body", ""),
+                    item.optString("subText", "Cosmic Apply"),
+                    item.optString("tapTab", "")
+                );
+            }
+        } catch (Exception ignored) {}
     }
 
     static void showFailed(
