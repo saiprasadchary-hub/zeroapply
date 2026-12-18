@@ -81,6 +81,11 @@ input, textarea, [contenteditable="true"], .za-selectable, .za-selectable * {
   transition: border-color 150ms ease, box-shadow 150ms ease, background-color 150ms ease;
 }
 
+.liquid-glass-input::placeholder {
+  color: #64748b;
+  opacity: 1;
+}
+
 .liquid-glass-input:focus {
   outline: none;
   background: rgba(255, 255, 255, 0.92);

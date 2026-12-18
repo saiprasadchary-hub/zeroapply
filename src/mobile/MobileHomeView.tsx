@@ -118,10 +118,22 @@ export const MobileHomeView: React.FC<MobileHomeViewProps> = ({
   const [remainingQuota, setRemainingQuota] = useState<number>(() => dailyQuotaManager.getRemainingQuota());
   const [historyFilter, setHistoryFilter] = useState<'all' | 'SUCCESS' | 'PARTIAL' | 'FAILED'>('all');
   const [roleInput, setRoleInput] = useState('');
+  const quickRoleInputRef = useRef<HTMLInputElement>(null);
+  const activeQuickRoleRef = useRef<string>(persona.targetRoles?.[0] || '');
+  const userEditedQuickRoleRef = useRef(false);
   const [quickRoleDraft, setQuickRoleDraft] = useState(() => persona.targetRoles?.[0] || '');
+  const syncQuickRole = (nextRole?: string) => {
+    const clean = (nextRole || '').trim();
+    userEditedQuickRoleRef.current = false;
+    activeQuickRoleRef.current = clean;
+    setQuickRoleDraft(clean);
+  };
   const primaryRoleFromPersona = persona.targetRoles?.[0] || '';
   useEffect(() => {
-    setQuickRoleDraft(primaryRoleFromPersona);
+    if (!userEditedQuickRoleRef.current && primaryRoleFromPersona !== activeQuickRoleRef.current) {
+      activeQuickRoleRef.current = primaryRoleFromPersona;
+      setQuickRoleDraft(primaryRoleFromPersona);
+    }
   }, [primaryRoleFromPersona]);
   const [skillInput, setSkillInput] = useState('');
   const [qaQuestion, setQaQuestion] = useState('');
@@ -177,6 +189,7 @@ export const MobileHomeView: React.FC<MobileHomeViewProps> = ({
     const active = PersonaManager.getActiveProfile();
     setActiveProfileId(active.id);
     setPersona(active.data);
+    syncQuickRole(active.data.targetRoles?.[0]);
     setSavedResumeName(active.savedResume?.name || getSavedResumeFileFromStorage()?.name || '');
     onSaveToast(`Switched to profile "${active.name}"`);
   };
@@ -201,6 +214,7 @@ export const MobileHomeView: React.FC<MobileHomeViewProps> = ({
     setProfiles(remaining);
     setActiveProfileId(active.id);
     setPersona(active.data);
+    syncQuickRole(active.data.targetRoles?.[0]);
     onSaveToast('Profile deleted');
   };
 
@@ -218,6 +232,7 @@ export const MobileHomeView: React.FC<MobileHomeViewProps> = ({
       saveResumeFileToStorage(savedResume);
       setSavedResumeName(file.name);
       setPersona(updatedPersona);
+      syncQuickRole(updatedPersona.targetRoles?.[0]);
       HierarchicalMemory.onPersonaOrResumeUpdated(updatedPersona);
       PersonaManager.updateActiveProfileData(updatedPersona, savedResume);
       onSaveToast(
@@ -258,6 +273,9 @@ export const MobileHomeView: React.FC<MobileHomeViewProps> = ({
     try {
       const parsed = JSON.parse(await file.text()) as Partial<PersonaData>;
       updatePersona((prev) => ({ ...prev, ...parsed }));
+      if (parsed.targetRoles !== undefined) {
+        syncQuickRole(parsed.targetRoles?.[0]);
+      }
       onSaveToast('Persona backup imported');
     } catch {
       onSaveToast('Invalid JSON backup file');
@@ -357,19 +375,29 @@ export const MobileHomeView: React.FC<MobileHomeViewProps> = ({
                 </label>
                 <div className="relative flex items-center">
                   <input
+                    ref={quickRoleInputRef}
                     id="mobile-quick-job-role"
                     type="text"
                     aria-label="Job role or title to apply for"
-                    placeholder="e.g. React Developer, Data Analyst, AI Intern..."
+                    placeholder="Type any job role (e.g. Python Developer)..."
                     value={quickRoleDraft}
                     onChange={(e) => {
+                      userEditedQuickRoleRef.current = true;
                       const val = e.target.value;
                       setQuickRoleDraft(val);
                       const trimmed = val.trim();
-                      const rest = (persona.targetRoles || [])
-                        .slice(1)
-                        .filter((r) => r.toLowerCase() !== trimmed.toLowerCase());
-                      updateField('targetRoles', trimmed ? [trimmed, ...rest] : rest);
+                      const prevSlot = activeQuickRoleRef.current.trim().toLowerCase();
+                      const remaining = (persona.targetRoles || []).filter((r) => {
+                        const lower = r.trim().toLowerCase();
+                        return lower !== prevSlot && (!trimmed || lower !== trimmed.toLowerCase());
+                      });
+                      if (trimmed) {
+                        activeQuickRoleRef.current = trimmed;
+                        updateField('targetRoles', [trimmed, ...remaining]);
+                      } else {
+                        activeQuickRoleRef.current = '';
+                        updateField('targetRoles', remaining);
+                      }
                     }}
                     className="liquid-glass-input w-full rounded-xl pl-3 pr-8 py-2 text-xs font-semibold text-slate-900"
                   />
@@ -378,8 +406,17 @@ export const MobileHomeView: React.FC<MobileHomeViewProps> = ({
                       type="button"
                       aria-label="Clear job role"
                       onClick={() => {
+                        userEditedQuickRoleRef.current = true;
+                        const prevSlot = activeQuickRoleRef.current.trim().toLowerCase();
                         setQuickRoleDraft('');
-                        updateField('targetRoles', (persona.targetRoles || []).slice(1));
+                        activeQuickRoleRef.current = '';
+                        if (prevSlot) {
+                          updateField(
+                            'targetRoles',
+                            (persona.targetRoles || []).filter((r) => r.trim().toLowerCase() !== prevSlot)
+                          );
+                        }
+                        requestAnimationFrame(() => quickRoleInputRef.current?.focus());
                       }}
                       className="absolute right-2 p-1 rounded-full text-slate-400 hover:text-slate-700 cursor-pointer"
                     >
@@ -394,6 +431,7 @@ export const MobileHomeView: React.FC<MobileHomeViewProps> = ({
                   onClick={() => {
                     if (!quickRoleDraft.trim()) {
                       onSaveToast('Enter the job role you want to search or apply for');
+                      quickRoleInputRef.current?.focus();
                       return;
                     }
                     onLaunchBrowser('search', platform);
@@ -422,6 +460,7 @@ export const MobileHomeView: React.FC<MobileHomeViewProps> = ({
                   }
                   if (!quickRoleDraft.trim()) {
                     onSaveToast('Enter the job role you want to apply for first');
+                    quickRoleInputRef.current?.focus();
                     return;
                   }
                   void initWebLlmEngine('review-start').catch(() => {});
