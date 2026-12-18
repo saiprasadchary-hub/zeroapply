@@ -1,11 +1,26 @@
 import assert from 'node:assert/strict';
 import { buildQuestionPrompt } from '../src/agent/localLlm/promptBuilder';
 import { matchBestOption, parseAnswer } from '../src/agent/localLlm/answerParser';
-import { validateStructuredAnswer } from '../src/agent/localLlm/structuredAnswer';
+import { answerSchema, buildAnswerGbnfGrammar, validateStructuredAnswer } from '../src/agent/localLlm/structuredAnswer';
 import { resolveQuestion } from '../src/agent/localLlm/questionResolver';
+import { buildResumeChunks, findRelevantResumeContext } from '../src/agent/memory/resumeContextRetriever';
+import { learnedAnswer, recordLearnedFormAnswers } from '../src/agent/workflow/automationStore';
 import type { PersonaData } from '../src/types';
 
-const persona = { fullName: 'Alex', employmentStatus: 'currently_working', currentCompany: 'Example', minSalary: 12, experienceYears: 0, techStack: [], targetRoles: [], education: 'B.Tech CSE (CGPA 8.92)' } as unknown as PersonaData;
+const persona = {
+  fullName: 'Alex',
+  employmentStatus: 'currently_working',
+  currentCompany: 'Example',
+  minSalary: 12,
+  experienceYears: 0,
+  techStack: [],
+  targetRoles: [],
+  education: 'B.Tech CSE (CGPA 8.92)',
+  resumeChunks: {
+    projects: 'Built a FastAPI + PostgreSQL backend service for 400 students\nCreated a React UI dashboard',
+    skills: 'Python, Node.js, PostgreSQL, Docker',
+  },
+} as unknown as PersonaData;
 const prompt = buildQuestionPrompt({ question: 'Expected monthly salary?', persona, helperText: 'INR per month', contextHint: 'Compensation', options: ['Option auswählen', 'Ja', 'Nein'], jobContext: { jobSummary: 'Remote development' } });
 assert.ok(prompt.userPrompt.includes('currently_working'));
 assert.ok(prompt.userPrompt.includes('Example'));
@@ -20,6 +35,28 @@ const promptFieldB = buildQuestionPrompt({ question: 'Preferred city?', persona,
 const prefixA = prompt.userPrompt.split('FIELD HELP:')[0];
 const prefixB = promptFieldB.userPrompt.split('FIELD HELP:')[0];
 assert.equal(prefixA, prefixB, 'Static profile and job prefix must remain identical across fields');
+
+// GBNF grammar locks Android Qwen outputs to valid JSON and exact non-placeholder choices
+const choiceSchema = answerSchema('relocate', ['-- Select --', 'Yes, willing', 'No']);
+const gbnf = buildAnswerGbnfGrammar(choiceSchema);
+assert.ok(gbnf.includes('root ::= "{"'));
+assert.ok(gbnf.includes('Yes, willing'));
+assert.ok(!gbnf.includes('-- Select --'));
+
+// Synonym-expanded resume retrieval connects internship/backend queries to FastAPI/PostgreSQL projects
+const chunks = buildResumeChunks(persona);
+const backendExcerpt = findRelevantResumeContext('Describe your backend internship architecture', chunks, 1);
+assert.ok(backendExcerpt.includes('FastAPI'), 'Synonym expansion should match backend/internship with FastAPI project');
+
+// Auto-learning stores manual edits scoped to applicant and ignores secrets/invalid options
+const learnedCount = await recordLearnedFormAnswers(persona, 'https://www.linkedin.com/jobs/view/99901/', [
+  { label: 'Preferred shift', inputType: 'radio', options: ['Day', 'Night'], answer: 'Day' },
+  { label: 'Preferred shift invalid', inputType: 'radio', options: ['Day', 'Night'], answer: 'Weekend' },
+  { label: 'Account password', inputType: 'password', answer: 'secret123' },
+]);
+assert.equal(learnedCount, 1);
+assert.equal(learnedAnswer({ label: 'Preferred shift', inputType: 'radio', options: ['Day', 'Night'] }, persona, 'https://www.linkedin.com/jobs/view/99901/'), 'Day');
+assert.equal(learnedAnswer({ label: 'Preferred shift', inputType: 'radio', options: ['Day', 'Night'] }, { ...persona, fullName: 'Someone Else' }, 'https://www.linkedin.com/jobs/view/99901/'), undefined);
 
 // Markdown-fenced JSON from on-device Qwen is parsed cleanly when evidence is grounded
 const fencedValid = '```json\n{"fieldId":"lang","status":"answered","answer":"Python","selectedOption":"Python","evidence":["Skills: Python, React"]}\n```';

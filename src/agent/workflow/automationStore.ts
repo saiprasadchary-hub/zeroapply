@@ -105,3 +105,38 @@ export async function confirmRecoveryAnswers(checkpoint: WorkflowCheckpoint, per
   });
   await update(data => ({ ...data, corrections: [...corrections, ...data.corrections.filter(old => !corrections.some(item => item.scope === old.scope && item.question === old.question && item.inputType === old.inputType))].slice(0, 500) }));
 }
+
+export interface LearnedFormEdit {
+  label: string;
+  inputType: string;
+  options?: string[];
+  answer: string;
+}
+
+/**
+ * Persists confirmed manual user edits or completions from live application forms
+ * scoped strictly to the current applicant profile (and job URL for role-specific prompts).
+ */
+export async function recordLearnedFormAnswers(persona: PersonaData, jobUrl: string, edits: readonly LearnedFormEdit[]): Promise<number> {
+  const corrections: Correction[] = [];
+  for (const field of edits) {
+    const label = field.label.trim();
+    const answer = field.answer.trim();
+    if (!label || !answer || answer.length > 4000) continue;
+    if (/password|secret|token|otp|captcha|verification\s*code|file/i.test(`${label} ${field.inputType}`)) continue;
+    if (field.options?.length && !field.options.includes(answer)) continue;
+    const scope = correctionScope(persona, label, jobUrl);
+    const question = normalizeQuestion(label);
+    if (!question) continue;
+    corrections.push({ scope, question, inputType: field.inputType || 'text', options: field.options || [], answer, timestamp: Date.now() });
+  }
+  if (!corrections.length) return 0;
+  await update(data => ({
+    ...data,
+    corrections: [
+      ...corrections,
+      ...data.corrections.filter(old => !corrections.some(item => item.scope === old.scope && item.question === old.question && item.inputType === old.inputType)),
+    ].slice(0, 500),
+  }));
+  return corrections.length;
+}

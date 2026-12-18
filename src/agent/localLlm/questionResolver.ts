@@ -1044,7 +1044,7 @@ async function resolveQuestionInternal(
         field.inputType === 'date';
       const maxTokens = field.inputType === 'textarea' ? 320 : hasFixedChoices || isScalarInput ? 128 : 160;
       const fieldId = (field.id || field.selector || label).slice(0, 200);
-      const schema = answerSchema(fieldId);
+      const schema = answerSchema(fieldId, field.options);
       // Clear DOM questions already contain the control type, label and options.
       // Image inference is reserved for ambiguous labels; DOM validation text is already supplied.
       const needsVision = /^(?:field|question|input|your answer)\s*\d*$/i.test(label.trim());

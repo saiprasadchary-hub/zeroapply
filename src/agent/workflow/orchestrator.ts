@@ -7,7 +7,7 @@ import { captureSubmissionEvidence, saveSubmissionEvidence, type SubmissionAnswe
 import { ApplicationLogger } from '../tracker/applicationLogger';
 import { unansweredQuestionsStore } from '../tracker/unansweredQuestionsStore';
 import { resolveFieldScreeningFact } from '../localLlm/fieldAnswer';
-import { checkpointFor, newCheckpoint, profileRevision, saveCheckpoint, type WorkflowCheckpoint } from './automationStore';
+import { checkpointFor, newCheckpoint, profileRevision, recordLearnedFormAnswers, saveCheckpoint, type LearnedFormEdit, type WorkflowCheckpoint } from './automationStore';
 import { recordQuality } from '../telemetry/qualityMetrics';
 import { SUBMISSION_EVIDENCE_SCRIPT } from '../normalApply/submissionEvidence';
 /**
@@ -418,6 +418,12 @@ export class AutoApplyOrchestrator {
 
         let fields = await clarifyVisualFields(webview, await scanFormFields(webview));
         let classified = classifyFields(fields, persona);
+        const initialStepValues = new Map<string, string>();
+        const autoFilledStepValues = new Map<string, string>();
+        for (const f of fields) {
+          const fk = f.selector || f.id || f.label;
+          if (fk) initialStepValues.set(fk, (f.currentValue || '').trim());
+        }
 
         // Scan retry: If 0 fields found on a non-review step, allow React / modal DOM to settle
         const isReviewOrSuccess = /review|done|success|confirmation/i.test(activeStepTitle);
@@ -515,6 +521,8 @@ export class AutoApplyOrchestrator {
               );
 
               if (!field.hasError && answerVal.trim() && field.currentValue && field.currentValue.trim() === answerVal.trim()) {
+                const fk = field.selector || field.id || field.label;
+                if (fk) autoFilledStepValues.set(fk, field.currentValue.trim());
                 savedAnswers.set(field.label, { question: field.label, answer: field.currentValue.trim(), source });
                 continue;
               }
@@ -536,7 +544,10 @@ export class AutoApplyOrchestrator {
                 return { outcome: 'skipped', platform: detectedPlatform, fieldsFilled: totalFieldsFilled, stepsExecuted: stepsCount, error };
               }
               totalFieldsFilled++;
-              savedAnswers.set(field.label, { question: field.label, answer: fillRes.value || answerVal, source });
+              const filledText = (fillRes.value || answerVal).trim();
+              const fk = field.selector || field.id || field.label;
+              if (fk && filledText) autoFilledStepValues.set(fk, filledText);
+              savedAnswers.set(field.label, { question: field.label, answer: filledText, source });
               if (checkpoint) { checkpoint = { ...checkpoint, step: stepsCount, answers: [...savedAnswers.values()] }; await saveCheckpoint(checkpoint); }
 
               // Record filled field in Live Agent Light HUD
@@ -916,11 +927,36 @@ export class AutoApplyOrchestrator {
           return { outcome: 'skipped', platform: detectedPlatform, fieldsFilled: totalFieldsFilled, stepsExecuted: stepsCount, error };
         }
 
-        // Save actual persisted values after the final audit, including prefilled answers.
+        // Save actual persisted values after the final audit and auto-learn any manual user edits.
         const persistedFields = await scanFormFields(webview).catch(() => []);
+        const manualUserEdits: LearnedFormEdit[] = [];
         for (const field of persistedFields) {
           if (field.label && field.currentValue && !/password|file/i.test(field.inputType || '')) {
-            savedAnswers.set(field.label, { question: field.label, answer: field.currentValue, source: 'verified form value' });
+            const currentTrimmed = field.currentValue.trim();
+            savedAnswers.set(field.label, { question: field.label, answer: currentTrimmed, source: 'verified form value' });
+            const fk = field.selector || field.id || field.label;
+            const autoVal = fk ? autoFilledStepValues.get(fk) : undefined;
+            const initVal = fk ? (initialStepValues.get(fk) ?? '') : '';
+            const wasChangedAfterAutoFill = autoVal !== undefined && currentTrimmed !== autoVal;
+            const wasEnteredManually = autoVal === undefined && currentTrimmed !== '' && currentTrimmed !== initVal;
+            if ((wasChangedAfterAutoFill || wasEnteredManually) && currentTrimmed.toLowerCase() !== 'select') {
+              manualUserEdits.push({
+                label: field.label,
+                inputType: field.inputType || 'text',
+                options: field.options,
+                answer: currentTrimmed,
+              });
+            }
+          }
+        }
+        if (manualUserEdits.length > 0) {
+          await recordLearnedFormAnswers(persona, checkpoint?.jobUrl || '', manualUserEdits).catch(() => 0);
+          if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof CustomEvent !== 'undefined') {
+            for (const edit of manualUserEdits) {
+              if (!/\b(?:company|employer|this role|this position|our|us)\b|applied.*before|previously.*applied|worked.*here/i.test(edit.label)) {
+                window.dispatchEvent(new CustomEvent('zeroapply_teach_answer', { detail: { question: edit.label, answer: edit.answer, silent: true } }));
+              }
+            }
           }
         }
 

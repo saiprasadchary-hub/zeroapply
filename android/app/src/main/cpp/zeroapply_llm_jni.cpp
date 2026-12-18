@@ -301,13 +301,26 @@ std::string runTokenGeneration(
     int promptLen,
     jint maxTokens,
     jobject jCallback,
-    std::chrono::steady_clock::time_point requestStart
+    std::chrono::steady_clock::time_point requestStart,
+    const char* grammarStr,
+    bool stopOnJsonComplete
 ) {
     jclass cbClass = jCallback ? env->GetObjectClass(jCallback) : nullptr;
     jmethodID onTokenBytesMethod = cbClass ? env->GetMethodID(cbClass, "onTokenBytes", "([B)V") : nullptr;
 
     llama_sampler* smpl = llama_sampler_chain_init(llama_sampler_chain_default_params());
+    if (grammarStr && grammarStr[0] != '\0') {
+        llama_sampler* grammarSmpl = llama_sampler_init_grammar(vocab, grammarStr, "root");
+        if (grammarSmpl) {
+            llama_sampler_chain_add(smpl, grammarSmpl);
+        }
+    }
     llama_sampler_chain_add(smpl, llama_sampler_init_greedy());
+
+    bool jsonStarted = false;
+    bool jsonInString = false;
+    bool jsonEscape = false;
+    int jsonDepth = 0;
 
     std::string output;
     std::string pendingUtf8;
@@ -358,6 +371,37 @@ std::string runTokenGeneration(
 
             output.append(buf, n);
 
+            bool completedJson = false;
+            if (stopOnJsonComplete) {
+                size_t scanStart = output.size() - static_cast<size_t>(n);
+                for (size_t idx = scanStart; idx < output.size(); ++idx) {
+                    char ch = output[idx];
+                    if (jsonInString) {
+                        if (jsonEscape) {
+                            jsonEscape = false;
+                        } else if (ch == '\\') {
+                            jsonEscape = true;
+                        } else if (ch == '"') {
+                            jsonInString = false;
+                        }
+                        continue;
+                    }
+                    if (ch == '"') {
+                        if (jsonStarted) jsonInString = true;
+                    } else if (ch == '{') {
+                        jsonStarted = true;
+                        jsonDepth++;
+                    } else if (ch == '}' && jsonStarted) {
+                        jsonDepth--;
+                        if (jsonDepth == 0) {
+                            output.resize(idx + 1);
+                            completedJson = true;
+                            break;
+                        }
+                    }
+                }
+            }
+
             // Prevent leaked ChatML turn markers if a custom GGUF ignores EOG.
             if (output.size() >= 12 && output.compare(output.size() - 12, 12, "<|im_start|>") == 0) {
                 output.erase(output.size() - 12);
@@ -379,6 +423,8 @@ std::string runTokenGeneration(
             } else {
                 firstTokenEmitted = true;
             }
+
+            if (completedJson) break;
         }
 
         if (i + 1 >= limit || g_abort_requested.load(std::memory_order_relaxed)) break;
@@ -508,18 +554,35 @@ Java_com_zeroapply_app_LocalLlmPlugin_nativeGenerate(
     JNIEnv* env,
     jobject /* thiz */,
     jstring jPrompt,
-    jint maxTokens
+    jint maxTokens,
+    jstring jGrammar,
+    jboolean jStopOnJsonComplete
 ) {
     std::lock_guard<std::mutex> lock(g_llm_mutex);
     g_abort_requested.store(false, std::memory_order_release);
     resumePoolsLocked();
+
+    const char* grammarChars = jGrammar ? env->GetStringUTFChars(jGrammar, nullptr) : nullptr;
+    std::string grammarCopy = grammarChars ? std::string(grammarChars) : std::string();
+    if (grammarChars) {
+        env->ReleaseStringUTFChars(jGrammar, grammarChars);
+    }
 
     const auto start = std::chrono::steady_clock::now();
     const llama_vocab* vocab = nullptr;
     int promptLen = 0;
     std::string output;
     if (prepareAndDecodePrompt(env, jPrompt, vocab, promptLen)) {
-        output = runTokenGeneration(env, vocab, promptLen, maxTokens, nullptr, start);
+        output = runTokenGeneration(
+            env,
+            vocab,
+            promptLen,
+            maxTokens,
+            nullptr,
+            start,
+            grammarCopy.empty() ? nullptr : grammarCopy.c_str(),
+            jStopOnJsonComplete == JNI_TRUE
+        );
     }
 
     pausePoolsLocked();
@@ -543,7 +606,7 @@ Java_com_zeroapply_app_LocalLlmPlugin_nativeGenerateStream(
     int promptLen = 0;
     std::string output;
     if (prepareAndDecodePrompt(env, jPrompt, vocab, promptLen)) {
-        output = runTokenGeneration(env, vocab, promptLen, maxTokens, jCallback, start);
+        output = runTokenGeneration(env, vocab, promptLen, maxTokens, jCallback, start, nullptr, false);
     }
 
     pausePoolsLocked();

@@ -1,11 +1,53 @@
 import { formatFieldAnswer, type AnswerField } from './fieldAnswer';
+import { isPlaceholderOption } from '../formFiller/optionMatching';
 
-export function answerSchema(fieldId: string): Record<string, unknown> {
-  return { type: 'object', additionalProperties: false, properties: {
-    fieldId: { type: 'string', enum: [fieldId] }, status: { type: 'string', enum: ['answered', 'missing'] },
-    answer: { type: 'string' }, selectedOption: { type: 'string' },
-    evidence: { type: 'array', items: { type: 'string' } },
-  }, required: ['fieldId', 'status', 'answer', 'selectedOption', 'evidence'] };
+export function answerSchema(fieldId: string, options?: string[]): Record<string, unknown> {
+  const validOptions = (options || []).map((o) => o.trim()).filter((o) => o && !isPlaceholderOption(o));
+  const optionEnum = validOptions.length > 0 && validOptions.length <= 40 ? ['', ...validOptions] : undefined;
+  return {
+    type: 'object',
+    additionalProperties: false,
+    properties: {
+      fieldId: { type: 'string', enum: [fieldId] },
+      status: { type: 'string', enum: ['answered', 'missing'] },
+      answer: optionEnum ? { type: 'string', enum: optionEnum } : { type: 'string' },
+      selectedOption: optionEnum ? { type: 'string', enum: optionEnum } : { type: 'string', enum: [''] },
+      evidence: { type: 'array', items: { type: 'string' } },
+    },
+    required: ['fieldId', 'status', 'answer', 'selectedOption', 'evidence'],
+  };
+}
+
+function escapeGbnfJsonLiteral(rawValue: string): string {
+  const safe = rawValue.replace(/[\x00-\x1F\x7F]/g, ' ').trim();
+  const jsonText = JSON.stringify(safe);
+  return `"${jsonText.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
+}
+
+/** Compiles an answerSchema JSON schema into a bounded llama.cpp GBNF grammar string. */
+export function buildAnswerGbnfGrammar(schema?: Record<string, unknown>): string {
+  if (!schema || typeof schema !== 'object') return '';
+  const props = schema.properties as Record<string, { enum?: unknown }> | undefined;
+  if (!props || typeof props !== 'object') return '';
+
+  const enumRule = (values: unknown, fallbackRule: string): string => {
+    if (!Array.isArray(values) || values.length === 0) return fallbackRule;
+    const items = values.filter((v): v is string => typeof v === 'string');
+    if (items.length === 0 || items.length > 42) return fallbackRule;
+    return `(${items.map((v) => `${escapeGbnfJsonLiteral(v)} ws`).join(' | ')})`;
+  };
+
+  const fieldIdRule = enumRule(props.fieldId?.enum, 'string');
+  const statusRule = enumRule(props.status?.enum, '("\\"answered\\"" ws | "\\"missing\\"" ws)');
+  const answerRule = enumRule(props.answer?.enum, 'string');
+  const selectedOptionRule = enumRule(props.selectedOption?.enum, 'string');
+
+  return [
+    `root ::= "{" ws "\\"fieldId\\"" ws ":" ws ${fieldIdRule} "," ws "\\"status\\"" ws ":" ws ${statusRule} "," ws "\\"answer\\"" ws ":" ws ${answerRule} "," ws "\\"selectedOption\\"" ws ":" ws ${selectedOptionRule} "," ws "\\"evidence\\"" ws ":" ws evidenceRule "}"`,
+    'ws ::= [ \\t\\n\\r]{0,4}',
+    'string ::= "\\"" ( [^"\\\\\\x7F\\x00-\\x1F] | "\\\\" (["\\\\/bfnrt] | "u" [0-9a-fA-F]{4}) ){0,600} "\\"" ws',
+    'evidenceRule ::= "[" ws ( string ("," ws string){0,4} )? "]" ws',
+  ].join('\n');
 }
 
 /** Extracts a JSON object body from raw or markdown-fenced LLM output. */

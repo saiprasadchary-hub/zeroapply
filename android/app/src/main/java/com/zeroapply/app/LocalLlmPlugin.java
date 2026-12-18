@@ -79,7 +79,7 @@ public class LocalLlmPlugin extends Plugin {
     private native boolean nativeIsReady();
     private native void nativeAbort();
     private native int[] nativeGetLastStats();
-    private native byte[] nativeGenerate(String prompt, int maxTokens);
+    private native byte[] nativeGenerate(String prompt, int maxTokens, String grammar, boolean stopOnJsonComplete);
     private native byte[] nativeGenerateStream(String prompt, int maxTokens, TokenCallback callback);
 
     public interface TokenCallback {
@@ -481,12 +481,15 @@ public class LocalLlmPlugin extends Plugin {
     public void generate(PluginCall call) {
         String prompt = call.getString("prompt", "");
         int maxTokens = call.getInt("maxTokens", 128);
+        String grammar = call.getString("grammar", "");
+        boolean stopOnJsonComplete = Boolean.TRUE.equals(call.getBoolean("stopOnJsonComplete", false));
         if (prompt == null || prompt.isEmpty()) {
             JSObject ret = new JSObject();
             ret.put("text", "");
             call.resolve(ret);
             return;
         }
+        final String safeGrammar = grammar != null ? grammar : "";
         executor.execute(() -> {
             int prevPrio = Process.getThreadPriority(Process.myTid());
             try {
@@ -495,7 +498,7 @@ public class LocalLlmPlugin extends Plugin {
                     File modelFile = ensureModelFile(getContext());
                     nativeInitModel(modelFile.getAbsolutePath());
                 }
-                byte[] outBytes = nativeGenerate(prompt, maxTokens);
+                byte[] outBytes = nativeGenerate(prompt, maxTokens, safeGrammar, stopOnJsonComplete);
                 String result = outBytes != null ? new String(outBytes, StandardCharsets.UTF_8) : "";
                 JSObject ret = new JSObject();
                 ret.put("text", result);

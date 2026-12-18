@@ -1,6 +1,7 @@
 import { refreshSalaryRate } from '../localLlm/salaryExchange';
 import { assertSecureStorageHealthy } from '../../services/secureStorage';
 import { beginInference, finishInference } from '../telemetry/agentHealth';
+import { buildAnswerGbnfGrammar } from '../localLlm/structuredAnswer';
 export interface WebLlmEngineState {
   isReady: boolean;
   isLoading: boolean;
@@ -30,7 +31,7 @@ interface AndroidLocalLlmPlugin {
   initModel: () => Promise<{ ready: boolean; modelPath?: string }>;
   isReady: () => Promise<{ ready: boolean }>;
   abort?: () => Promise<void>;
-  generate: (opts: { prompt: string; maxTokens?: number }) => Promise<{
+  generate: (opts: { prompt: string; maxTokens?: number; grammar?: string; stopOnJsonComplete?: boolean }) => Promise<{
     text: string;
     tokensPerSec?: number;
     ttftMs?: number;
@@ -222,7 +223,12 @@ export async function generateWebLlmResponse(prompt: string, systemPrompt = '', 
   try {
     if (androidLlm && !generate) {
       const chatMlPrompt = formatQwenChatMlPrompt(prompt, systemPrompt);
-      const res = await androidLlm.generate({ prompt: chatMlPrompt, maxTokens });
+      const grammar = responseSchema ? buildAnswerGbnfGrammar(responseSchema) : '';
+      const res = await androidLlm.generate({
+        prompt: chatMlPrompt,
+        maxTokens,
+        ...(grammar ? { grammar, stopOnJsonComplete: true } : responseSchema ? { stopOnJsonComplete: true } : {}),
+      });
       finishInference(id);
       return res?.text || '';
     }

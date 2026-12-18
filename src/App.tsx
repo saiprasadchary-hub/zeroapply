@@ -252,7 +252,7 @@ const MainDashboard: React.FC = () => {
       }
     };
     const onTeach = (e: Event) => {
-      const detail = (e as CustomEvent<{ question?: string; answer?: string }>).detail;
+      const detail = (e as CustomEvent<{ question?: string; answer?: string; silent?: boolean }>).detail;
       const q = detail?.question?.trim();
       const a = detail?.answer?.trim();
       if (!q || !a) return;
@@ -267,7 +267,9 @@ const MainDashboard: React.FC = () => {
       if (user?.uid) {
         void FirebaseCloudSync.saveQuestionMemory(q, a, user.uid);
       }
-      triggerToast('Saved! Cosmic Apply will use this answer automatically next time.');
+      if (!detail?.silent) {
+        triggerToast('Saved! Cosmic Apply will use this answer automatically next time.');
+      }
     };
     window.addEventListener('zeroapply_unanswered_recorded', onRecorded);
     window.addEventListener('zeroapply_application_logged', onAppLogged);
@@ -317,8 +319,8 @@ const MainDashboard: React.FC = () => {
                 action === 'search'
                   ? `Searching ${platform} for listings...`
                   : action === 'autoApply'
-                  ? `🚀 Full Auto-Apply launched for ${platform} (Searching & Applying)!`
-                  : `Autonomous Fill & Apply started for ${platform}!`
+                    ? `🚀 Full Auto-Apply launched for ${platform} (Searching & Applying)!`
+                    : `Autonomous Fill & Apply started for ${platform}!`
               );
             }}
           />
@@ -346,8 +348,8 @@ const MainDashboard: React.FC = () => {
                       action === 'search'
                         ? `Searching ${platform} for listings...`
                         : action === 'autoApply'
-                        ? `🚀 Full Auto-Apply launched for ${platform} (Searching & Applying)!`
-                        : `Autonomous Fill & Apply started for ${platform}!`
+                          ? `🚀 Full Auto-Apply launched for ${platform} (Searching & Applying)!`
+                          : `Autonomous Fill & Apply started for ${platform}!`
                     );
                   }}
                 />
