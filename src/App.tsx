@@ -81,6 +81,7 @@ const DEFAULT_PERSONA: PersonaData = {
 const MainDashboard: React.FC = () => {
   const { user } = useAuth();
   const [activeTab, setActiveTabState] = useState<NavTab>('dashboard');
+  const [showExitConfirm, setShowExitConfirm] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [leftWidth, setLeftWidth] = useState(30); // percentage for PersonaForm on desktop
   const [pendingBrowserAction, setPendingBrowserAction] = useState<{ action: 'search' | 'fillApply' | 'autoApply'; platform: PlatformId; timestamp: number } | null>(null);
@@ -288,6 +289,34 @@ const MainDashboard: React.FC = () => {
     return () => window.removeEventListener('zeroapply_settings_updated', syncLiquidFlag);
   }, []);
 
+  const activeTabRef = useRef<NavTab>(activeTab);
+  activeTabRef.current = activeTab;
+  const showExitConfirmRef = useRef<boolean>(showExitConfirm);
+  showExitConfirmRef.current = showExitConfirm;
+
+  useEffect(() => {
+    const win = window as unknown as {
+      __zaHandleAndroidBack?: () => 'handled' | 'exit_now';
+    };
+    win.__zaHandleAndroidBack = () => {
+      if (activeTabRef.current !== 'dashboard') {
+        window.dispatchEvent(new CustomEvent('zeroapply_close_overlays'));
+        setShowExitConfirm(false);
+        setActiveTab('dashboard');
+        return 'handled';
+      }
+      if (!showExitConfirmRef.current) {
+        setShowExitConfirm(true);
+        return 'handled';
+      }
+      setShowExitConfirm(false);
+      return 'exit_now';
+    };
+    return () => {
+      delete win.__zaHandleAndroidBack;
+    };
+  }, [setActiveTab]);
+
   const handleStopAutoApply = useCallback(() => {
     setStopAutoApplySignal((prev) => prev + 1);
     triggerToast('Stopping Auto-Apply...');
@@ -455,6 +484,50 @@ const MainDashboard: React.FC = () => {
 
       {/* Floating Liquid Glass Mobile Bottom Navigation Bar */}
       <MobileLiquidNav activeTab={activeTab} setActiveTab={setActiveTab} attentionCount={unansweredCount} />
+
+      {/* Android Back Exit Confirmation Dialog */}
+      {showExitConfirm && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="exit-confirm-title"
+          className="fixed inset-0 z-[260] flex items-end sm:items-center justify-center p-4 bg-slate-900/35 backdrop-blur-sm animate-fadeIn"
+          onClick={() => setShowExitConfirm(false)}
+        >
+          <div
+            className="w-full max-w-sm rounded-3xl bg-white/95 border border-slate-200/90 shadow-2xl p-5 text-slate-900"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h2 id="exit-confirm-title" className="text-base font-bold text-slate-900">
+              Exit Cosmic Apply?
+            </h2>
+            <p className="mt-1.5 text-xs text-slate-600 leading-relaxed">
+              Are you sure you want to leave the app? Press Back again or tap Exit.
+            </p>
+            <div className="mt-4 flex items-center justify-end gap-2.5">
+              <button
+                type="button"
+                onClick={() => setShowExitConfirm(false)}
+                className="px-4 py-2 rounded-full text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 transition-colors"
+              >
+                Stay
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowExitConfirm(false);
+                  const host = (window as unknown as { __zaAppHost?: { exitApp?: () => void } }).__zaAppHost;
+                  if (host?.exitApp) host.exitApp();
+                  else window.close();
+                }}
+                className="px-4 py-2 rounded-full text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 transition-colors"
+              >
+                Exit
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Global Toast Notification */}
       {toastMessage && (

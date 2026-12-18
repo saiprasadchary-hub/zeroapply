@@ -174,6 +174,15 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
   const [avatarScale, setAvatarScale] = useState<number>(() => loadStoredAvatarScale());
   const [openStudioPicker, setOpenStudioPicker] = useState<'pointer' | 'avatar' | null>(null);
   const [chatOpen, setChatOpen] = useState(false);
+
+  useEffect(() => {
+    const closeOverlays = () => {
+      setChatOpen(false);
+      setOpenStudioPicker(null);
+    };
+    window.addEventListener('zeroapply_close_overlays', closeOverlays);
+    return () => window.removeEventListener('zeroapply_close_overlays', closeOverlays);
+  }, []);
   const [chatInput, setChatInput] = useState('');
   const [chatSending, setChatSending] = useState(false);
   const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);

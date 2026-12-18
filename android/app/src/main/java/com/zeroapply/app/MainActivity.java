@@ -1,6 +1,7 @@
 package com.zeroapply.app;
 
 import android.Manifest;
+import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
@@ -9,9 +10,11 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.PowerManager;
 import android.provider.Settings;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
+import android.webkit.JavascriptInterface;
 import androidx.activity.OnBackPressedCallback;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
@@ -28,6 +31,19 @@ import java.util.List;
 public class MainActivity extends BridgeActivity {
     private static final int ZEROAPPLY_PERMISSIONS_REQ = 1001;
     private static final int STUDIO_CRYSTAL_BG = Color.parseColor("#F5FAFF");
+    private AlertDialog exitConfirmDialog;
+
+    private final Object appHostBridge = new Object() {
+        @JavascriptInterface
+        public void exitApp() {
+            runOnUiThread(() -> {
+                if (exitConfirmDialog != null && exitConfirmDialog.isShowing()) {
+                    try { exitConfirmDialog.dismiss(); } catch (Exception ignored) {}
+                }
+                finish();
+            });
+        }
+    };
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -37,6 +53,9 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(AppUpdaterPlugin.class);
         registerPlugin(BackgroundKeepAlivePlugin.class);
         super.onCreate(savedInstanceState);
+        if (getBridge() != null && getBridge().getWebView() != null) {
+            getBridge().getWebView().addJavascriptInterface(appHostBridge, "__zaAppHost");
+        }
         DownloadNotificationHelper.ensureChannels(this);
         AppUpdaterPlugin.cleanupInstalledUpdateArtifacts(this, false);
         configureSystemBarsAndInsets();
@@ -52,11 +71,52 @@ public class MainActivity extends BridgeActivity {
                         return;
                     }
                 }
-                setEnabled(false);
-                getOnBackPressedDispatcher().onBackPressed();
-                setEnabled(true);
+                if (getBridge() != null && getBridge().getWebView() != null) {
+                    getBridge().getWebView().evaluateJavascript(
+                        "(function(){ try { return typeof window.__zaHandleAndroidBack === 'function' ? window.__zaHandleAndroidBack() : 'exit_native'; } catch(e) { return 'exit_native'; } })()",
+                        value -> runOnUiThread(() -> {
+                            if ("\"handled\"".equals(value)) {
+                                return;
+                            }
+                            if ("\"exit_now\"".equals(value)) {
+                                finish();
+                                return;
+                            }
+                            showNativeExitConfirmDialog();
+                        })
+                    );
+                    return;
+                }
+                showNativeExitConfirmDialog();
             }
         });
+    }
+
+    private void showNativeExitConfirmDialog() {
+        if (isFinishing() || isDestroyed()) return;
+        if (exitConfirmDialog != null && exitConfirmDialog.isShowing()) {
+            try { exitConfirmDialog.dismiss(); } catch (Exception ignored) {}
+            finish();
+            return;
+        }
+        exitConfirmDialog = new AlertDialog.Builder(this)
+            .setTitle("Exit Cosmic Apply?")
+            .setMessage("Are you sure you want to leave the app? Press Back again or tap Exit.")
+            .setNegativeButton("Stay", (d, w) -> d.dismiss())
+            .setPositiveButton("Exit", (d, w) -> {
+                d.dismiss();
+                finish();
+            })
+            .setOnKeyListener((dialog, keyCode, event) -> {
+                if (keyCode == KeyEvent.KEYCODE_BACK && event.getAction() == KeyEvent.ACTION_UP) {
+                    dialog.dismiss();
+                    finish();
+                    return true;
+                }
+                return false;
+            })
+            .create();
+        exitConfirmDialog.show();
     }
 
     private void configureSystemBarsAndInsets() {

@@ -213,6 +213,16 @@ export const ResumeStudio: React.FC<ResumeStudioProps> = ({
   const [showExportMenu, setShowExportMenu] = useState(false);
   const [showThemeModal, setShowThemeModal] = useState(false);
   const [showAiEditModal, setShowAiEditModal] = useState(false);
+
+  useEffect(() => {
+    const closeOverlays = () => {
+      setShowThemeModal(false);
+      setShowAiEditModal(false);
+      setShowExportMenu(false);
+    };
+    window.addEventListener('zeroapply_close_overlays', closeOverlays);
+    return () => window.removeEventListener('zeroapply_close_overlays', closeOverlays);
+  }, []);
   const [aiEditPrompt, setAiEditPrompt] = useState('');
   const [aiEditing, setAiEditing] = useState(false);
   const [aiEditError, setAiEditError] = useState<string | null>(null);
