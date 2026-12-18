@@ -1,6 +1,6 @@
 {
-  "versionCode": 37,
-  "versionName": "1.6.8",
+  "versionCode": 38,
+  "versionName": "1.6.9",
   "apkUrl": "https://github.com/saiprasadchary-hub/zeroapply/releases/download/android-latest/zeroapply-latest.apk",
-  "notes": "Added direct Job Role to Apply For input inside Quick Launch on Home so you can type any role directly without only seeing the saved resume profile name."
+  "notes": "Fixed Quick Launch Job Role clearing so tapping X or backspacing Full Stack Engineer lets you type any custom role (such as Python Developer) cleanly, plus clearer input placeholders."
 }
