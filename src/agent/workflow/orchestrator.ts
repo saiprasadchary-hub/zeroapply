@@ -253,11 +253,13 @@ export class AutoApplyOrchestrator {
           });
           if (stepDelayMs > 0) await new Promise((r) => setTimeout(r, 2000));
 
-          // Run application on external tab
+          // Run application on external tab carrying extracted job context across sites
           const extResult = await this.runApplication(extView, persona, {
             allowSubmit: options.allowSubmit,
             maxSteps,
             stepDelayMs,
+            jobTitle: activeJobContext.jobTitle,
+            companyName: activeJobContext.companyName,
           });
 
           // Once finished and confirmed submission, close tab and return focus to 1st tab

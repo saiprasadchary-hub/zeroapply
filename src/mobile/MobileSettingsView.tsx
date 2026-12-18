@@ -290,14 +290,20 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
 
   // Resume context stays always enabled with a deterministic system prefix focused strictly on work & skills.
   const resumeSystemPrompt = useMemo(() => {
-    const skills = (persona.techStack || []).slice(0, 12).join(', ');
+    const skills = (persona.techStack || []).slice(0, 14).join(', ');
     const roles = (persona.targetRoles || []).slice(0, 4).join(', ');
-    const summary = (persona.summary || '').trim().slice(0, 220);
+    const summary = (persona.experienceSummary || persona.resumeChunks?.summary || '').trim().slice(0, 240);
+    const education = (persona.education || persona.resumeChunks?.education || '').trim().slice(0, 140);
+    const projects = (persona.resumeChunks?.projects || '').trim().slice(0, 260);
+    const experience = (persona.resumeChunks?.experience || '').trim().slice(0, 220);
     const workSnippet =
       ` Candidate: ${persona.fullName || 'Applicant'}` +
       (roles ? `; Target Roles: ${roles}` : '') +
       (skills ? `; Skills: ${skills}` : '') +
+      (education ? `; Education: ${education}` : '') +
       (summary ? `; Work Summary: ${summary}` : '') +
+      (projects ? `; Key Projects: ${projects}` : '') +
+      (experience ? `; Experience: ${experience}` : '') +
       '.';
 
     return (
@@ -309,7 +315,12 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
     persona.fullName,
     persona.techStack,
     persona.targetRoles,
-    persona.summary,
+    persona.experienceSummary,
+    persona.education,
+    persona.resumeChunks?.summary,
+    persona.resumeChunks?.education,
+    persona.resumeChunks?.projects,
+    persona.resumeChunks?.experience,
   ]);
 
   const handleVoiceInput = () => {

@@ -314,6 +314,10 @@ std::string runTokenGeneration(
         if (grammarSmpl) {
             llama_sampler_chain_add(smpl, grammarSmpl);
         }
+    } else {
+        // Gentle repetition penalty after top_k narrowing keeps free-form essays & chat fluent without slowing vocab scan.
+        llama_sampler_chain_add(smpl, llama_sampler_init_top_k(24));
+        llama_sampler_chain_add(smpl, llama_sampler_init_penalties(llama_vocab_n_tokens(vocab), 64, 1.08f, 0.0f, 0.0f));
     }
     llama_sampler_chain_add(smpl, llama_sampler_init_greedy());
 

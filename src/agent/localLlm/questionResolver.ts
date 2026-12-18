@@ -79,11 +79,27 @@ function resolveMatch(val: string, options?: string[]): string {
   return match?.option || '';
 }
 
+function clampAnswerMaxLength(answer: string, field: QuestionFieldTarget): string {
+  const errConstraint = field.validationError || field.errorMessage;
+  const errAnalysis = errConstraint ? analyzeErrorConstraint(errConstraint) : null;
+  const limit = Math.min(
+    field.maxLength && field.maxLength > 0 ? field.maxLength : Number.POSITIVE_INFINITY,
+    errAnalysis?.targetMaxLength && errAnalysis.targetMaxLength > 0 ? errAnalysis.targetMaxLength : Number.POSITIVE_INFINITY
+  );
+  if (!Number.isFinite(limit) || answer.length <= limit) return answer;
+  const slice = answer.slice(0, limit);
+  const lastPeriod = slice.lastIndexOf('.');
+  if (lastPeriod >= Math.floor(limit * 0.55)) return slice.slice(0, lastPeriod + 1).trim();
+  const lastSpace = slice.lastIndexOf(' ');
+  return (lastSpace >= Math.floor(limit * 0.5) ? slice.slice(0, lastSpace) : slice).trim();
+}
+
 export async function resolveQuestion(field: QuestionFieldTarget, persona: PersonaData): Promise<ResolvedAnswer> {
   const resolved = needsAvailabilityInterpretation(field.label)
     ? await interpretAvailability(field, persona)
     : await resolveQuestionInternal(field, persona);
-  const answer = formatFieldAnswer(resolved.answer, field);
+  const formatted = formatFieldAnswer(resolved.answer, field);
+  const answer = field.options?.length ? formatted : clampAnswerMaxLength(formatted, field);
   const result = { ...resolved, answer, confidence: answer ? resolved.confidence : 0 };
   reportAnswerEvidence(field.label, result.answer ? result.source : 'unresolved', result.resumeContext || (result.source === 'persona' ? 'Saved applicant profile or explicit screening answer' : undefined));
   return result;
@@ -502,7 +518,11 @@ async function resolveQuestionInternal(
   }
 
   // Notable Projects / Portfolio / Work sample
-  if (/notable\s*project|project.*built|portfolio.*project|tell\s*us.*project|describe.*project|technologies\s*used.*project/i.test(labelLower)) {
+  const hasLengthError = errorAnalysis?.category === 'min_length' || errorAnalysis?.category === 'max_length';
+  const hasLiveLlmForTailoring = getWebLlmState().isReady && field.inputType === 'textarea';
+
+  // Projects / Notable Builds - Tailored by Local Qwen when available or smartly grounded in resume projects
+  if (!hasLengthError && !hasLiveLlmForTailoring && /notable\s*project|project.*built|portfolio.*project|tell\s*us.*project|describe.*project|technologies\s*used.*project/i.test(labelLower)) {
     const proj =
       persona.resumeChunks?.projects ||
       `Built ${persona.targetRoles?.[0] || 'Software'} applications utilizing ${(persona.techStack || []).slice(0, 4).join(', ')}.`;
@@ -511,11 +531,17 @@ async function resolveQuestionInternal(
   }
 
   // Role Interest / Why interested / Motivation
-  if (/why.*(?:interested|apply|role|join|want.*work)|what.*(?:attracts|motivates|excites).*you.*(?:role|company|position)/i.test(labelLower)) {
+  if (!hasLengthError && !(hasLiveLlmForTailoring && (field.jobContext?.companyName || field.jobContext?.jobSummary)) && /why.*(?:interested|apply|role|join|want.*work)|what.*(?:attracts|motivates|excites).*you.*(?:role|company|position)/i.test(labelLower)) {
     const roleTitle = field.jobContext?.jobTitle || persona.targetRoles?.[0] || 'software engineering';
-    const skillsStr = (persona.techStack || ['modern web technologies']).slice(0, 4).join(', ');
+    const companyClause = field.jobContext?.companyName ? ` at ${field.jobContext.companyName}` : '';
+    const required = field.jobContext?.skillsRequired || [];
+    const matchedSkills = required.filter((req) =>
+      (persona.techStack || []).some((s) => s.toLowerCase() === req.toLowerCase())
+    );
+    const skillsList = matchedSkills.length > 0 ? matchedSkills : (persona.techStack || ['modern web technologies']);
+    const skillsStr = skillsList.slice(0, 4).join(', ');
     const expYears = persona.experienceYears ? `${persona.experienceYears}+ years of ` : '';
-    const interestAns = `I am eager to contribute my expertise in ${skillsStr} and ${expYears}hands-on engineering experience to solve challenging problems and build impactful features as a ${roleTitle}.`;
+    const interestAns = `I am eager to contribute my expertise in ${skillsStr} and ${expYears}hands-on engineering experience to solve challenging problems and build impactful features as a ${roleTitle}${companyClause}.`;
     questionMemory.addOrUpdateEntry(label, interestAns, 'persona', 0.95);
     return { answer: interestAns, confidence: 0.95, source: 'persona' };
   }
@@ -669,15 +695,22 @@ async function resolveQuestionInternal(
     }
   }
 
-  // Education Major / Field of Study
-  if (/major|field.*study|discipline/i.test(labelLower)) {
+  // Education Major / Field of Study / Branch / Specialization
+  if (/major|field.*study|discipline|branch|specialization|stream/i.test(labelLower)) {
     const edu = persona.education || persona.resumeChunks?.education || persona.resumeText || '';
     if (edu) {
+      let extractedMajor = '';
       const match = edu.match(/(?:in|major(?:\s*in)?|degree in|discipline:\s*)\s+([A-Za-z\s&]{3,35}?)(?:\s*\(|,|\.|\n|$)/i);
-      if (match) return { answer: match[1].trim(), confidence: 0.95, source: 'persona' };
-      if (/computer\s*science/i.test(edu)) return { answer: 'Computer Science', confidence: 0.95, source: 'persona' };
-      if (/information\s*technology/i.test(edu)) return { answer: 'Information Technology', confidence: 0.95, source: 'persona' };
-      if (/electrical|electronics/i.test(edu)) return { answer: 'Electrical Engineering', confidence: 0.95, source: 'persona' };
+      if (match) extractedMajor = match[1].trim();
+      else if (/computer\s*science/i.test(edu)) extractedMajor = 'Computer Science';
+      else if (/information\s*technology/i.test(edu)) extractedMajor = 'Information Technology';
+      else if (/electrical|electronics/i.test(edu)) extractedMajor = 'Electrical Engineering';
+      else if (/data\s*science|artificial\s*intelligence/i.test(edu)) extractedMajor = 'Data Science & AI';
+      if (extractedMajor) {
+        const ans = resolveMatch(extractedMajor, field.options) || extractedMajor;
+        questionMemory.addOrUpdateEntry(label, ans, 'persona', 0.95);
+        return { answer: ans, confidence: 0.95, source: 'persona' };
+      }
     }
   }
 
@@ -752,11 +785,28 @@ async function resolveQuestionInternal(
     }
   }
 
-  // Remote Setting Comfort / Willingness
+  // Remote Setting Comfort / Willingness / Work Arrangement
   if (/comfortable.*remote|willing.*remote|remote.*setting|work.*remote/i.test(labelLower)) {
     const ans = resolveMatch('Yes', field.options);
     questionMemory.addOrUpdateEntry(label, ans, 'persona', 1.0);
     return { answer: ans, confidence: 1.0, source: 'persona' };
+  }
+
+  if (/work\s*(?:mode|arrangement|type|setting)|remote.*hybrid.*on-?site/i.test(labelLower) && field.options?.length) {
+    const pref = persona.workPreference || 'Remote';
+    const ans = resolveMatch(pref, field.options);
+    if (ans) {
+      questionMemory.addOrUpdateEntry(label, ans, 'persona', 0.95);
+      return { answer: ans, confidence: 0.95, source: 'persona' };
+    }
+  }
+
+  if (/background\s*(?:check|verification)|drug\s*(?:test|screen)/i.test(labelLower) && field.options?.length) {
+    const ans = resolveMatch('Yes', field.options);
+    if (ans) {
+      questionMemory.addOrUpdateEntry(label, ans, 'persona', 0.98);
+      return { answer: ans, confidence: 0.98, source: 'persona' };
+    }
   }
 
   // LLM APIs, Frameworks, and AI Tools Experience
