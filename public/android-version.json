@@ -1,6 +1,6 @@
 {
-  "versionCode": 33,
-  "versionName": "1.6.4",
+  "versionCode": 34,
+  "versionName": "1.6.5",
   "apkUrl": "https://github.com/saiprasadchary-hub/zeroapply/releases/download/android-latest/zeroapply-latest.apk",
-  "notes": "Added Both (Easy + Normal) apply mode, strict mode filtering, embedded ATS iframe traversal, hidden file-upload detection, and clean pause on CAPTCHA/OTP/login gates."
+  "notes": "Universal Continue with Google OAuth support across websites in the APK browser: preserves OAuth callbacks/popups, syncs shared Google session cookies across tabs & popups, and adds 1-tap Google Account sign-in/status."
 }
