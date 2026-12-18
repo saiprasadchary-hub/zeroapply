@@ -1,6 +1,6 @@
 {
-  "versionCode": 32,
-  "versionName": "1.6.3",
+  "versionCode": 33,
+  "versionName": "1.6.4",
   "apkUrl": "https://github.com/saiprasadchary-hub/zeroapply/releases/download/android-latest/zeroapply-latest.apk",
-  "notes": "Freeze Browser toggle in Controls (default ON), blocks Android keyboard while AI types, enforces Desktop view during Auto-Apply, and eliminates mobile/PC layout shift."
+  "notes": "Added Both (Easy + Normal) apply mode, strict mode filtering, embedded ATS iframe traversal, hidden file-upload detection, and clean pause on CAPTCHA/OTP/login gates."
 }
