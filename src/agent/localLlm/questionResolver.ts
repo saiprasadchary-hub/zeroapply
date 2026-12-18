@@ -24,10 +24,21 @@ import { parseAnswer, matchBestOption } from './answerParser';
 import { checkOllamaHealth, generateOllamaAnswer } from './ollamaClient';
 import type { ExtractedJobContext } from '../vision/jobContextExtractor';
 import { extractCompanyFromResume, resolvePhoneCountryCode } from '../domScanner/fieldClassifier';
-import { resolveGeographicDetailsSync } from '../location/geoIntelligence';
+import { findBestLocationOption, resolveGeographicDetailsSync } from '../location/geoIntelligence';
+import { parseResumeEducations, parseResumeExperiences } from '../normalApply/resumeSectionRepeater';
 import { analyzeErrorConstraint } from './errorConstraintAnalyzer';
 import { evaluateDisqualificationArmor, resolveCompensationAnswer } from './ultraQuestionResolver';
 import { isPlaceholderOption } from '../formFiller/optionMatching';
+
+/**
+ * Detects rare/sensitive personal identity questions (Date of Birth, Passport, PAN, Aadhaar, SSN, License)
+ * that must never be fabricated by AI and must be saved once provided by the user.
+ */
+export function isRarePersonalFactQuestion(label: string, inputType?: string): boolean {
+  const low = (label || '').toLowerCase();
+  if ((inputType || '').toLowerCase() === 'date' && /\bbirth|\bdob\b/i.test(low)) return true;
+  return /\bdate\s*of\s*birth\b|\bbirth\s*date\b|\bbirthday\b|\bdob\b|passport\s*(?:no|number)|pan\s*(?:card|no|number)|aadhaar|aadhar|\bssn\b|social\s*security|driver'?s?\s*licen[cs]e/i.test(low);
+}
 
 const resumeChunksCache = new WeakMap<PersonaData, { signature: string; chunks: ResumeChunk[] }>();
 
@@ -314,13 +325,70 @@ async function resolveQuestionInternal(
     }
   }
 
-  if (/^(?:current\s*)?location\b|^city\b/i.test(labelLower) && (persona.city || persona.location)) {
+  if (/^(?:current\s*|preferred\s*|work\s*)?location\b|^city\b/i.test(labelLower) && (persona.city || persona.location)) {
     const loc = persona.city || persona.location;
-    const ans = resolveMatch(loc, field.options);
+    const nearbyMatch = field.options?.length ? findBestLocationOption(loc, field.options, persona) : null;
+    const ans = nearbyMatch || resolveMatch(loc, field.options);
     if (ans) {
       questionMemory.addOrUpdateEntry(label, ans, 'persona', 1.0);
       return { answer: ans, confidence: 1.0, source: 'persona' };
     }
+  }
+
+  // Experience & Education Repeater Details grounded directly in candidate's resume
+  const contextText = `${field.contextHint || ''} ${labelLower}`.toLowerCase();
+  if (/school|university|college|institution|degree|major|field.*study|graduation|gpa|cgpa|education/i.test(contextText)) {
+    const edu = parseResumeEducations(persona)[0];
+    if (edu) {
+      let eduVal = '';
+      if (/school|university|college|institution/i.test(labelLower)) eduVal = edu.school;
+      else if (/degree/i.test(labelLower)) eduVal = edu.degree;
+      else if (/major|field.*study|discipline/i.test(labelLower)) eduVal = edu.major;
+      else if (/gpa|cgpa|percentage/i.test(labelLower)) eduVal = edu.gpa;
+      else if (/start.*year|from.*year/i.test(labelLower)) eduVal = edu.startYear;
+      else if (/(?:end|graduation|passing|completion).*year|to.*year/i.test(labelLower)) eduVal = edu.endYear;
+      if (eduVal) {
+        const ans = resolveMatch(eduVal, field.options);
+        if (ans) {
+          questionMemory.addOrUpdateEntry(label, ans, 'persona', 0.95);
+          return { answer: ans, confidence: 0.95, source: 'persona' };
+        }
+      }
+    }
+  }
+
+  if (/experience|employment|position|company|employer|job\s*title|role\s*title|start\s*(?:date|month|year)|end\s*(?:date|month|year)|currently\s*work/i.test(contextText)) {
+    const exp = parseResumeExperiences(persona)[0];
+    if (exp) {
+      let expVal = '';
+      if (/job\s*title|role\s*title|position/i.test(labelLower)) expVal = exp.jobTitle;
+      else if (/company|employer/i.test(labelLower)) expVal = exp.company;
+      else if (/currently\s*work|present|i\s*currently/i.test(labelLower)) {
+        expVal = (field.inputType === 'checkbox' || field.inputType === 'switch') ? String(exp.isCurrent) : (exp.isCurrent ? 'Yes' : 'No');
+      } else if (/start.*month|from.*month/i.test(labelLower)) expVal = exp.startMonth;
+      else if (/start.*year|from.*year/i.test(labelLower)) expVal = exp.startYear;
+      else if (/end.*month|to.*month/i.test(labelLower)) expVal = exp.endMonth;
+      else if (/end.*year|to.*year/i.test(labelLower)) expVal = exp.endYear;
+      else if (/role\s*description|responsibilities|duties|job\s*description/i.test(labelLower)) expVal = exp.description;
+      if (expVal) {
+        const ans = resolveMatch(expVal, field.options);
+        if (ans) {
+          questionMemory.addOrUpdateEntry(label, ans, 'persona', 0.95);
+          return { answer: ans, confidence: 0.95, source: 'persona' };
+        }
+      }
+    }
+  }
+
+  // Rare Personal Facts Guard: never fabricate Date of Birth, Passport, PAN, Aadhaar, SSN, Driver's License.
+  // Saved answers already returned at Tier 1; unknown values pause cleanly so user fills & saves once.
+  if (isRarePersonalFactQuestion(labelLower, field.inputType)) {
+    return {
+      answer: '',
+      confidence: 0,
+      source: 'fallback',
+      resumeContext: 'Rare personal detail requires user input; once answered it is saved for future jobs.',
+    };
   }
 
   // Inverted Disqualification Guard (Safety Guarantee: Always "No")

@@ -29,6 +29,17 @@ export function createOptionMatchers(): {
     return null;
   }
 
+  function extractDialCode(text: string): string {
+    const paren = text.match(/\(\s*\+?(\d{1,3})\s*\)/);
+    if (paren) return paren[1];
+    const plusPrefix = text.match(/(?:^|[\s,(])\+([1-9]\d{0,2})(?=$|[\s),])/);
+    if (plusPrefix) return plusPrefix[1];
+    const plusSuffix = text.match(/(?:^|\s)([1-9]\d{0,2})\+(?=$|\s)/);
+    if (plusSuffix) return plusSuffix[1];
+    const intl = text.match(/^00([1-9]\d{0,2})$/);
+    return intl ? intl[1] : '';
+  }
+
   function optionMatchScore(target: string, candidate: string): number {
     const wanted = normalizeOption(target);
     const option = normalizeOption(candidate);
@@ -40,6 +51,14 @@ export function createOptionMatchers(): {
     const polarity = optionPolarity(wanted);
     const candidatePolarity = optionPolarity(option);
     if (polarity || candidatePolarity) return polarity && polarity === candidatePolarity ? 100 : 0;
+    const wantedDial = extractDialCode(wanted);
+    const optionDial = extractDialCode(option);
+    if (wantedDial && optionDial) {
+      if (wantedDial !== optionDial) return 0;
+      const wantedWord = wanted.replace(/[^a-z]+/g, ' ').trim();
+      const optionWord = option.replace(/[^a-z]+/g, ' ').trim();
+      return wantedWord && optionWord && (wantedWord.includes(optionWord) || optionWord.includes(wantedWord)) ? 100 : 95;
+    }
     // A bare count may match the same count with an explicit time unit.
     const count = option.match(/^([+-]?\d+(?:[.]\d+)?)\s+(?:years?|months?|days?)$/);
     if (/^[+-]?\d+(?:[.]\d+)?$/.test(wanted) && count) {

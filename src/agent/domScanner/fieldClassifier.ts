@@ -9,7 +9,7 @@ import { formatFieldAnswer, resolveFieldScreeningFact } from '../localLlm/fieldA
 
 import type { PersonaData } from '../../types';
 import { isGenderQuestion, resolveGenderAnswer } from '../autofill/genderAnswer';
-import { resolveGeographicDetailsSync } from '../location/geoIntelligence';
+import { findBestLocationOption, resolveGeographicDetailsSync } from '../location/geoIntelligence';
 import { matchBestOption } from '../localLlm/answerParser';
 
 /**
@@ -93,6 +93,7 @@ export type StandardFieldType =
   | 'veteran_status'
   | 'disability'
   | 'screening'
+  | 'rare_personal_fact'
   | 'terms';
 
 export interface ClassifiedField extends ScannedField {
@@ -257,6 +258,21 @@ function classifySingleFieldUnchecked(field: ScannedField, persona?: PersonaData
       confidence: 0.99,
       standardKey: 'top_choice_upsell',
       mappedValue: 'No',
+    };
+  }
+
+  // 0.5. Rare Personal Facts (Date of Birth, Passport, PAN, Aadhaar, SSN, Driver's License)
+  if (
+    inputType === 'date'
+      ? /\bbirth|\bdob\b/i.test(text)
+      : /\bdate\s*of\s*birth\b|\bbirth\s*date\b|\bbirthday\b|\bdob\b|passport\s*(?:no|number)|pan\s*(?:card|no|number)|aadhaar|aadhar|\bssn\b|social\s*security|driver'?s?\s*licen[cs]e/i.test(text)
+  ) {
+    return {
+      ...field,
+      fieldType: 'rare_personal_fact',
+      confidence: 0.99,
+      standardKey: 'rare_personal_fact',
+      mappedValue: undefined,
     };
   }
 
@@ -757,8 +773,10 @@ function classifySingleFieldUnchecked(field: ScannedField, persona?: PersonaData
     const cityVal = /location/i.test(text) ? (geo.formattedAddress || geo.city) : geo.city;
     let mappedVal = cityVal;
     if (field.options && field.options.length > 0) {
-      const match = matchBestOption(geo.formattedAddress, field.options) || matchBestOption(geo.city, field.options);
-      if (match?.option) mappedVal = match.option;
+      const match = findBestLocationOption(cityVal, field.options, persona)
+        || matchBestOption(geo.formattedAddress, field.options)?.option
+        || matchBestOption(geo.city, field.options)?.option;
+      if (match) mappedVal = match;
     }
     return {
       ...field,
@@ -817,8 +835,10 @@ function classifySingleFieldUnchecked(field: ScannedField, persona?: PersonaData
   if (/location/i.test(text)) {
     let locVal = geo.formattedAddress || persona?.location || geo.city;
     if (field.options && field.options.length > 0) {
-      const match = matchBestOption(locVal, field.options) || matchBestOption(geo.city, field.options);
-      if (match?.option) locVal = match.option;
+      const match = findBestLocationOption(locVal, field.options, persona)
+        || matchBestOption(locVal, field.options)?.option
+        || matchBestOption(geo.city, field.options)?.option;
+      if (match) locVal = match;
     }
     return {
       ...field,
@@ -864,12 +884,15 @@ function classifySingleFieldUnchecked(field: ScannedField, persona?: PersonaData
       mappedValue: major,
     };
   }
-  if (/gpa|percentage|grades/i.test(text)) {
+  if (/gpa|cgpa|percentage|grades/i.test(text)) {
+    const eduSource = `${persona?.education || ''} ${persona?.resumeChunks?.education || ''} ${persona?.resumeText || ''}`;
+    const gpaMatch = eduSource.match(/(?:c?gpa|grade|percentage)\s*[:=-]?\s*(\d(?:\.\d{1,2})?|\d{2}(?:\.\d+)?%?)/i);
     return {
       ...field,
       fieldType: 'education_gpa',
       confidence: 0.88,
       standardKey: 'education_gpa',
+      mappedValue: gpaMatch ? gpaMatch[1] : undefined,
     };
   }
   if (/education/i.test(text)) {

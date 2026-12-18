@@ -536,7 +536,11 @@ async function fillFieldOnce(
     let finalValue = value;
     if (field.fieldType === 'postal_code' || /postal.*code|zip.*code|\bzip\b|\bpin\s*code|\bpin\b/i.test(field.label || field.name || '')) {
       finalValue = sanitizePostalCode(value);
-    } else if (field.fieldType === 'phone' || inputType === 'tel' || /phone|mobile|cell|contact/i.test(field.label || field.name || '')) {
+    } else if (
+      field.fieldType !== 'phone_country_code'
+      && !/country.*code|phone.*country|dialing.*code/i.test(field.label || field.name || '')
+      && (field.fieldType === 'phone' || inputType === 'tel' || /phone|mobile|cell|contact/i.test(field.label || field.name || ''))
+    ) {
       const normalized = normalizePhoneForField(value, 10);
       if (normalized) {
         finalValue = normalized;

@@ -77,7 +77,7 @@ export class AutoApplyEngine {
     if (this.statusCallback) {
       try {
         this.statusCallback(status);
-      } catch {}
+      } catch { }
     }
   }
 
@@ -98,7 +98,7 @@ export class AutoApplyEngine {
           message,
           type,
         });
-      } catch {}
+      } catch { }
     }
   }
 
@@ -140,8 +140,10 @@ export class AutoApplyEngine {
           return { title: document.title.split('|')[0].trim(), company: match?.[1]?.trim() || '', url: location.href };
         })()`);
         if (receipt.company) {
-          ApplicationLogger.log({ portal: platformLabel, jobTitle: receipt.title, companyName: receipt.company, jobUrl: receipt.url,
-            status: 'SUCCESS', submissionEvidence: 'LinkedIn application-sent confirmation visible on page.' });
+          ApplicationLogger.log({
+            portal: platformLabel, jobTitle: receipt.title, companyName: receipt.company, jobUrl: receipt.url,
+            status: 'SUCCESS', submissionEvidence: 'LinkedIn application-sent confirmation visible on page.'
+          });
           processTracker.recordSubmissionCheck(true, 'Late application-sent receipt verified; no repeat submission.');
           this.notifyStatus(`Application confirmed: ${receipt.title} at ${receipt.company}.`);
           await dismissSubmissionReceipt(view);
@@ -166,7 +168,7 @@ export class AutoApplyEngine {
           platformLabel = ats.displayName;
           this.notifyLog(`Universal ATS Perception: Identified ${ats.displayName} [${ats.structure}]`, 'info');
         }
-      } catch {}
+      } catch { }
 
       // Universal modern job card selectors covering LinkedIn (modern & classic), Indeed, and testbeds
       const UNIVERSAL_JOB_CARD_SELECTORS = [
@@ -244,7 +246,7 @@ export class AutoApplyEngine {
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }
           })()
-        `).catch(() => {});
+        `).catch(() => { });
         detectedCards = (await view.executeJavaScript<JobCardMetadata[]>(detectCardsScript).catch(() => [])) || [];
       }
 
@@ -364,7 +366,7 @@ export class AutoApplyEngine {
                   }
                 } catch(e) {}
               })()
-            `).catch(() => {});
+            `).catch(() => { });
           }
           await waitForJobDetailPaneSettled(view, 3500);
 
@@ -534,7 +536,7 @@ export class AutoApplyEngine {
                   if (!isInternalPortal) {
                     externalUrl = rawExtUrl;
                   }
-                } catch {}
+                } catch { }
               }
               let extResult: Awaited<ReturnType<typeof normalApplyEngine.executeNormalApply>> = { outcome: 'skipped', stepsExecuted: 0, fieldsFilled: 0 };
               for (let extAttempt = 1; extAttempt <= 3 && this.isRunning; extAttempt++) {
@@ -560,7 +562,7 @@ export class AutoApplyEngine {
                     maxSteps: 15,
                   }
                 );
-                if (extResult.outcome === 'submitted' || extResult.outcome === 'skipped') break;
+                if (extResult.outcome === 'submitted' || extResult.outcome === 'skipped' || extResult.outcome === 'manual_intervention_required') break;
                 if (extAttempt < 3 && !options.singleJobOnly) {
                   this.notifyStatus(`Retrying external application for "${cardMeta?.title || 'Job'}" (${extAttempt + 1}/3)...`);
                   await new Promise((r) => setTimeout(r, 600));
@@ -589,8 +591,14 @@ export class AutoApplyEngine {
 
                 await new Promise((r) => setTimeout(r, interDelay));
                 continue;
+              } else if (extResult.outcome === 'manual_intervention_required') {
+                // Keep the filled external tab visible so user can solve CAPTCHA, enter OTP/sign-in, or answer rare questions (like DOB).
+                this.notifyStatus(extResult.error || 'Action needed on filled external application. Tab kept open in Browser.');
+                this.notifyLog(`Paused on "${cardMeta?.title || 'Job'}" with filled tab open: ${extResult.error || 'Manual input needed'}`, 'warning');
+                this.isRunning = false;
+                break;
               } else {
-                await closeTabAndReturn?.().catch(() => {});
+                await closeTabAndReturn?.().catch(() => { });
                 if (options.singleJobOnly) {
                   this.notifyStatus(extResult.error || 'External application needs completion. Keeping tab open.');
                   this.notifyLog(`New tab kept open: application for "${cardMeta?.title || 'Job'}" requires completion before returning to main search list.`, 'warning');
@@ -738,7 +746,7 @@ export class AutoApplyEngine {
                   return false;
                 }
               })()
-            `).catch(() => {});
+            `).catch(() => { });
             await new Promise((r) => setTimeout(r, 500));
             await dismissSubmissionReceipt(view);
             await ensureAllModalsClosed(view);
@@ -831,7 +839,7 @@ export class AutoApplyEngine {
 
         const singleJobUrl = await view.executeJavaScript<string>('window.location.href').catch(() => '');
         if (ApplicationLogger.hasSubmitted({ jobUrl: singleJobUrl, jobTitle: singleJobTitle, companyName: singleCompany, portal: platformLabel })
-            || (Boolean(singleJobUrl) && checkpointFor(persona, singleJobUrl)?.phase === 'confirmed')) {
+          || (Boolean(singleJobUrl) && checkpointFor(persona, singleJobUrl)?.phase === 'confirmed')) {
           this.notifyStatus('Already submitted this application. Skipping.');
           return;
         }
@@ -1044,7 +1052,7 @@ export class AutoApplyEngine {
                 return false;
               }
             })()
-          `).catch(() => {});
+          `).catch(() => { });
           await new Promise((r) => setTimeout(r, 400));
           await dismissSubmissionReceipt(view);
           await ensureAllModalsClosed(view);

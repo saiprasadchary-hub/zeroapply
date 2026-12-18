@@ -592,3 +592,84 @@ export function sanitizePostalCode(candidateVal: string, locationStr?: string, p
   const geo = resolveGeographicDetailsSync(locationStr, persona);
   return geo.postalCode;
 }
+
+const NEARBY_METRO_GROUPS: Record<string, string[]> = {
+  hyderabad: ['hyderabad', 'secunderabad', 'rangareddy', 'hitech city', 'cyberabad', 'warangal', 'telangana', 'bengaluru', 'bangalore', 'chennai'],
+  secunderabad: ['secunderabad', 'hyderabad', 'telangana', 'bengaluru', 'chennai'],
+  warangal: ['warangal', 'hyderabad', 'secunderabad', 'telangana', 'vijayawada'],
+  karimnagar: ['karimnagar', 'hyderabad', 'warangal', 'telangana'],
+  nizamabad: ['nizamabad', 'hyderabad', 'telangana'],
+  khammam: ['khammam', 'hyderabad', 'vijayawada', 'telangana'],
+  bengaluru: ['bengaluru', 'bangalore', 'whitefield', 'electronic city', 'mysuru', 'mysore', 'hyderabad', 'chennai', 'karnataka'],
+  bangalore: ['bengaluru', 'bangalore', 'whitefield', 'electronic city', 'mysuru', 'hyderabad', 'chennai', 'karnataka'],
+  mysuru: ['mysuru', 'mysore', 'bengaluru', 'bangalore', 'karnataka'],
+  visakhapatnam: ['visakhapatnam', 'vizag', 'vijayawada', 'hyderabad', 'andhra pradesh'],
+  vijayawada: ['vijayawada', 'guntur', 'hyderabad', 'visakhapatnam', 'andhra pradesh'],
+  mumbai: ['mumbai', 'navi mumbai', 'thane', 'pune', 'maharashtra'],
+  pune: ['pune', 'mumbai', 'navi mumbai', 'thane', 'maharashtra'],
+  delhi: ['delhi', 'new delhi', 'delhi ncr', 'ncr', 'gurugram', 'gurgaon', 'noida', 'faridabad', 'ghaziabad'],
+  'new delhi': ['new delhi', 'delhi', 'delhi ncr', 'ncr', 'gurugram', 'gurgaon', 'noida', 'faridabad', 'ghaziabad'],
+  noida: ['noida', 'greater noida', 'delhi ncr', 'delhi', 'new delhi', 'gurugram', 'gurgaon', 'ghaziabad'],
+  gurugram: ['gurugram', 'gurgaon', 'delhi ncr', 'delhi', 'new delhi', 'noida', 'faridabad'],
+  gurgaon: ['gurgaon', 'gurugram', 'delhi ncr', 'delhi', 'new delhi', 'noida', 'faridabad'],
+  chennai: ['chennai', 'coimbatore', 'bengaluru', 'bangalore', 'hyderabad', 'tamil nadu'],
+  kolkata: ['kolkata', 'howrah', 'salt lake', 'west bengal'],
+  ahmedabad: ['ahmedabad', 'gandhinagar', 'surat', 'vadodara', 'gujarat'],
+  'san francisco': ['san francisco', 'bay area', 'sf', 'san jose', 'palo alto', 'mountain view', 'oakland', 'silicon valley', 'california'],
+  'san jose': ['san jose', 'bay area', 'palo alto', 'mountain view', 'san francisco', 'silicon valley', 'california'],
+  'new york': ['new york', 'nyc', 'new york city', 'manhattan', 'brooklyn', 'jersey city', 'newark', 'new york'],
+  seattle: ['seattle', 'bellevue', 'redmond', 'tacoma', 'washington'],
+  austin: ['austin', 'round rock', 'dallas', 'houston', 'texas'],
+  london: ['london', 'greater london', 'reading', 'cambridge', 'united kingdom'],
+};
+
+/**
+ * Selects the user's exact location or closest nearby metro/region from restricted ATS dropdown options.
+ */
+export function findBestLocationOption(
+  rawLocation: string | undefined,
+  options: readonly string[],
+  persona?: PersonaData
+): string | null {
+  if (!options || options.length === 0) return null;
+  const cleanOptions = options.map((opt) => (opt || '').trim()).filter((opt) => opt && !/^(select|choose|please select|--)/i.test(opt));
+  if (cleanOptions.length === 0) return null;
+
+  const geo = rawLocation?.trim()
+    ? resolveGeographicDetailsSync(rawLocation.trim())
+    : resolveGeographicDetailsSync(persona?.location, persona);
+  const cityKey = (geo.city || '').trim().toLowerCase();
+  const stateKey = (geo.state || '').trim().toLowerCase();
+  const countryKey = (geo.country || '').trim().toLowerCase();
+  const nearbyList = NEARBY_METRO_GROUPS[cityKey] || (cityKey ? [cityKey] : []);
+
+  let bestOption: string | null = null;
+  let bestScore = 0;
+
+  for (const opt of cleanOptions) {
+    const low = opt.toLowerCase();
+    let score = 0;
+
+    if (cityKey && low === cityKey) {
+      score = 100;
+    } else if (cityKey && low.includes(cityKey)) {
+      score = 95;
+    } else {
+      const nearbyIdx = nearbyList.findIndex((token) => token.length >= 2 && low.includes(token));
+      if (nearbyIdx >= 0) {
+        score = Math.max(65, 88 - nearbyIdx * 3);
+      } else if (stateKey && low.includes(stateKey)) {
+        score = 60;
+      } else if (countryKey && low.includes(countryKey)) {
+        score = low.includes('remote') || low.includes('anywhere') ? 52 : 45;
+      }
+    }
+
+    if (score > bestScore) {
+      bestScore = score;
+      bestOption = opt;
+    }
+  }
+
+  return bestOption;
+}

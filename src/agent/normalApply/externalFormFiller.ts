@@ -13,12 +13,20 @@ import { auditFormFields } from '../formFiller/formAuditor';
 import { attachResumeFile } from '../fileUpload/fileUploadBridge';
 import { stepNavigator } from '../navigation/wizardStepNavigator';
 import { liveTelemetry } from '../telemetry/liveTelemetry';
+import { notifyManualInterventionNeeded } from '../telemetry/nativeAlertNotifier';
 import { processTracker } from '../tracker/processTracker';
 import { ApplicationLogger } from '../tracker/applicationLogger';
+import { unansweredQuestionsStore } from '../tracker/unansweredQuestionsStore';
 import { ensureVisualCursor } from '../stealth/agentCursor';
 import { SubmissionVerifier } from './submissionVerifier';
 import type { NormalApplyConfig } from './normalApplyTypes';
 import { scanAndHandleWhatsApp } from '../workflow/whatsappHandler';
+import { isPlaceholderOption } from '../formFiller/optionMatching';
+import type { ScannedField } from '../domScanner/fieldClassifier';
+import { isRarePersonalFactQuestion } from '../localLlm/questionResolver';
+import { QuestionMemoryBank } from '../memory/questionMemoryBank';
+import { getScopedQuestionMemory } from '../memory/scopedQuestionMemory';
+import { confirmResumeAutofillOverwrite, expandCollapsedRepeaterSections } from './resumeSectionRepeater';
 
 export interface FormFillProgress {
   answers?: SubmissionAnswer[];
@@ -138,7 +146,47 @@ export class ExternalFormFiller {
         }
       }
 
-      // 2. Scan Form Fields on current step (navigating directly into cross-origin ATS iframe if top page has 0 fields)
+      // 2a. Upload Resume FIRST on this step & say Yes to "Autofill / Overwrite from resume?" before filling fields
+      const uploadCheck = await view.executeJavaScript(`
+        (() => {
+          const fileInputs = Array.from(document.querySelectorAll('input[type="file"]'));
+          const candidateInput = fileInputs.find((el) => {
+            if (el.disabled) return false;
+            if (el.files && el.files.length > 0) return false;
+            const desc = ((el.name || '') + ' ' + (el.id || '') + ' ' + (el.getAttribute('aria-label') || '') + ' ' + (el.accept || '')).toLowerCase();
+            return !/photo|avatar|headshot/i.test(desc);
+          }) || fileInputs.find((el) => !el.disabled && (!el.files || el.files.length === 0));
+          if (candidateInput) return { hasUpload: true };
+          const dropzone = document.querySelector('.dropzone, [data-dropzone="true"], [data-automation-id*="file-upload"]');
+          if (!dropzone) return { hasUpload: false };
+          const rect = dropzone.getBoundingClientRect ? dropzone.getBoundingClientRect() : { width: 0, height: 0 };
+          return { hasUpload: rect.width > 0 || rect.height > 0 || dropzone.offsetParent !== null };
+        })()
+      `).catch(() => ({ hasUpload: false }));
+
+      if (uploadCheck && typeof uploadCheck === 'object' && uploadCheck.hasUpload === true) {
+        liveTelemetry.emit({
+          type: 'click',
+          title: 'Uploading candidate resume first to trigger ATS autofill',
+          status: 'running',
+        });
+        const uploadRes = await attachResumeFile(view, undefined, persona.fullName);
+        if (uploadRes.success) {
+          totalFieldsFilled++;
+          await new Promise((r) => setTimeout(r, 900));
+          const confirmedOverwrite = await confirmResumeAutofillOverwrite(view);
+          if (confirmedOverwrite) {
+            liveTelemetry.emit({
+              type: 'click',
+              title: 'Confirmed ATS "Autofill / Overwrite from resume"',
+              status: 'completed',
+            });
+            await new Promise((r) => setTimeout(r, 1400));
+          }
+        }
+      }
+
+      // 2b. Scan Form Fields on current step (navigating directly into cross-origin ATS iframe if top page has 0 fields)
       let fields = await clarifyVisualFields(view, await scanFormFields(view));
       if (fields.length === 0 && stepsCount === 1) {
         const embeddedAtsUrl = await this.findEmbeddedAtsIframeUrl(view);
@@ -158,6 +206,18 @@ export class ExternalFormFiller {
           fields = await clarifyVisualFields(view, await scanFormFields(view));
         }
       }
+
+      // 2c. Expand collapsed "+ Add Experience" / "+ Add Education" sections only if 0 inputs exist for them
+      const expandedFlags = { experience: false, education: false };
+      const expandedRes = await expandCollapsedRepeaterSections(view, fields, persona, expandedFlags);
+      if (expandedRes.clickedExperience || expandedRes.clickedEducation) {
+        await new Promise((r) => setTimeout(r, 600));
+        fields = await clarifyVisualFields(view, await scanFormFields(view));
+      }
+
+      // Persist any rare/personal answers user manually typed on the visible website before resuming
+      this.learnUserEnteredAnswers(fields, persona);
+
       const classified = classifyFields(fields, persona);
 
       processTracker.recordFormStep(stepsCount, `External Step ${stepsCount}`, classified.length);
@@ -167,6 +227,11 @@ export class ExternalFormFiller {
           if (field.fieldType === 'resume' || field.fieldType === 'resume_upload' || field.inputType === 'file' || /resume|\.pdf|\.docx?|cv\b/i.test(field.label || '')) {
             continue;
           }
+          // Skip fields already populated cleanly by ATS resume-autofill or earlier user entry (no double filling!)
+          if (this.isFieldAlreadyFilled(field)) {
+            verifiedAnswers.set(field.label, { question: field.label, answer: field.currentValue, source: 'ats autofill' });
+            continue;
+          }
           let answerVal = field.mappedValue;
           let source: 'persona' | 'ollama' = 'persona';
 
@@ -174,9 +239,6 @@ export class ExternalFormFiller {
             const res = await resolveQuestion({ ...field, jobUrl: checkpoint.jobUrl, jobContext: { jobTitle, companyName: config.companyName } }, persona);
             answerVal = res.answer;
             source = res.source === 'persona' ? 'persona' : 'ollama';
-
-            if (answerVal && field.label) {
-            }
           }
 
           if (answerVal) {
@@ -210,37 +272,7 @@ export class ExternalFormFiller {
         }
       }
 
-      // 3. Check for Resume upload input (hidden or visible) or dropzone on current step
-      const hasUploadZone = await view.executeJavaScript(`
-        (() => {
-          const fileInputs = Array.from(document.querySelectorAll('input[type="file"]'));
-          const candidateInput = fileInputs.find((el) => {
-            if (el.disabled) return false;
-            if (el.files && el.files.length > 0) return false;
-            const desc = ((el.name || '') + ' ' + (el.id || '') + ' ' + (el.getAttribute('aria-label') || '') + ' ' + (el.accept || '')).toLowerCase();
-            return !/photo|avatar|headshot/i.test(desc);
-          }) || fileInputs.find((el) => !el.disabled && (!el.files || el.files.length === 0));
-          if (candidateInput) return true;
-          const dropzone = document.querySelector('.dropzone, [data-dropzone="true"], [data-automation-id*="file-upload"]');
-          if (!dropzone) return false;
-          const rect = dropzone.getBoundingClientRect ? dropzone.getBoundingClientRect() : { width: 0, height: 0 };
-          return rect.width > 0 || rect.height > 0 || dropzone.offsetParent !== null;
-        })()
-      `).catch(() => false);
-
-      if (hasUploadZone) {
-        liveTelemetry.emit({
-          type: 'click',
-          title: 'Uploading candidate resume to external ATS',
-          status: 'running',
-        });
-        const uploadRes = await attachResumeFile(view, undefined, persona.fullName);
-        if (uploadRes.success) {
-          totalFieldsFilled++;
-        }
-      }
-
-      // 4. Pre-flight question audit (ensure required fields aren't missing or invalid)
+      // 3. Audit & Resolve Missing Required Questions (including Rare Personal Questions)
       let audit = await auditFormFields(view);
       const missingGender = classified.find(field => field.required && !field.currentValue
         && isGenderQuestion(`${field.contextHint || ''} ${field.label || field.name}`)
@@ -303,12 +335,38 @@ export class ExternalFormFiller {
       }
 
       if (!audit.ready) {
-        const error = `Application needs your input: ${audit.missingRequired.join(', ') || audit.errors.join(', ') || 'required questions remain unanswered'}.`;
         const pendingFields = await scanFormFields(view);
-        checkpoint = { ...checkpoint, phase: 'blocked', step: stepsCount, reason: error, answers: [...verifiedAnswers.values()], pending: pendingFields.filter(field => field.required && (!field.currentValue || field.hasError)).map(field => ({ label: field.label, inputType: field.inputType, options: field.options, error: field.errorMessage })) };
+        const missingFields = pendingFields.filter(field => field.required && (!field.currentValue || field.hasError));
+        const rareMissing = missingFields.find(f => isRarePersonalFactQuestion(f.label || f.name || '', f.inputType));
+        const missingNames = audit.missingRequired.join(', ') || missingFields.map(f => f.label).filter(Boolean).join(', ') || audit.errors.join(', ') || 'required questions remain unanswered';
+        const error = rareMissing
+          ? `Rare question needs your input (${rareMissing.label || 'personal detail'}). Fill it on the visible website and it will be saved automatically for future jobs.`
+          : `Application needs your input: ${missingNames}.`;
+
+        for (const mf of missingFields.slice(0, 5)) {
+          if (mf.label) {
+            unansweredQuestionsStore.recordUnanswered({
+              question: mf.label,
+              jobTitle,
+              companyName: config.companyName,
+              inputType: mf.inputType,
+              options: mf.options,
+              reason: rareMissing ? 'Rare personal detail needed (saved automatically once answered)' : 'Required ATS question needs user input',
+            });
+          }
+        }
+
+        await notifyManualInterventionNeeded({
+          kind: 'rare_question',
+          title: rareMissing ? `Input needed: ${rareMissing.label || 'Personal detail'}` : 'Input needed on filled application',
+          body: `Open Browser to complete ${missingNames} for "${jobTitle}". Your answer will be saved for future applications.`,
+          jobTitle,
+          companyName: config.companyName,
+        });
+
+        checkpoint = { ...checkpoint, phase: 'blocked', step: stepsCount, reason: error, answers: [...verifiedAnswers.values()], pending: missingFields.map(field => ({ label: field.label, inputType: field.inputType, options: field.options, error: field.errorMessage })) };
         await saveCheckpoint(checkpoint);
         recordQuality('blockedForms');
-        liveTelemetry.emit({ type: 'status', title: error, status: 'failed' });
         return { totalFieldsFilled, stepsCount, submitted: false, isConfirmed: false, error };
       }
 
@@ -337,7 +395,13 @@ export class ExternalFormFiller {
         }
         const gate = await this.detectBlockingGate(view);
         if (gate) {
-          liveTelemetry.emit({ type: 'status', title: gate.message, status: 'failed' });
+          await notifyManualInterventionNeeded({
+            kind: gate.kind,
+            title: gate.kind === 'captcha' ? 'CAPTCHA Check Needed' : gate.kind === 'otp' ? 'OTP / Verification Needed' : 'Sign-In Required',
+            body: gate.message,
+            jobTitle,
+            companyName: config.companyName,
+          });
           checkpoint = { ...checkpoint, phase: 'draft', step: stepsCount, answers: [...verifiedAnswers.values()] };
           await saveCheckpoint(checkpoint);
           return {
@@ -350,6 +414,30 @@ export class ExternalFormFiller {
           };
         }
         break;
+      }
+
+      // Check CAPTCHA/OTP right before final Submit click so user sees the already-filled website and solves CAPTCHA cleanly!
+      if (forwardBtn.action === 'submit') {
+        const preSubmitGate = await this.detectBlockingGate(view);
+        if (preSubmitGate && (preSubmitGate.kind === 'captcha' || preSubmitGate.kind === 'otp')) {
+          await notifyManualInterventionNeeded({
+            kind: preSubmitGate.kind,
+            title: preSubmitGate.kind === 'captcha' ? 'Solve CAPTCHA to Submit' : 'Enter Verification Code',
+            body: `Form is filled for "${jobTitle}". ${preSubmitGate.message}`,
+            jobTitle,
+            companyName: config.companyName,
+          });
+          checkpoint = { ...checkpoint, phase: 'draft', step: stepsCount, answers: [...verifiedAnswers.values()] };
+          await saveCheckpoint(checkpoint);
+          return {
+            answers: [...verifiedAnswers.values()],
+            totalFieldsFilled,
+            stepsCount,
+            submitted: false,
+            isConfirmed: false,
+            error: preSubmitGate.message,
+          };
+        }
       }
 
       const forwardText = (forwardBtn.text || forwardBtn.action).trim();
@@ -601,5 +689,34 @@ export class ExternalFormFiller {
       }
     } catch {}
     return null;
+  }
+
+  private isFieldAlreadyFilled(field: ScannedField): boolean {
+    if (field.hasError) return false;
+    const type = (field.inputType || '').toLowerCase();
+    if (type === 'checkbox' || type === 'switch') {
+      return field.currentValue === 'true';
+    }
+    const val = (field.currentValue || '').trim();
+    if (!val || isPlaceholderOption(val)) return false;
+    if (/^(?:yyyy-mm-dd|mm\/dd\/yyyy|dd\/mm\/yyyy|enter\s+.*)$/i.test(val)) return false;
+    return true;
+  }
+
+  private learnUserEnteredAnswers(fields: readonly ScannedField[], persona: PersonaData): void {
+    const bank = QuestionMemoryBank.getInstance();
+    const scoped = getScopedQuestionMemory(persona);
+    for (const field of fields) {
+      const label = (field.label || '').trim();
+      const val = (field.currentValue || '').trim();
+      const type = (field.inputType || '').toLowerCase();
+      if (!label || !val || isPlaceholderOption(val) || /password|file|search|hidden/i.test(type)) continue;
+      if (field.hasError) continue;
+      if (isRarePersonalFactQuestion(label, type) || !field.required) {
+        bank.addOrUpdateEntry(label, val, 'user', 1.0);
+        scoped.addOrUpdateEntry(label, val, 'user', 1.0);
+        unansweredQuestionsStore.markResolved(label, val);
+      }
+    }
   }
 }
