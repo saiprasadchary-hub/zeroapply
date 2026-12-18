@@ -138,8 +138,26 @@ export class ExternalFormFiller {
         }
       }
 
-      // 2. Scan Form Fields on current step
-      const fields = await clarifyVisualFields(view, await scanFormFields(view));
+      // 2. Scan Form Fields on current step (navigating directly into cross-origin ATS iframe if top page has 0 fields)
+      let fields = await clarifyVisualFields(view, await scanFormFields(view));
+      if (fields.length === 0 && stepsCount === 1) {
+        const embeddedAtsUrl = await this.findEmbeddedAtsIframeUrl(view);
+        if (embeddedAtsUrl) {
+          liveTelemetry.emit({
+            type: 'think',
+            title: 'Opening embedded ATS application frame directly',
+            status: 'running',
+          });
+          if (typeof view.loadURL === 'function') {
+            await view.loadURL(embeddedAtsUrl).catch(() => {});
+          } else {
+            await view.executeJavaScript(`location.href = ${JSON.stringify(embeddedAtsUrl)}`).catch(() => {});
+          }
+          await new Promise((r) => setTimeout(r, 1800));
+          await ensureVisualCursor(view).catch(() => {});
+          fields = await clarifyVisualFields(view, await scanFormFields(view));
+        }
+      }
       const classified = classifyFields(fields, persona);
 
       processTracker.recordFormStep(stepsCount, `External Step ${stepsCount}`, classified.length);
@@ -192,11 +210,21 @@ export class ExternalFormFiller {
         }
       }
 
-      // 3. Check for Resume upload input or dropzone on current step
+      // 3. Check for Resume upload input (hidden or visible) or dropzone on current step
       const hasUploadZone = await view.executeJavaScript(`
         (() => {
-          const up = document.querySelector('input[type="file"], .dropzone, [data-dropzone="true"], [data-automation-id*="file-upload"]');
-          return !!(up && up.offsetParent !== null);
+          const fileInputs = Array.from(document.querySelectorAll('input[type="file"]'));
+          const candidateInput = fileInputs.find((el) => {
+            if (el.disabled) return false;
+            if (el.files && el.files.length > 0) return false;
+            const desc = ((el.name || '') + ' ' + (el.id || '') + ' ' + (el.getAttribute('aria-label') || '') + ' ' + (el.accept || '')).toLowerCase();
+            return !/photo|avatar|headshot/i.test(desc);
+          }) || fileInputs.find((el) => !el.disabled && (!el.files || el.files.length === 0));
+          if (candidateInput) return true;
+          const dropzone = document.querySelector('.dropzone, [data-dropzone="true"], [data-automation-id*="file-upload"]');
+          if (!dropzone) return false;
+          const rect = dropzone.getBoundingClientRect ? dropzone.getBoundingClientRect() : { width: 0, height: 0 };
+          return rect.width > 0 || rect.height > 0 || dropzone.offsetParent !== null;
         })()
       `).catch(() => false);
 
@@ -305,6 +333,21 @@ export class ExternalFormFiller {
         if (postCheck.isConfirmed) {
           submitted = true;
           isConfirmed = true;
+          break;
+        }
+        const gate = await this.detectBlockingGate(view);
+        if (gate) {
+          liveTelemetry.emit({ type: 'status', title: gate.message, status: 'failed' });
+          checkpoint = { ...checkpoint, phase: 'draft', step: stepsCount, answers: [...verifiedAnswers.values()] };
+          await saveCheckpoint(checkpoint);
+          return {
+            answers: [...verifiedAnswers.values()],
+            totalFieldsFilled,
+            stepsCount,
+            submitted: false,
+            isConfirmed: false,
+            error: gate.message,
+          };
         }
         break;
       }
@@ -469,5 +512,94 @@ export class ExternalFormFiller {
     } catch {}
 
     return { exists: false, action: 'none', text: '', selector: '', disabled: false };
+  }
+
+  /**
+   * Detects a cross-origin ATS iframe embed (Greenhouse, Lever, Ashby, Workable, etc.)
+   * so we can load the application frame directly when top-level DOM has 0 fields.
+   */
+  private async findEmbeddedAtsIframeUrl(view: any): Promise<string | null> {
+    const script = `
+      (() => {
+        const frames = Array.from(document.querySelectorAll('iframe[src]'));
+        const atsDomainPattern = /greenhouse\\.io|lever\\.co|ashbyhq\\.com|smartrecruiters\\.com|workable\\.com|bamboohr\\.com|jobvite\\.com|icims\\.com|myworkdayjobs\\.com|taleo\\.net|successfactors|paylocity|rippling\\.com|pinpointhq\\.com|recruitee\\.com|teamtailor\\.com/i;
+        const trackingPattern = /ns1p\\.net|demdex|rubicon|doubleclick|adnxs|adsystem|visitor|analytics|pixel|ads\\.|recaptcha|hcaptcha|turnstile|googletagmanager/i;
+        for (const frame of frames) {
+          const src = (frame.src || frame.getAttribute('src') || '').trim();
+          if (!/^https?:\\/\\//i.test(src) || trackingPattern.test(src)) continue;
+          const meta = ((frame.id || '') + ' ' + (frame.name || '') + ' ' + (frame.title || '')).toLowerCase();
+          if (atsDomainPattern.test(src) || /apply|application|job|career|form|greenhouse|lever|ashby|workable/i.test(meta)) {
+            return src;
+          }
+        }
+        return null;
+      })()
+    `;
+    try {
+      const result = await view.executeJavaScript(script);
+      if (typeof result === 'string' && /^https?:\/\//i.test(result)) {
+        return result;
+      }
+    } catch {}
+    return null;
+  }
+
+  /**
+   * Detects CAPTCHA, OTP/email verification, or account login walls on external ATS pages
+   * so Auto-Apply pauses cleanly and lets the user complete verification and resume.
+   */
+  private async detectBlockingGate(view: any): Promise<{ kind: 'captcha' | 'otp' | 'login'; message: string } | null> {
+    const script = `
+      (() => {
+        const isVisible = (el) => {
+          if (!el) return false;
+          const r = el.getBoundingClientRect ? el.getBoundingClientRect() : { width: 0, height: 0 };
+          return r.width > 0 && r.height > 0;
+        };
+        const text = (document.body?.innerText || '').slice(0, 3500);
+        const hasCaptcha = Boolean(
+          Array.from(document.querySelectorAll('iframe[src*="recaptcha"], iframe[src*="hcaptcha"], iframe[src*="turnstile"], .g-recaptcha, .cf-turnstile, .h-captcha')).find(isVisible)
+          || /verify you are human|complete the captcha|i am not a robot|security verification required/i.test(text)
+        );
+        if (hasCaptcha) {
+          return {
+            kind: 'captcha',
+            message: 'External portal requires human CAPTCHA verification. Complete it in the browser, then resume.'
+          };
+        }
+        const hasOtp = Boolean(
+          document.querySelector('input[autocomplete="one-time-code"]')
+          || /enter verification code|one-time passcode|enter otp|two-factor authentication|check your email for.*code|security code sent/i.test(text)
+        );
+        if (hasOtp) {
+          return {
+            kind: 'otp',
+            message: 'External portal is waiting for an OTP or email verification code. Enter it in the browser, then resume.'
+          };
+        }
+        const hasPasswordInput = Boolean(Array.from(document.querySelectorAll('input[type="password"]')).find(isVisible));
+        const hasAuthHeading = /sign in to|create an account|create your account|log in to apply|already have an account/i.test(text);
+        if (hasPasswordInput || hasAuthHeading) {
+          return {
+            kind: 'login',
+            message: 'External ATS requires account sign-in or creation. Sign in inside the browser tab, then resume.'
+          };
+        }
+        return { kind: 'none', message: '' };
+      })()
+    `;
+    try {
+      const res = await view.executeJavaScript(script);
+      if (
+        res
+        && typeof res === 'object'
+        && (res.kind === 'captcha' || res.kind === 'otp' || res.kind === 'login')
+        && typeof res.message === 'string'
+        && res.message.length > 0
+      ) {
+        return { kind: res.kind, message: res.message };
+      }
+    } catch {}
+    return null;
   }
 }

@@ -44,13 +44,20 @@ const linkedinNormalUrl = buildSearchUrl('linkedin', mockPersona.targetRoles, mo
 assert.ok(linkedinNormalUrl.includes('linkedin.com/jobs/search'));
 assert.ok(!linkedinNormalUrl.includes('f_AL=true'), 'Should omit Easy Apply filter parameter in normal mode');
 
+const linkedinBothUrl = buildSearchUrl('linkedin', mockPersona.targetRoles, mockPersona.location, mockPersona.workPreference, 'both');
+assert.ok(linkedinBothUrl.includes('linkedin.com/jobs/search'));
+assert.ok(!linkedinBothUrl.includes('f_AL=true'), 'Should omit Easy Apply filter parameter in both mode so Easy + Normal jobs load');
+
 const indeedEasyUrl = buildSearchUrl('indeed', mockPersona.targetRoles, mockPersona.location, mockPersona.workPreference, 'easy');
 assert.ok(indeedEasyUrl.includes('sc=0kf%3Aattr%28DS3S6%29%3B'), 'Indeed should include easily apply filter in easy mode');
 
 const indeedNormalUrl = buildSearchUrl('indeed', mockPersona.targetRoles, mockPersona.location, mockPersona.workPreference, 'normal');
 assert.ok(!indeedNormalUrl.includes('sc=0kf%3Aattr%28DS3S6%29%3B'), 'Indeed should omit easily apply filter in normal mode');
 
-console.log('✅ buildSearchUrl correctly formats search URLs based on Easy Apply vs Normal Apply selection.');
+const indeedBothUrl = buildSearchUrl('indeed', mockPersona.targetRoles, mockPersona.location, mockPersona.workPreference, 'both');
+assert.ok(!indeedBothUrl.includes('sc=0kf%3Aattr%28DS3S6%29%3B'), 'Indeed should omit easily apply filter in both mode');
+
+console.log('✅ buildSearchUrl correctly formats search URLs based on Easy Apply, Normal Apply, and Both selection.');
 
 console.log('--- TEST 2: pageAnalyzer filters out search filter buttons ---');
 // Mock webview representing a LinkedIn search page with filter buttons

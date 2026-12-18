@@ -1,6 +1,6 @@
 export type PersonaTone = 'Confident' | 'Minimalist' | 'Detailed';
 export type WorkLocation = 'Remote' | 'Hybrid' | 'On-site';
-export type ApplyMode = 'easy' | 'normal';
+export type ApplyMode = 'easy' | 'normal' | 'both';
 import type { BrowserMode } from '../browserSelect/types';
 
 export interface ProfessionalReference {

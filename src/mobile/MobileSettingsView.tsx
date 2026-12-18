@@ -1130,6 +1130,7 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
               >
                 <option value="easy">Easy Apply</option>
                 <option value="normal">Normal Apply</option>
+                <option value="both">Both (Easy + Normal)</option>
               </select>
             </label>
           </div>

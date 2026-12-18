@@ -53,7 +53,7 @@ export function buildSearchUrl(
   targetRoles?: string[] | string,
   location = '',
   workPreference: 'Remote' | 'On-site' | 'Hybrid' = 'Remote',
-  applyMode: 'easy' | 'normal' | boolean = 'easy'
+  applyMode: 'easy' | 'normal' | 'both' | boolean = 'easy'
 ): string {
   const role = normalizeRoleKeyword(targetRoles);
   const { queryLocation, isRemote } = parseLocationStats(location, workPreference);
@@ -96,7 +96,7 @@ export function buildSearchUrl(
     case 'testbed':
     case 'clone-linkedin':
     case 'clone inkdin': {
-      const modeParam = isEasyApply ? '?mode=easy' : '?mode=normal';
+      const modeParam = applyMode === 'both' ? '?mode=both' : isEasyApply ? '?mode=easy' : '?mode=normal';
       return `http://localhost:5173/clone-linkedin/index.html${modeParam}`;
     }
 
@@ -116,7 +116,7 @@ export async function searchAndNavigate(
   targetRoles: string[] | string,
   location = '',
   workPreference: 'Remote' | 'On-site' | 'Hybrid' = 'Remote',
-  applyMode: 'easy' | 'normal' | boolean = 'easy'
+  applyMode: 'easy' | 'normal' | 'both' | boolean = 'easy'
 ): Promise<string> {
   const url = buildSearchUrl(platform, targetRoles, location, workPreference, applyMode);
   if (view) {

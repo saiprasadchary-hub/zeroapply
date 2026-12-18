@@ -1233,16 +1233,18 @@ export const PersonaForm: React.FC<PersonaFormProps> = ({
                   </h3>
                   <p className="text-[11px] text-zinc-500">
                     {persona.applyMode === 'normal'
-                      ? 'Searches & applies to standard company job postings'
-                      : 'Searches & applies to in-platform Easy Apply postings'}
+                      ? 'Applies only to external company site postings (skips Easy Apply)'
+                      : persona.applyMode === 'both'
+                      ? 'Applies to both Easy Apply & external company site postings'
+                      : 'Applies only to in-platform Easy Apply postings'}
                   </p>
                 </div>
               </div>
             </div>
 
-            {/* Application Mode Selection: Easy Apply vs Normal Apply */}
+            {/* Application Mode Selection: Easy Apply vs Normal Apply vs Both */}
             <div className="pt-2 border-t border-zinc-100">
-              <div className="grid grid-cols-2 gap-2.5">
+              <div className="grid grid-cols-3 gap-2">
                 <button
                   type="button"
                   id="select-easy-apply"
@@ -1250,7 +1252,7 @@ export const PersonaForm: React.FC<PersonaFormProps> = ({
                     handleInputChange('applyMode', 'easy');
                     onSaveToast('Switched to Easy Apply mode');
                   }}
-                  className={`p-3 rounded-xl border text-center transition-all cursor-pointer flex items-center justify-center gap-2 ${
+                  className={`p-3 rounded-xl border text-center transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
                     (persona.applyMode || 'easy') === 'easy'
                       ? 'bg-cyan-50/70 border-cyan-500 ring-2 ring-cyan-500/20 shadow-xs text-cyan-950 font-bold'
                       : 'bg-white border-zinc-200 hover:border-zinc-300 hover:bg-zinc-50/50 text-zinc-700 font-semibold'
@@ -1267,7 +1269,7 @@ export const PersonaForm: React.FC<PersonaFormProps> = ({
                     handleInputChange('applyMode', 'normal');
                     onSaveToast('Switched to Normal Apply mode');
                   }}
-                  className={`p-3 rounded-xl border text-center transition-all cursor-pointer flex items-center justify-center gap-2 ${
+                  className={`p-3 rounded-xl border text-center transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
                     persona.applyMode === 'normal'
                       ? 'bg-cyan-50/70 border-cyan-500 ring-2 ring-cyan-500/20 shadow-xs text-cyan-950 font-bold'
                       : 'bg-white border-zinc-200 hover:border-zinc-300 hover:bg-zinc-50/50 text-zinc-700 font-semibold'
@@ -1275,6 +1277,23 @@ export const PersonaForm: React.FC<PersonaFormProps> = ({
                 >
                   <ExternalLink size={15} className={persona.applyMode === 'normal' ? 'text-cyan-700' : 'text-zinc-400'} />
                   <span className="text-xs">Normal Apply</span>
+                </button>
+
+                <button
+                  type="button"
+                  id="select-both-apply"
+                  onClick={() => {
+                    handleInputChange('applyMode', 'both');
+                    onSaveToast('Switched to Both (Easy + Normal) mode');
+                  }}
+                  className={`p-3 rounded-xl border text-center transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+                    persona.applyMode === 'both'
+                      ? 'bg-cyan-50/70 border-cyan-500 ring-2 ring-cyan-500/20 shadow-xs text-cyan-950 font-bold'
+                      : 'bg-white border-zinc-200 hover:border-zinc-300 hover:bg-zinc-50/50 text-zinc-700 font-semibold'
+                  }`}
+                >
+                  <Sparkles size={15} className={persona.applyMode === 'both' ? 'text-cyan-700' : 'text-zinc-400'} />
+                  <span className="text-xs">Both</span>
                 </button>
               </div>
             </div>

@@ -24,7 +24,14 @@ import { isAutoScrollJobsEnabled } from '../../settings/settingsManager';
 
 import type { WebviewTarget } from '../domScanner/injectedScanner';
 
-interface JobCardMetadata { index: number; title: string; company: string; isApplied: boolean; url?: string }
+interface JobCardMetadata {
+  index: number;
+  title: string;
+  company: string;
+  isApplied: boolean;
+  isEasyApplyCard?: boolean;
+  url?: string;
+}
 interface ApplyTriggerResult { status: string; url?: string }
 
 export const MAX_APPLICATIONS_PER_RUN = 50;
@@ -108,9 +115,13 @@ export class AutoApplyEngine {
     this.stopReason = null;
     let appliedCount = 0;
     const effectiveSubmit = allowSubmit;
+    const activeApplyMode: 'easy' | 'normal' | 'both' =
+      persona.applyMode === 'easy' || persona.applyMode === 'normal' || persona.applyMode === 'both'
+        ? persona.applyMode
+        : 'both';
     const batchLimit = Math.max(1, options.maxJobs ?? persona.applicationLimit ?? 5);
-    this.notifyStatus(`Starting Auto-Apply on ${platformLabel}... (Batch Limit: ${batchLimit} jobs, submit=${effectiveSubmit})`);
-    this.notifyLog(`AutoApplyEngine started for ${platformLabel} (Batch Limit: ${batchLimit} jobs max, Daily Quota: ${dailyQuotaManager.getRemainingQuota()} remaining)`, 'info');
+    this.notifyStatus(`Starting Auto-Apply on ${platformLabel} (${activeApplyMode} mode)... (Batch Limit: ${batchLimit} jobs, submit=${effectiveSubmit})`);
+    this.notifyLog(`AutoApplyEngine started for ${platformLabel} (Mode: ${activeApplyMode}, Batch Limit: ${batchLimit} jobs max, Daily Quota: ${dailyQuotaManager.getRemainingQuota()} remaining)`, 'info');
 
     try {
       if (!view || typeof view.executeJavaScript !== 'function') {
@@ -199,13 +210,16 @@ export class AutoApplyEngine {
           });
 
           return cards.map((c, i) => {
-            const lines = (c.innerText || c.textContent || '').split('\\n').map(line => line.trim()).filter(Boolean);
+            const cardText = c.innerText || c.textContent || '';
+            const lines = cardText.split('\\n').map(line => line.trim()).filter(Boolean);
             const title = c.querySelector('.job-card__title, .job-card-list__title, .base-search-card__title, h2, h3, a[href*="/jobs/view/"], [role="heading"]')?.textContent?.trim() || lines[0]?.replace(/^Selected,? */i, '') || ('Job ' + (i + 1));
             const company = c.querySelector('.job-card__company, .company-name, [class*="company"], .job-card-container__company-name, .job-card-container__primary-description')?.textContent?.trim() || lines[1] || '';
-            const isApplied = /(^|[^a-z])applied([^a-z]|$)/i.test(c.innerText || c.textContent || '');
+            const isApplied = /(^|[^a-z])applied([^a-z]|$)/i.test(cardText);
+            const isEasyApplyCard = /(?:easy|in|simply)\\s*apply/i.test(cardText)
+              || Boolean(c.querySelector('[aria-label*="Easy Apply" i], .job-card-container__apply-method, [data-test-easy-apply-badge]'));
             const id = c.getAttribute('componentkey')?.match(/[0-9]+$/)?.[0] || c.getAttribute('data-occludable-job-id') || c.getAttribute('data-job-id');
             const url = (c.matches('a[href*="/jobs/view/"]') ? c.href : '') || c.querySelector('a[href*="/jobs/view/"]')?.href || (id ? 'https://www.linkedin.com/jobs/view/' + id + '/' : c.querySelector('a[href]')?.href || '');
-            return { index: i, title, company, isApplied, url };
+            return { index: i, title, company, isApplied, isEasyApplyCard, url };
           });
         })()
       `;
@@ -262,6 +276,10 @@ export class AutoApplyEngine {
           );
           if (isCardAlreadyApplied) {
             this.notifyLog(`Job ${cardIndex + 1}/${totalCards} (${cardMeta.title}) already applied. Moving to next job...`, 'info');
+            continue;
+          }
+          if (activeApplyMode === 'normal' && cardMeta?.isEasyApplyCard) {
+            this.notifyLog(`Job ${cardIndex + 1}/${totalCards} (${cardMeta.title}) is Easy Apply and Apply Mode is Normal Apply. Skipping...`, 'info');
             continue;
           }
 
@@ -352,6 +370,39 @@ export class AutoApplyEngine {
 
           // Check for Easy Apply or External Apply button
           await ensureVisualCursor(view);
+          const applySelector = 'button.jobs-apply-button, .jobs-s-apply button, .jobs-s-apply a, button[aria-label^="Easy Apply to " i], button#main-easy-apply-btn, a.jobs-apply-button, button[data-za-apply-btn], [data-control-name="jobdetails_topcard_inapply"], [aria-label*="Apply on company" i], .jobs-apply-button--top-card button, .jobs-apply-button--top-card a, [data-view-name="job-apply-button"] button, [data-view-name="job-apply-button"] a';
+          const inspectApplyTypeScript = `
+            (() => {
+              try {
+                const roots = [document];
+                for (let r = 0; r < roots.length; r++) for (const element of roots[r].querySelectorAll('*')) if (element.shadowRoot) roots.push(element.shadowRoot);
+                const deepQuery = (selector) => roots.map(root => root.querySelector(selector)).find(Boolean);
+                const detailPane = deepQuery('.scaffold-layout__detail, .jobs-search__job-details, .job-view-layout, .jobs-details, .jobs-details__main-content, [data-job-details="true"], .jobs-description__container') || document;
+                let btn = detailPane.querySelector(${JSON.stringify(applySelector)}) || deepQuery(${JSON.stringify(applySelector)});
+                if (!btn) btn = roots.flatMap(root => Array.from(root.querySelectorAll('button, a[href], [role="button"]'))).find(candidate => {
+                  const text = (candidate.textContent || '').trim();
+                  const label = candidate.getAttribute('aria-label') || '';
+                  return /^(?:easy\\s*apply|apply(?:\\s+now|\\s+externally|\\s+on\\s+company(?:\\s+site|\\s+website)?)?)$/i.test(text)
+                    && !/filter|saved|sign\\s*in/i.test(label + ' ' + text)
+                    && !candidate.closest('[role="toolbar"], [role="radiogroup"], [componentkey^="job-card-component-ref-"], nav, header')
+                    && candidate.getClientRects().length > 0;
+                });
+                if (!btn || btn.disabled) return 'none';
+                const text = (btn.textContent || btn.getAttribute('aria-label') || '').trim();
+                return /easy\\s*apply|in\\s*apply/i.test(text) ? 'easy' : 'external';
+              } catch {
+                return 'none';
+              }
+            })()
+          `;
+          if (activeApplyMode !== 'both') {
+            const detectedApplyKind = await view.executeJavaScript<'easy' | 'external' | 'none'>(inspectApplyTypeScript).catch(() => 'none');
+            if ((activeApplyMode === 'normal' && detectedApplyKind === 'easy') || (activeApplyMode === 'easy' && detectedApplyKind === 'external')) {
+              this.notifyLog(`Skipping "${cardMeta?.title || 'Job'}": Apply button (${detectedApplyKind}) does not match "${activeApplyMode}" mode.`, 'info');
+              continue;
+            }
+          }
+
           const openModalScript = `
             (async function() {
               try {
@@ -361,22 +412,23 @@ export class AutoApplyEngine {
                 const detailPane = deepQuery(
                   '.scaffold-layout__detail, .jobs-search__job-details, .job-view-layout, .jobs-details, .jobs-details__main-content, [data-job-details="true"], .jobs-description__container'
                 ) || document;
-                let btn = detailPane.querySelector(
-                  'button.jobs-apply-button, .jobs-s-apply button, button[aria-label^="Easy Apply to " i], button#main-easy-apply-btn, a.jobs-apply-button, button[data-za-apply-btn], .jobs-apply-button--top-card button, [data-view-name="job-apply-button"] button'
-                );
+                const applySelector = 'button.jobs-apply-button, .jobs-s-apply button, .jobs-s-apply a, button[aria-label^="Easy Apply to " i], button#main-easy-apply-btn, a.jobs-apply-button, button[data-za-apply-btn], [data-control-name="jobdetails_topcard_inapply"], [aria-label*="Apply on company" i], .jobs-apply-button--top-card button, .jobs-apply-button--top-card a, [data-view-name="job-apply-button"] button, [data-view-name="job-apply-button"] a';
+                let btn = detailPane.querySelector(applySelector);
                 if (!btn) {
-                  btn = deepQuery(
-                    'button.jobs-apply-button, .jobs-s-apply button, button[aria-label^="Easy Apply to " i], button#main-easy-apply-btn, a.jobs-apply-button, button[data-za-apply-btn], [data-view-name="job-apply-button"] button'
-                  );
+                  btn = deepQuery(applySelector);
                 }
-                if (!btn) btn = roots.flatMap(root => Array.from(root.querySelectorAll('button, [role="button"]'))).find(candidate => {
+                if (!btn) btn = roots.flatMap(root => Array.from(root.querySelectorAll('button, a[href], [role="button"]'))).find(candidate => {
                   const text = (candidate.textContent || '').trim();
                   const label = candidate.getAttribute('aria-label') || '';
-                  return /^easy\\s*apply$/i.test(text) && !/filter/i.test(label) && !candidate.closest('[role="toolbar"], [role="radiogroup"], [componentkey^="job-card-component-ref-"]') && candidate.getClientRects().length > 0;
+                  return /^(?:easy\\s*apply|apply(?:\\s+now|\\s+externally|\\s+on\\s+company(?:\\s+site|\\s+website)?)?)$/i.test(text)
+                    && !/filter|saved|sign\\s*in/i.test(label + ' ' + text)
+                    && !candidate.closest('[role="toolbar"], [role="radiogroup"], [componentkey^="job-card-component-ref-"], nav, header')
+                    && candidate.getClientRects().length > 0;
                 });
                 if (btn && !btn.disabled) {
                   const text = (btn.textContent || btn.getAttribute('aria-label') || '').trim();
-                  if (/easy\\s*apply|in\\s*apply/i.test(text)) {
+                  const isEasy = /easy\\s*apply|in\\s*apply/i.test(text);
+                  if (isEasy) {
                     if (window.__zeroapplyCursor && typeof window.__zeroapplyCursor.clickElement === 'function') {
                       await window.__zeroapplyCursor.clickElement(btn, 'AI: Click "Easy Apply"');
                     } else {
@@ -425,6 +477,11 @@ export class AutoApplyEngine {
           let modalStatus = await view.executeJavaScript<ApplyTriggerResult>(openModalScript).catch((): ApplyTriggerResult => ({ status: 'none' }));
           let statusType = modalStatus?.status || modalStatus;
 
+          if (statusType === 'skipped_wrong_mode') {
+            this.notifyLog(`Skipping "${cardMeta?.title || 'Job'}": Apply button does not match "${activeApplyMode}" mode.`, 'info');
+            continue;
+          }
+
           if (statusType === 'easy_apply_triggered') {
             processTracker.recordTabOpened('modal');
             if (platformLabel.toLowerCase().includes('linkedin')) {
@@ -454,6 +511,10 @@ export class AutoApplyEngine {
               await uncheckLinkedInFollowCompany(view);
             }
           } else if (statusType === 'external_apply') {
+            if (activeApplyMode === 'easy') {
+              this.notifyLog(`Skipping "${cardMeta?.title || 'Job'}": external application ignored while Apply Mode is Easy Apply.`, 'info');
+              continue;
+            }
             if (platformLabel.toLowerCase().includes('linkedin')) {
               await handleLinkedInJobSafetyReminder(view);
             }
@@ -789,8 +850,8 @@ export class AutoApplyEngine {
             try {
               const roots = [document];
               for (let r = 0; r < roots.length; r++) for (const element of roots[r].querySelectorAll('*')) if (element.shadowRoot) roots.push(element.shadowRoot);
-              let btn = roots.map(root => root.querySelector('button.jobs-apply-button, button[aria-label^="Easy Apply to " i], button#main-easy-apply-btn, a.jobs-apply-button, .jobs-s-apply button, button[data-za-apply-btn]')).find(Boolean);
-              if (!btn) btn = roots.flatMap(root => Array.from(root.querySelectorAll('button, [role="button"]'))).find(candidate => /^easy\\s*apply$/i.test((candidate.textContent || '').trim()) && !/filter/i.test(candidate.getAttribute('aria-label') || '') && !candidate.closest('[role="toolbar"], [role="radiogroup"], [componentkey^="job-card-component-ref-"]') && candidate.getClientRects().length > 0);
+              let btn = roots.map(root => root.querySelector('button.jobs-apply-button, button[aria-label^="Easy Apply to " i], button#main-easy-apply-btn, a.jobs-apply-button, .jobs-s-apply button, .jobs-s-apply a, button[data-za-apply-btn], [data-control-name="jobdetails_topcard_inapply"], [aria-label*="Apply on company" i]')).find(Boolean);
+              if (!btn) btn = roots.flatMap(root => Array.from(root.querySelectorAll('button, a[href], [role="button"]'))).find(candidate => /^(?:easy\\s*apply|apply(?:\\s+now|\\s+externally|\\s+on\\s+company(?:\\s+site|\\s+website)?)?)$/i.test((candidate.textContent || '').trim()) && !/filter|saved|sign\\s*in/i.test((candidate.getAttribute('aria-label') || '') + ' ' + (candidate.textContent || '')) && !candidate.closest('[role="toolbar"], [role="radiogroup"], [componentkey^="job-card-component-ref-"], nav, header') && candidate.getClientRects().length > 0);
               if (btn && !btn.disabled) {
                 const text = (btn.textContent || btn.getAttribute('aria-label') || '').trim();
                 if (/easy\\s*apply|in\\s*apply/i.test(text)) {
@@ -811,8 +872,8 @@ export class AutoApplyEngine {
                 } catch(e) {}
 
                 const link = btn.closest('a')?.href || (btn.tagName === 'A' ? btn.href : '') || btn.getAttribute('data-href') || '';
-                if (window.__zeroapplyCursor) {
-                  await window.__zeroapplyCursor.clickElement('button.jobs-apply-button, a.jobs-apply-button', 'AI: Click "Apply" (External)');
+                if (window.__zeroapplyCursor && typeof window.__zeroapplyCursor.clickElement === 'function') {
+                  await window.__zeroapplyCursor.clickElement(btn, 'AI: Click "Apply" (External)');
                 } else {
                   btn.click();
                 }
@@ -824,6 +885,25 @@ export class AutoApplyEngine {
             }
           })()
         `;
+
+        if (activeApplyMode !== 'both') {
+          const singleKind = await view.executeJavaScript<'easy' | 'external' | 'none'>(`
+            (() => {
+              const roots = [document];
+              for (let r = 0; r < roots.length; r++) for (const element of roots[r].querySelectorAll('*')) if (element.shadowRoot) roots.push(element.shadowRoot);
+              let btn = roots.map(root => root.querySelector('button.jobs-apply-button, button[aria-label^="Easy Apply to " i], button#main-easy-apply-btn, a.jobs-apply-button, .jobs-s-apply button, .jobs-s-apply a, button[data-za-apply-btn], [data-control-name="jobdetails_topcard_inapply"], [aria-label*="Apply on company" i]')).find(Boolean);
+              if (!btn) btn = roots.flatMap(root => Array.from(root.querySelectorAll('button, a[href], [role="button"]'))).find(candidate => /^(?:easy\\s*apply|apply(?:\\s+now|\\s+externally|\\s+on\\s+company(?:\\s+site|\\s+website)?)?)$/i.test((candidate.textContent || '').trim()) && !/filter|saved|sign\\s*in/i.test((candidate.getAttribute('aria-label') || '') + ' ' + (candidate.textContent || '')) && !candidate.closest('[role="toolbar"], [role="radiogroup"], [componentkey^="job-card-component-ref-"], nav, header') && candidate.getClientRects().length > 0);
+              if (!btn || btn.disabled) return 'none';
+              const text = (btn.textContent || btn.getAttribute('aria-label') || '').trim();
+              return /easy\\s*apply|in\\s*apply/i.test(text) ? 'easy' : 'external';
+            })()
+          `).catch(() => 'none');
+          if ((activeApplyMode === 'normal' && singleKind === 'easy') || (activeApplyMode === 'easy' && singleKind === 'external')) {
+            this.notifyStatus(`Skipped "${singleJobTitle}": Apply Mode is set to ${activeApplyMode}.`);
+            this.notifyLog(`Skipped "${singleJobTitle}" because its apply button (${singleKind}) does not match "${activeApplyMode}" mode.`, 'info');
+            return;
+          }
+        }
 
         const applyResult = await view.executeJavaScript<ApplyTriggerResult>(singleApplyScript).catch((): ApplyTriggerResult => ({ status: 'none' }));
 

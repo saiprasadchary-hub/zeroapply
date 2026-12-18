@@ -113,19 +113,18 @@ export const INJECTED_SCANNER_SCRIPT = `
           getAllElementsInScope(root.shadowRoot, list);
         }
 
-        // Traverse Accessible IFrame Document (strictly ignoring third-party tracking/ad iframes like ns1p, demdex, visitor API)
+        // Traverse Accessible IFrame Document (including same-origin srcdoc/inline iframes, ignoring tracking/ad frames)
         if (root.tagName && root.tagName.toLowerCase() === 'iframe') {
           try {
             const src = (root.src || (root.getAttribute && root.getAttribute('src')) || '').toLowerCase();
             if (
-              !src ||
-              src === 'about:blank' ||
-              /ns1p\.net|demdex|rubicon|doubleclick|adnxs|adsystem|visitor|analytics|pixel|ads\./i.test(src)
+              src &&
+              /ns1p\.net|demdex|rubicon|doubleclick|adnxs|adsystem|visitor|analytics|pixel|ads\.|googletagmanager|doubleverify|scorecardresearch/i.test(src)
             ) {
               return;
             }
             const frameDoc = root.contentDocument;
-            if (frameDoc && frameDoc.body) {
+            if (frameDoc && frameDoc.body && frameDoc.body.children && frameDoc.body.children.length > 0) {
               getAllElementsInScope(frameDoc.body, list);
             }
           } catch (e) {

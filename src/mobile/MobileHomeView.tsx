@@ -1116,11 +1116,13 @@ export const MobileHomeView: React.FC<MobileHomeViewProps> = ({
               </h2>
               <p className="text-[11px] text-slate-600">
                 {persona.applyMode === 'normal'
-                  ? 'Searches & applies to external portal / company site postings'
-                  : 'Searches & applies to in-platform Easy Apply postings'}
+                  ? 'Applies only to external company site postings (skips Easy Apply)'
+                  : persona.applyMode === 'both'
+                  ? 'Applies to all jobs: both Easy Apply & external company sites'
+                  : 'Applies only to in-platform Easy Apply postings'}
               </p>
-              <div className="grid grid-cols-2 gap-1.5">
-                {(['easy', 'normal'] as ApplyMode[]).map((mode) => (
+              <div className="grid grid-cols-3 gap-1.5">
+                {(['easy', 'normal', 'both'] as ApplyMode[]).map((mode) => (
                   <button
                     key={mode}
                     type="button"
@@ -1130,7 +1132,7 @@ export const MobileHomeView: React.FC<MobileHomeViewProps> = ({
                       : 'bg-white/75 text-slate-700 border-slate-300'
                       }`}
                   >
-                    {mode === 'easy' ? 'Easy Apply' : 'Normal Apply'}
+                    {mode === 'easy' ? 'Easy Apply' : mode === 'normal' ? 'Normal Apply' : 'Both'}
                   </button>
                 ))}
               </div>

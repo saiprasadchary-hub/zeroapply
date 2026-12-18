@@ -3,12 +3,12 @@ import { initWebLlmEngine, stopEmbeddedModel, subscribeWebLlmState } from '../sr
 import { AutomationRecoveryPanel } from '../src/components/AutomationRecoveryPanel';
 import { canonicalJobUrl } from '../src/agent/workflow/automationStore';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { 
-  ArrowLeft, 
-  ArrowRight, 
-  Globe, 
-  Lock, 
-  RotateCw, 
+import {
+  ArrowLeft,
+  ArrowRight,
+  Globe,
+  Lock,
+  RotateCw,
   ExternalLink,
   ShieldCheck,
   Sparkles,
@@ -325,7 +325,7 @@ function isPostLoginFeedLanding(url: string): boolean {
     if (h.includes('unstop.com')) {
       return p === '/' || p.startsWith('/dashboard');
     }
-  } catch {}
+  } catch { }
   return false;
 }
 
@@ -401,7 +401,7 @@ const BrowserWebview: React.FC<BrowserWebviewProps> = ({
         try {
           const host = new URL(targetUrl).hostname.toLowerCase();
           if (host.includes('cs.ns1p.net') || host.endsWith('.ns1p.net')) return;
-        } catch {}
+        } catch { }
         callbacksRef.current.onNavigate(tab.id, targetUrl);
       }
     };
@@ -418,9 +418,9 @@ const BrowserWebview: React.FC<BrowserWebviewProps> = ({
           if (!host.includes('cs.ns1p.net') && !host.endsWith('.ns1p.net')) {
             callbacksRef.current.onNavigate(tab.id, currentUrl);
           }
-        } catch {}
+        } catch { }
       }
-      void cursorSyncAll(view).catch(() => {});
+      void cursorSyncAll(view).catch(() => { });
     };
     const handleStartLoading = (event: { isMainFrame?: boolean; isInPlace?: boolean }): void => {
       if (event.isMainFrame === true && !event.isInPlace) {
@@ -447,7 +447,7 @@ const BrowserWebview: React.FC<BrowserWebviewProps> = ({
     const handleDomReady = () => {
       callbacksRef.current.onLoading(tab.id, false);
       callbacksRef.current.onReady(tab.id, view);
-      void cursorSyncAll(view).catch(() => {});
+      void cursorSyncAll(view).catch(() => { });
     };
     const handleIpc = (event: { channel?: string; args?: unknown[] }) => callbacksRef.current.onIpcMessage(tab.id, event);
     const handleNewWindow = (event: { url?: string }) => {
@@ -494,7 +494,7 @@ const BrowserWebview: React.FC<BrowserWebviewProps> = ({
     requestedUrl.current = tab.loadUrl;
     try {
       view.src = tab.loadUrl;
-    } catch {}
+    } catch { }
   }, [tab.loadUrl]);
 
   return (
@@ -618,7 +618,7 @@ const AndroidNativeWebView: React.FC<{
         void plugin.executeJavaScript({
           tabId: tab.id,
           code: `document.documentElement.style.zoom = ${JSON.stringify(String(clamped))};`,
-        }).catch(() => {});
+        }).catch(() => { });
       },
       stop: () => plugin.stop({ tabId: tab.id }),
       canGoBack: () => stateRef.current.canGoBack,
@@ -637,8 +637,8 @@ const AndroidNativeWebView: React.FC<{
           return res.resultJson;
         }
       },
-      addEventListener: () => {},
-      removeEventListener: () => {},
+      addEventListener: () => { },
+      removeEventListener: () => { },
     };
 
     callbacksRef.current.onReady(tab.id, adapter);
@@ -689,10 +689,10 @@ const AndroidNativeWebView: React.FC<{
 
     return () => {
       callbacksRef.current.onReady(tab.id, null);
-      void plugin.destroyTab?.({ tabId: tab.id }).catch(() => {});
+      void plugin.destroyTab?.({ tabId: tab.id }).catch(() => { });
       for (const h of handles) {
         if (typeof (h as any).then === 'function') {
-          void (h as Promise<{ remove: () => Promise<void> }>).then((resolved) => resolved.remove()).catch(() => {});
+          void (h as Promise<{ remove: () => Promise<void> }>).then((resolved) => resolved.remove()).catch(() => { });
         } else if (typeof (h as any).remove === 'function') {
           (h as { remove: () => void }).remove();
         }
@@ -795,10 +795,10 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
         const stored = getSavedResumeFileFromStorage();
         const b64 = stored?.base64 || stored?.base64Data || '';
         if (stored?.name && b64 && !b64.startsWith('data:application/pdf;base64,JVBERi0xLjQKJcTl')) {
-          void plugin.saveResumeFile?.({ fileName: stored.name, base64Data: b64 }).catch(() => {});
+          void plugin.saveResumeFile?.({ fileName: stored.name, base64Data: b64 }).catch(() => { });
         }
       })
-      .catch(() => {});
+      .catch(() => { });
   }, [isAndroidNativeBrowser]);
   const [findOpen, setFindOpen] = useState(false);
   const [findQuery, setFindQuery] = useState('');
@@ -873,7 +873,7 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
       .then((res) => {
         if (res && typeof res === 'object') setSessionStatus(res);
       })
-      .catch(() => {});
+      .catch(() => { });
   }, []);
 
   useEffect(() => {
@@ -882,7 +882,7 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
     }
   }, [isAndroidNativeBrowser, browserTabVisible, refreshSessionStatus]);
   useEffect(() => {
-    void window.zeroApply?.setAutoApplyActive?.(isAutoApplying).catch(() => {});
+    void window.zeroApply?.setAutoApplyActive?.(isAutoApplying).catch(() => { });
     const bgPlugin = (
       window as unknown as {
         Capacitor?: {
@@ -899,13 +899,13 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
       void bgPlugin?.startBackgroundService?.({
         title: 'Cosmic Apply AutoApply Active',
         body: 'Applying to jobs in the background',
-      }).catch(() => {});
+      }).catch(() => { });
     } else {
-      void bgPlugin?.stopBackgroundService?.().catch(() => {});
+      void bgPlugin?.stopBackgroundService?.().catch(() => { });
     }
     return () => {
-      void window.zeroApply?.setAutoApplyActive?.(false).catch(() => {});
-      void bgPlugin?.stopBackgroundService?.().catch(() => {});
+      void window.zeroApply?.setAutoApplyActive?.(false).catch(() => { });
+      void bgPlugin?.stopBackgroundService?.().catch(() => { });
     };
   }, [isAutoApplying]);
   const [controlBarVisible, setControlBarVisible] = useState(() => isAgentControlBarEnabled());
@@ -923,7 +923,7 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
     setBrowserMode(mode);
     try {
       PersonaManager.updateActiveProfileData({ browserMode: mode });
-    } catch {}
+    } catch { }
     onSaveToast(
       mode === 'agent'
         ? '🚀 Switched to Real Chrome Agent: Applications run in your persistent Chrome browser with real saved logins.'
@@ -988,12 +988,12 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
 
       for (const view of webviewRefs.current.values()) {
         if (view && typeof view.executeJavaScript === 'function') {
-          void cursorSyncAll(view, syncConfig).catch(() => {});
+          void cursorSyncAll(view, syncConfig).catch(() => { });
         }
       }
 
       if (agentPageRef.current && typeof agentPageRef.current.executeJavaScript === 'function') {
-        void cursorSyncAll(agentPageRef.current, syncConfig).catch(() => {});
+        void cursorSyncAll(agentPageRef.current, syncConfig).catch(() => { });
       }
     };
 
@@ -1091,14 +1091,14 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
       document.removeEventListener('visibilitychange', handleSync);
     };
   }, []);
-  
+
   const [agentContext, setAgentContext] = useState<StateMachineContext>(() =>
     agentEngineRef.current.getStateMachine().getContext()
   );
 
   const actionsRef = useRef<{ handleSearchAndApply: () => Promise<void>; handleAutoFillAndApply: (forceStart?: boolean, target?: EmbeddedStartTarget) => Promise<void> }>({
-    handleSearchAndApply: async () => {},
-    handleAutoFillAndApply: async () => {},
+    handleSearchAndApply: async () => { },
+    handleAutoFillAndApply: async () => { },
   });
   // The agent uses the dedicated persistent Chrome profile.
   const agentPageRef = useRef<ChromeAgentPage | null>(null);
@@ -1111,7 +1111,7 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
     activeTabIdRef.current = activeTabId;
     const view = (browserMode === 'agent' && agentPageRef.current) ? agentPageRef.current : webviewRefs.current.get(activeTabId);
     if (view && typeof view.executeJavaScript === 'function') {
-      void cursorSyncAll(view).catch(() => {});
+      void cursorSyncAll(view).catch(() => { });
     }
   }, [activeTabId, browserMode]);
 
@@ -1133,7 +1133,7 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
       webviewRefs.current.set(tabId, view);
       const tab = tabsRef.current.find((candidate) => candidate.id === tabId);
       if (tab && typeof view.setZoomFactor === 'function') view.setZoomFactor(tab.zoomFactor);
-      void cursorSyncAll(view).catch(() => {});
+      void cursorSyncAll(view).catch(() => { });
     }
     else webviewRefs.current.delete(tabId);
   }, []);
@@ -1155,7 +1155,7 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
       try {
         const curUrl = v?.getURL?.();
         if (curUrl && normalizeForDup(curUrl) === normTarget) return true;
-      } catch {}
+      } catch { }
       return false;
     });
 
@@ -1256,7 +1256,7 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
     const matchingTab = tabsRef.current.find((tab) => {
       const view = webviewRefs.current.get(tab.id);
       let currentUrl = tab.url;
-      try { currentUrl = view?.getURL?.() || currentUrl; } catch {}
+      try { currentUrl = view?.getURL?.() || currentUrl; } catch { }
       return browserNavigationKey(currentUrl) === browserNavigationKey(normalized)
         || browserNavigationKey(tab.loadUrl) === browserNavigationKey(normalized);
     });
@@ -1400,7 +1400,7 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
     try {
       const host = new URL(normalized).hostname.toLowerCase();
       if (host.includes('cs.ns1p.net') || host.endsWith('.ns1p.net')) return;
-    } catch {}
+    } catch { }
 
     const lower = normalized.toLowerCase();
     let detectedPlatform: PlatformId = 'auto';
@@ -1417,13 +1417,13 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
       const cleanTitle = tabsRef.current.find((t) => t.id === tabId)?.title || normalized;
       const filtered = prev.filter((item) => item.url !== normalized);
       const next = [{ url: normalized, title: cleanTitle, visitedAt: Date.now() }, ...filtered].slice(0, 80);
-      try { localStorage.setItem('zeroapply_browser_history_v1', JSON.stringify(next)); } catch {}
+      try { localStorage.setItem('zeroapply_browser_history_v1', JSON.stringify(next)); } catch { }
       return next;
     });
     if (isAndroidNativeBrowser && desktopMode) {
       const view = webviewRefs.current.get(tabId);
       if (view && typeof view.executeJavaScript === 'function') {
-        void view.executeJavaScript(LOCK_PC_VIEWPORT_SCRIPT).catch((): void => {});
+        void view.executeJavaScript(LOCK_PC_VIEWPORT_SCRIPT).catch((): void => { });
       }
     }
 
@@ -1476,12 +1476,12 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
     void view.executeJavaScript(SITE_ACCESS_CHECK_SCRIPT).then((blocked: unknown): void => {
       if (webviewRefs.current.get(tabId) !== view || view.getURL?.() !== checkedUrl) return;
       updateTab(tabId, { accessBlocked: blocked === true });
-    }).catch((): void => {});
+    }).catch((): void => { });
     if (isAndroidNativeBrowser) {
       if (desktopModeRef.current) {
-        void view.executeJavaScript(LOCK_PC_VIEWPORT_SCRIPT).catch((): void => {});
+        void view.executeJavaScript(LOCK_PC_VIEWPORT_SCRIPT).catch((): void => { });
       }
-      void view.executeJavaScript(WEBVIEW_LIGHT_DARK_CSS_POLYFILL).catch((): void => {});
+      void view.executeJavaScript(WEBVIEW_LIGHT_DARK_CSS_POLYFILL).catch((): void => { });
       refreshSessionStatus();
     }
   }, [updateTab, isAndroidNativeBrowser, refreshSessionStatus]);
@@ -1674,7 +1674,7 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
       });
       onSaveToast(`🚀 Real Chrome stopped: ${message.slice(0, 180)}`);
     } finally {
-      if (action !== 'search') await stopEmbeddedModel().catch(() => {});
+      if (action !== 'search') await stopEmbeddedModel().catch(() => { });
       agentActionInFlightRef.current = false;
       isAutoApplyingRef.current = false;
       setIsAutoApplying(false);
@@ -1696,8 +1696,8 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
     const effectiveMode = isAndroidNativeBrowser
       ? 'own'
       : browserMode === 'agent' || normalizeBrowserMode(persona.browserMode) === 'agent'
-      ? 'agent'
-      : 'own';
+        ? 'agent'
+        : 'own';
     if (effectiveMode === 'agent') {
       void runAgentAction(action, platform);
       return;
@@ -1713,7 +1713,7 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
       const startupTabId = activeTabIdRef.current;
       const currentView = webviewRefs.current.get(startupTabId);
       let currentUrl = '';
-      try { currentUrl = currentView?.getURL?.() || ''; } catch {}
+      try { currentUrl = currentView?.getURL?.() || ''; } catch { }
       const reusePage = matchesStartupDestination(currentUrl, searchUrl);
       // The src attribute can still contain the search URL after an in-page job navigation.
       // Repeating that search must navigate again even when the React loadUrl prop is unchanged.
@@ -1726,7 +1726,7 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
         platform,
         url: searchUrl,
         ...(reusePage ? {} : { loadUrl: searchUrl }),
-        title: `${platformLabel} Jobs (${persona.applyMode === 'normal' ? 'Normal' : 'Easy Apply'}): ${roleKeyword}`,
+        title: `${platformLabel} Jobs (${persona.applyMode === 'normal' ? 'Normal' : persona.applyMode === 'both' ? 'Both' : 'Easy Apply'}): ${roleKeyword}`,
         loading: !reusePage,
         error: undefined,
       });
@@ -1769,7 +1769,7 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
             if (isCurrent()) onSaveToast(error instanceof Error ? error.message : 'AutoApply could not start.');
           } finally {
             if (lastHandledActionTimeRef.current === sessionTime) {
-              await stopEmbeddedModel().catch(() => {});
+              await stopEmbeddedModel().catch(() => { });
               isAutoApplyingRef.current = false;
               setIsAutoApplying(false);
             }
@@ -1791,15 +1791,15 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
       setAgentContext(ctx);
       if (onGlobalLog && ctx.lastMessage) {
         const now = new Date();
-        const timestamp = now.getHours().toString().padStart(2, '0') + ':' + 
-                          now.getMinutes().toString().padStart(2, '0') + ':' + 
-                          now.getSeconds().toString().padStart(2, '0');
-        
+        const timestamp = now.getHours().toString().padStart(2, '0') + ':' +
+          now.getMinutes().toString().padStart(2, '0') + ':' +
+          now.getSeconds().toString().padStart(2, '0');
+
         let type: 'info' | 'success' | 'error' | 'warning' = 'info';
         if (ctx.currentState === 'ERROR') type = 'error';
         else if (ctx.currentState === 'SUBMITTED' || ctx.currentState === 'REVIEW_READY' || ctx.currentState === 'VERIFYING') type = 'success';
         else if (ctx.currentState === 'SCANNING') type = 'warning';
-        
+
         onGlobalLog({
           id: Math.random().toString(36).substring(2, 9),
           timestamp,
@@ -1995,8 +1995,8 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
     const script = deltaY === 'top'
       ? `window.scrollTo({ top: 0, behavior: 'smooth' })`
       : deltaY === 'bottom'
-      ? `window.scrollTo({ top: document.body.scrollHeight || 99999, behavior: 'smooth' })`
-      : `(() => {
+        ? `window.scrollTo({ top: document.body.scrollHeight || 99999, behavior: 'smooth' })`
+        : `(() => {
           const scrollTarget = Array.from(document.querySelectorAll(
             '.jobs-search-results-list, .scaffold-layout__list-detail-inner, [role="dialog"], .jobs-easy-apply-modal, [data-view-name="job-search-results-list"]'
           )).find(el => el && el.scrollHeight > el.clientHeight);
@@ -2006,7 +2006,7 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
             window.scrollBy({ top: ${deltaY}, behavior: 'smooth' });
           }
         })()`;
-    view.executeJavaScript(script).catch(() => {});
+    view.executeJavaScript(script).catch(() => { });
   }, []);
 
   const printActivePage = async () => {
@@ -2106,9 +2106,9 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
         void getNativeBrowserPlugin()?.setAutomationLock?.({
           freezeTouch: freezeBrowserOnAutoApply,
           suppressKeyboard: true,
-        }).catch(() => {});
+        }).catch(() => { });
       }
-      await initWebLlmEngine('browser-start').catch(() => {});
+      await initWebLlmEngine('browser-start').catch(() => { });
       onSaveToast(`⚡ Scanning page and auto-filling fields on ${isRealChrome ? 'Real Chrome' : 'In-App Browser'} with local Qwen 2.5 LLM...`);
       const result = await agentEngineRef.current.autoFillCurrentPage(view, persona, platformLabel);
       if (result.success) {
@@ -2121,7 +2121,7 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
       onSaveToast(`Autofill stopped: ${msg}`);
     } finally {
       if (isAndroidNativeBrowser && !isAutoApplyingRef.current) {
-        void getNativeBrowserPlugin()?.setAutomationLock?.({ freezeTouch: false, suppressKeyboard: false }).catch(() => {});
+        void getNativeBrowserPlugin()?.setAutomationLock?.({ freezeTouch: false, suppressKeyboard: false }).catch(() => { });
       }
     }
   };
@@ -2145,9 +2145,9 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
         void getNativeBrowserPlugin()?.setAutomationLock?.({
           freezeTouch: freezeBrowserOnAutoApply,
           suppressKeyboard: true,
-        }).catch(() => {});
+        }).catch(() => { });
       }
-      await initWebLlmEngine('browser-start').catch(() => {});
+      await initWebLlmEngine('browser-start').catch(() => { });
       onSaveToast(`Advancing to next application step on ${isRealChrome ? 'Real Chrome' : 'In-App Browser'}...`);
       await agentEngineRef.current.advanceNextStep(view, persona);
       onSaveToast(agentEngineRef.current.getStateMachine().getContext().thought);
@@ -2158,7 +2158,7 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
       manualStepInFlightRef.current = false;
       setIsAdvancing(false);
       if (isAndroidNativeBrowser && !isAutoApplyingRef.current) {
-        void getNativeBrowserPlugin()?.setAutomationLock?.({ freezeTouch: false, suppressKeyboard: false }).catch(() => {});
+        void getNativeBrowserPlugin()?.setAutomationLock?.({ freezeTouch: false, suppressKeyboard: false }).catch(() => { });
       }
     }
   };
@@ -2212,9 +2212,9 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
     agentActionInFlightRef.current = false;
     setIsAutoApplying(false);
     if (isAndroidNativeBrowser) {
-      void getNativeBrowserPlugin()?.setAutomationLock?.({ freezeTouch: false, suppressKeyboard: false }).catch(() => {});
+      void getNativeBrowserPlugin()?.setAutomationLock?.({ freezeTouch: false, suppressKeyboard: false }).catch(() => { });
     }
-    await stopEmbeddedModel().catch(() => {});
+    await stopEmbeddedModel().catch(() => { });
     if (showToast) onSaveToast('Auto-Apply stopped.');
   }, [isAndroidNativeBrowser, onSaveToast]);
 
@@ -2236,7 +2236,7 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
     void plugin?.setAutomationLock?.({
       freezeTouch: isAutoApplying && freezeBrowserOnAutoApply,
       suppressKeyboard: isAutoApplying,
-    }).catch(() => {});
+    }).catch(() => { });
   }, [isAndroidNativeBrowser, isAutoApplying, freezeBrowserOnAutoApply]);
 
   useEffect(() => {
@@ -2263,13 +2263,13 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
     const effectiveMode = isAndroidNativeBrowser
       ? 'own'
       : browserMode === 'agent' || normalizeBrowserMode(persona.browserMode) === 'agent'
-      ? 'agent'
-      : 'own';
+        ? 'agent'
+        : 'own';
     if (!startupTarget && effectiveMode === 'agent') {
       await runAgentAction('autoApply', requestedPlatform);
       return;
     }
-    
+
     isAutoApplyingRef.current = true;
     setIsAutoApplying(true);
     const targetTabId = startupTarget?.tabId || activeTabIdRef.current;
@@ -2278,10 +2278,10 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
       void plugin?.setAutomationLock?.({
         freezeTouch: freezeBrowserOnAutoApply,
         suppressKeyboard: true,
-      }).catch(() => {});
+      }).catch(() => { });
       if (!desktopModeRef.current && targetTabId) {
         setDesktopMode(true);
-        void plugin?.setDesktopMode?.({ tabId: targetTabId, desktop: true }).catch(() => {});
+        void plugin?.setDesktopMode?.({ tabId: targetTabId, desktop: true }).catch(() => { });
       }
     }
     let view = webviewRefs.current.get(targetTabId);
@@ -2293,14 +2293,14 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
       }
     }
     if (!view) {
-      await stopEmbeddedModel().catch(() => {});
+      await stopEmbeddedModel().catch(() => { });
       isAutoApplyingRef.current = false;
       setIsAutoApplying(false);
       onSaveToast('The active browser tab is still loading. Please try again in a moment.');
       return;
     }
     const platformLabel = PLATFORMS.find((p) => p.id === requestedPlatform)?.label || requestedPlatform;
-    
+
     try {
       await initWebLlmEngine('browser-start');
       if (!isAutoApplyingRef.current) return;
@@ -2363,7 +2363,7 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
       onSaveToast(`Auto-Apply stopped safely: ${message.slice(0, 160)}. Review the page before retrying.`);
     } finally {
       if (autoApplyRunIdRef.current === runId) {
-        await stopEmbeddedModel().catch(() => {});
+        await stopEmbeddedModel().catch(() => { });
         isAutoApplyingRef.current = false;
         setIsAutoApplying(false);
       }
@@ -2376,7 +2376,7 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
     standardFormsEngineRef.current.stop();
     // React's initial cleanup must not cancel the desktop's local AI startup.
     if (isAutoApplyingRef.current || agentActionInFlightRef.current) {
-      void stopEmbeddedModel().catch(() => {});
+      void stopEmbeddedModel().catch(() => { });
     }
   }, []);
 
@@ -2398,7 +2398,7 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
   try {
     const parsed = new URL(address);
     displayHost = parsed.hostname.replace(/^www\./, '');
-  } catch {}
+  } catch { }
 
   const isLoginFocus = isAuthLoginUrl(activeUrl);
   const activePlatformSignedIn = isAndroidNativeBrowser ? sessionStatus[selectedPlatform] : undefined;
@@ -2455,11 +2455,10 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
           {tabs.map((tab) => (
             <div
               key={tab.id}
-              className={`group min-w-[150px] max-w-[230px] h-8 rounded-t-xl border border-b-0 flex items-center gap-2 pl-3 pr-1 transition-colors ${
-                tab.id === activeTabId
-                  ? 'bg-[#F1F5F9] border-zinc-300 text-zinc-900'
-                  : 'bg-transparent border-transparent text-zinc-600 hover:bg-white/60'
-              }`}
+              className={`group min-w-[150px] max-w-[230px] h-8 rounded-t-xl border border-b-0 flex items-center gap-2 pl-3 pr-1 transition-colors ${tab.id === activeTabId
+                ? 'bg-[#F1F5F9] border-zinc-300 text-zinc-900'
+                : 'bg-transparent border-transparent text-zinc-600 hover:bg-white/60'
+                }`}
             >
               <button
                 type="button"
@@ -2499,10 +2498,10 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
             <Plus size={16} />
           </button>
         </div>
-        
+
         {/* High-Tech Cockpit Address & Portal Bar */}
         <div className="bg-[#F1F5F9] border-b border-zinc-200/90 px-2 sm:px-3 py-2 flex items-center justify-between gap-1.5 sm:gap-2.5 shrink-0 shadow-2xs relative">
-          
+
           {/* Navigation Controls */}
           <div className="flex items-center gap-0.5 sm:gap-1 text-zinc-600">
             <button
@@ -2625,11 +2624,10 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
 
             {isAndroidNativeBrowser && typeof activePlatformSignedIn === 'boolean' && (
               <span
-                className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold border ${
-                  activePlatformSignedIn
-                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                    : 'bg-amber-50 text-amber-800 border-amber-200'
-                }`}
+                className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold border ${activePlatformSignedIn
+                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                  : 'bg-amber-50 text-amber-800 border-amber-200'
+                  }`}
                 title={activePlatformSignedIn ? 'Active login session detected in browser cookies' : 'Sign in to enable AutoApply on this portal'}
               >
                 <span className={`h-1.5 w-1.5 rounded-full ${activePlatformSignedIn ? 'bg-emerald-500' : 'bg-amber-500'}`} />
@@ -2723,7 +2721,7 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
                         ? bookmarks.filter((b) => b.url !== curUrl)
                         : [{ url: curUrl, title: activeTab?.title || curUrl, savedAt: Date.now() }, ...bookmarks].slice(0, 60);
                       setBookmarks(next);
-                      try { localStorage.setItem('zeroapply_browser_bookmarks_v1', JSON.stringify(next)); } catch {}
+                      try { localStorage.setItem('zeroapply_browser_bookmarks_v1', JSON.stringify(next)); } catch { }
                       setBrowserMenuOpen(false);
                     }}
                     className="w-full flex items-center justify-between rounded-lg px-3 py-2 text-left hover:bg-zinc-100"
@@ -2751,7 +2749,7 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
                     onClick={() => {
                       const curUrl = activeTab?.url || address;
                       if (curUrl && navigator.clipboard?.writeText) {
-                        void navigator.clipboard.writeText(curUrl).catch(() => {});
+                        void navigator.clipboard.writeText(curUrl).catch(() => { });
                       }
                       setCopiedUrl(true);
                       setTimeout(() => setCopiedUrl(false), 1500);
@@ -2770,14 +2768,14 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
                       if (isAndroidNativeBrowser) {
                         const plugin = getNativeBrowserPlugin();
                         if (plugin?.shareUrl && activeTab?.id) {
-                          void plugin.shareUrl({ tabId: activeTab.id, url: curUrl, title: curTitle }).catch(() => {});
+                          void plugin.shareUrl({ tabId: activeTab.id, url: curUrl, title: curTitle }).catch(() => { });
                           return;
                         }
                       }
                       if (curUrl && typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
-                        void navigator.share({ title: curTitle, url: curUrl }).catch(() => {});
+                        void navigator.share({ title: curTitle, url: curUrl }).catch(() => { });
                       } else if (curUrl && navigator.clipboard?.writeText) {
-                        void navigator.clipboard.writeText(curUrl).catch(() => {});
+                        void navigator.clipboard.writeText(curUrl).catch(() => { });
                         onSaveToast('Page link copied');
                       }
                     }}
@@ -2794,7 +2792,7 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
                           setDesktopMode(next);
                           const plugin = getNativeBrowserPlugin();
                           if (plugin?.setDesktopMode && activeTab?.id) {
-                            void plugin.setDesktopMode({ tabId: activeTab.id, desktop: next }).catch(() => {});
+                            void plugin.setDesktopMode({ tabId: activeTab.id, desktop: next }).catch(() => { });
                           }
                           setBrowserMenuOpen(false);
                         }}
@@ -2810,7 +2808,7 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
                         onClick={() => {
                           const plugin = getNativeBrowserPlugin();
                           if (plugin?.openExternal && activeTab?.id) {
-                            void plugin.openExternal({ tabId: activeTab.id, url: activeTab.url || address }).catch(() => {});
+                            void plugin.openExternal({ tabId: activeTab.id, url: activeTab.url || address }).catch(() => { });
                           }
                           setBrowserMenuOpen(false);
                         }}
@@ -2826,7 +2824,7 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
                             setSessionStatus({});
                             void plugin.clearCookies({ tabId: activeTab.id, reload: true })
                               .then(() => refreshSessionStatus())
-                              .catch(() => {});
+                              .catch(() => { });
                           }
                           setBrowserMenuOpen(false);
                         }}
@@ -2849,9 +2847,8 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
                     className="w-full flex items-center justify-between rounded-lg px-3 py-2 text-left hover:bg-zinc-100 cursor-pointer"
                   >
                     <span>Agent Control Bar</span>
-                    <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded font-mono ${
-                      controlBarVisible ? 'bg-cyan-100 text-cyan-800' : 'bg-zinc-100 text-zinc-500'
-                    }`}>
+                    <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded font-mono ${controlBarVisible ? 'bg-cyan-100 text-cyan-800' : 'bg-zinc-100 text-zinc-500'
+                      }`}>
                       {controlBarVisible ? 'VISIBLE' : 'HIDDEN'}
                     </span>
                   </button>
@@ -3005,7 +3002,7 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
                     type="button"
                     onClick={() => {
                       setBrowserHistory([]);
-                      try { localStorage.removeItem('zeroapply_browser_history_v1'); } catch {}
+                      try { localStorage.removeItem('zeroapply_browser_history_v1'); } catch { }
                     }}
                     className="text-[11px] font-semibold text-rose-600 hover:underline"
                   >
@@ -3045,7 +3042,7 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
                         onClick={() => {
                           const next = bookmarks.filter((item) => item.url !== b.url);
                           setBookmarks(next);
-                          try { localStorage.setItem('zeroapply_browser_bookmarks_v1', JSON.stringify(next)); } catch {}
+                          try { localStorage.setItem('zeroapply_browser_bookmarks_v1', JSON.stringify(next)); } catch { }
                         }}
                         className="p-1 text-zinc-400 hover:text-rose-600"
                         aria-label="Remove bookmark"
@@ -3082,7 +3079,7 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
         {/* Webview Content */}
         <div className="flex-1 bg-white min-h-0 relative overflow-hidden">
           {/* Real-time God-Level Agent HUD Overlay */}
-          
+
           {isElectron ? (
             tabs.map((tab) => (
               <BrowserWebview
@@ -3130,7 +3127,7 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
               <p className="text-sm text-zinc-500 mt-1 max-w-md">
                 In Web Browser mode. Launch directly or open in Electron desktop container for embedded sign-in persistence.
               </p>
-              
+
               <div className="mt-6 flex flex-wrap justify-center gap-3">
                 <a
                   href={activeUrl}
