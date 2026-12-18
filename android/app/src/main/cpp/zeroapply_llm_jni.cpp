@@ -25,9 +25,9 @@ std::atomic<int> g_last_ttft_ms{0};
 std::atomic<int> g_last_tok_per_sec_x10{0};
 std::atomic<int> g_last_gen_tokens{0};
 
-constexpr int kContextSize = 2048;
+constexpr int kContextSize = 3072;
 constexpr int kBatchSize = 512;
-constexpr int kMaxPromptTokens = 1400;
+constexpr int kMaxPromptTokens = 2200;
 constexpr int kStreamCoalesceTokens = 4;
 constexpr int kStreamCoalesceMs = 28;
 
@@ -244,8 +244,20 @@ bool prepareAndDecodePrompt(
     tokens.resize(n_prompt);
 
     if (static_cast<int>(tokens.size()) > kMaxPromptTokens) {
-        // Keep the latest tail of long prompts so active question & options remain intact
-        tokens.erase(tokens.begin(), tokens.end() - kMaxPromptTokens);
+        // Preserve the leading ChatML system turn (rules + persona identity) while keeping the latest tail (question + options).
+        int preservePrefix = 0;
+        const std::string turnBoundary = "<|im_end|>\n<|im_start|>user\n";
+        size_t boundaryPos = prompt.find(turnBoundary);
+        if (boundaryPos != std::string::npos && prompt.rfind("<|im_start|>system", 0) == 0) {
+            std::string sysBlock = prompt.substr(0, boundaryPos + turnBoundary.size());
+            std::vector<llama_token> sysTokens(1024);
+            int nSys = llama_tokenize(outVocab, sysBlock.c_str(), static_cast<int>(sysBlock.size()), sysTokens.data(), static_cast<int>(sysTokens.size()), true, true);
+            if (nSys > 0 && nSys < kMaxPromptTokens - 256) {
+                preservePrefix = nSys;
+            }
+        }
+        int tailBudget = kMaxPromptTokens - preservePrefix;
+        tokens.erase(tokens.begin() + preservePrefix, tokens.end() - tailBudget);
     }
 
     // Reuse KV cache for any shared system/conversation prefix so turns skip re-evaluating shared tokens

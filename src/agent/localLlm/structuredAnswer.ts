@@ -8,21 +8,44 @@ export function answerSchema(fieldId: string): Record<string, unknown> {
   }, required: ['fieldId', 'status', 'answer', 'selectedOption', 'evidence'] };
 }
 
+/** Extracts a JSON object body from raw or markdown-fenced LLM output. */
+export function extractJsonObjectText(raw: string): string {
+  const withoutThink = raw.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+  const unfenced = withoutThink.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+  if (unfenced.startsWith('{') && unfenced.endsWith('}')) return unfenced;
+  const start = unfenced.indexOf('{');
+  const end = unfenced.lastIndexOf('}');
+  return start >= 0 && end > start ? unfenced.slice(start, end + 1) : '';
+}
+
 /** Schema compliance establishes shape; evidence and field validation remain separate. */
 export function validateStructuredAnswer(raw: string, fieldId: string, field: AnswerField, applicantEvidence: string): { answer: string; evidence: string[]; error?: string } {
   const fail = (error: string): { answer: string; evidence: string[]; error: string } => ({ answer: '', evidence: [], error });
+  const jsonText = extractJsonObjectText(raw);
+  if (!jsonText) return fail('Local AI returned invalid JSON.');
   let parsed: unknown;
-  try { parsed = JSON.parse(raw); } catch { return fail('Local AI returned invalid JSON.'); }
+  try { parsed = JSON.parse(jsonText); } catch { return fail('Local AI returned invalid JSON.'); }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return fail('Invalid answer envelope.');
   const value = parsed as Record<string, unknown>;
   if (value.fieldId !== fieldId || !['answered', 'missing'].includes(String(value.status)) || typeof value.answer !== 'string' || typeof value.selectedOption !== 'string' || !Array.isArray(value.evidence)) return fail('Answer envelope does not match this question.');
   if (value.status === 'missing') return fail('Applicant information is missing.');
-  const normalize = (text: string): string => text.replace(/\s+/g, ' ').trim().toLowerCase();
+  const normalize = (text: string): string => text.replace(/[^\p{L}\p{N}.+%@-]+/gu, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
+  const normalizedEvidencePool = normalize(applicantEvidence);
   const evidence = value.evidence.filter((quote): quote is string => typeof quote === 'string' && quote.trim().length >= 3);
-  if (!evidence.length || evidence.length !== value.evidence.length || !evidence.every(quote => normalize(applicantEvidence).includes(normalize(quote)))) return fail('Answer has no verifiable applicant evidence.');
+  if (!evidence.length || evidence.length !== value.evidence.length || !evidence.every(quote => normalizedEvidencePool.includes(normalize(quote)))) return fail('Answer has no verifiable applicant evidence.');
   const options = field.options || [];
-  if (options.length && (!options.includes(value.selectedOption) || value.answer !== value.selectedOption)) return fail('Answer is not an exact available option.');
-  if (!options.length && value.selectedOption) return fail('Unexpected selected option for an open field.');
-  const answer = formatFieldAnswer(value.answer, field);
+  let candidateAnswer = value.answer.trim();
+  if (options.length) {
+    const selected = value.selectedOption.trim();
+    if (!selected && candidateAnswer) return fail('Answer is not an exact available option.');
+    const matchedOpt = options.find((opt) => opt === selected) || options.find((opt) => normalize(opt) === normalize(selected));
+    if (!matchedOpt || (candidateAnswer && normalize(candidateAnswer) !== normalize(matchedOpt))) {
+      return fail('Answer is not an exact available option.');
+    }
+    candidateAnswer = matchedOpt;
+  } else if (value.selectedOption) {
+    return fail('Unexpected selected option for an open field.');
+  }
+  const answer = formatFieldAnswer(candidateAnswer, field);
   return answer ? { answer, evidence } : fail('Answer does not match the field format.');
 }

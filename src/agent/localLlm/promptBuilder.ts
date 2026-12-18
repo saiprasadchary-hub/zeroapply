@@ -72,30 +72,31 @@ If an open-ended personal question cannot be answered from the profile facts, ou
   if (persona.joiningDate) parts.push(`- My Earliest Joining Date: ${persona.joiningDate}`);
   if (persona.lastWorkingDate) parts.push(`- My Last Working Date: ${persona.lastWorkingDate}`);
   if (persona.currentCtcLpa !== undefined) parts.push(`- My Current Compensation: ${persona.currentCtcLpa} LPA`);
-  for (const [section, content] of Object.entries(persona.resumeChunks || {}).slice(0, 8)) {
+  for (const [section, content] of Object.entries(persona.resumeChunks || {}).slice(0, 4)) {
     if (content && !['summary', 'experience', 'skills', 'projects'].includes(section)) {
-      parts.push(`- Resume ${section}: ${clip(content, 250)}`);
+      parts.push(`- Resume ${section}: ${clip(content, 180)}`);
     }
   }
-  if (input.helperText) parts.push(`FIELD HELP: ${clip(input.helperText, 400)}`);
-  if (input.contextHint) parts.push(`SURROUNDING FIELD CONTEXT: ${clip(input.contextHint, 400)}`);
   if (persona.education) {
-    parts.push(`- My Education & University: ${clip(persona.education, 400)}`);
+    parts.push(`- My Education & University: ${clip(persona.education, 350)}`);
   }
   if (persona.experienceSummary || persona.resumeChunks?.summary) {
-    parts.push(`- My Profile Summary: ${clip(persona.experienceSummary || persona.resumeChunks?.summary || '', 400)}`);
+    parts.push(`- My Profile Summary: ${clip(persona.experienceSummary || persona.resumeChunks?.summary || '', 350)}`);
   }
   if (persona.resumeChunks?.experience) {
-    parts.push(`- My Professional & Internship Experience: ${clip(persona.resumeChunks.experience, 700)}`);
+    parts.push(`- My Professional & Internship Experience: ${clip(persona.resumeChunks.experience, 550)}`);
   }
   if (persona.resumeChunks?.skills) {
-    parts.push(`- My Technical Skills: ${clip(persona.resumeChunks.skills, 400)}`);
+    parts.push(`- My Technical Skills: ${clip(persona.resumeChunks.skills, 350)}`);
   }
   if (persona.resumeChunks?.projects) {
-    parts.push(`- My Projects & Code Repositories: ${clip(persona.resumeChunks.projects, 700)}`);
+    parts.push(`- My Projects & Code Repositories: ${clip(persona.resumeChunks.projects, 550)}`);
   }
+  const hasStructuredSections = Boolean(
+    persona.resumeChunks?.experience || persona.resumeChunks?.projects || persona.resumeChunks?.skills || resumeContext?.trim()
+  );
   if (persona.resumeText) {
-    parts.push(`- My Complete Resume Text:\n${clip(persona.resumeText, 2500)}`);
+    parts.push(`- My Complete Resume Text:\n${clip(persona.resumeText, hasStructuredSections ? 900 : 1800)}`);
   }
   const savedQaEntries = Object.entries(persona.verifiedScreeningAnswers || {}).filter(
     ([q, a]) => q.trim() && String(a || '').trim() && !/password|secret|token|ssn|aadhaar|pan\b/i.test(q)
@@ -115,9 +116,17 @@ If an open-ended personal question cannot be answered from the profile facts, ou
       jobContext.jobTitle ? `- Position: ${jobContext.jobTitle}` : '',
       jobContext.companyName ? `- Company: ${jobContext.companyName}` : '',
       jobContext.skillsRequired?.length ? `- Desired Skills: ${jobContext.skillsRequired.slice(0, 8).join(', ')}` : '',
-      jobContext.jobSummary ? `- Job Overview: ${clip(jobContext.jobSummary, 500)}` : ''
+      jobContext.jobSummary ? `- Job Overview: ${clip(jobContext.jobSummary, 450)}` : ''
     );
   }
+
+  // Keep all per-field dynamic context after the static profile+job prefix so KV cache hits across form fields.
+  if (resumeContext && resumeContext.trim()) {
+    parts.push(`\nRELEVANT RESUME EXCERPTS FROM MY BACKGROUND:\n${clip(resumeContext, 1000)}`);
+  }
+
+  if (input.helperText) parts.push(`FIELD HELP: ${clip(input.helperText, 350)}`);
+  if (input.contextHint) parts.push(`SURROUNDING FIELD CONTEXT: ${clip(input.contextHint, 350)}`);
 
   if (validationError && validationError.trim()) {
     const analysis = analyzeErrorConstraint(validationError);
@@ -127,10 +136,6 @@ If an open-ended personal question cannot be answered from the profile facts, ou
       `SYSTEM CORRECTION GUIDANCE:`,
       `${analysis.guidance}`
     );
-  }
-
-  if (resumeContext && resumeContext.trim()) {
-    parts.push(`\nRELEVANT RESUME EXCERPTS FROM MY BACKGROUND:\n${clip(resumeContext, 1200)}`);
   }
 
   if (options && options.length > 0) {
@@ -145,6 +150,6 @@ If an open-ended personal question cannot be answered from the profile facts, ou
 
   return {
     systemPrompt,
-    userPrompt: parts.join('\n'),
+    userPrompt: parts.filter(Boolean).join('\n'),
   };
 }

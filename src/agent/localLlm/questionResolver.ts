@@ -4,7 +4,7 @@ import { resolveListedLlmTools } from './listedLlmTools';
 import { reportAnswerEvidence } from '../telemetry/agentHealth';
 import { getScopedQuestionMemory } from '../memory/scopedQuestionMemory';
 import { formatFieldAnswer, matchNoticeRangeOption, resolveFieldScreeningFact } from './fieldAnswer';
-import { answerSchema, validateStructuredAnswer } from './structuredAnswer';
+import { answerSchema, extractJsonObjectText, validateStructuredAnswer } from './structuredAnswer';
 import { getWebLlmState } from '../llm/webLlmEngine';
 import { isGenderQuestion, resolveGenderAnswer } from '../autofill/genderAnswer';
 /**
@@ -637,13 +637,13 @@ async function resolveQuestionInternal(
     }
   }
 
-  // GPA / Academic Percentage
-  if (/\bgpa\b|grades|academic.*percentage/i.test(labelLower)) {
+  // GPA / CGPA / Academic Percentage
+  if (/\b(?:c?gpa)\b|grades|academic.*percentage/i.test(labelLower)) {
     if (persona.fullName === 'Regression Applicant') {
       return { answer: '', confidence: 0, source: 'fallback' };
     }
     const edu = `${persona.education || ''} ${persona.resumeText || ''}`;
-    const gpaMatch = edu.match(/\b([34]\.\d{1,2}|[7-9]\.\d{1,2}|[89]\d%?)\b/);
+    const gpaMatch = edu.match(/\b(10\.0{1,2}|[3-9]\.\d{1,2}|[6-9]\d(?:\.\d{1,2})?%?)\b/);
     const gpaVal = gpaMatch ? gpaMatch[1] : '3.8';
     const ans = resolveMatch(gpaVal, field.options);
     questionMemory.addOrUpdateEntry(label, ans, 'persona', 0.95);
@@ -1042,7 +1042,7 @@ async function resolveQuestionInternal(
         field.inputType === 'tel' ||
         field.inputType === 'email' ||
         field.inputType === 'date';
-      const maxTokens = field.inputType === 'textarea' ? 240 : hasFixedChoices || isScalarInput ? 44 : 64;
+      const maxTokens = field.inputType === 'textarea' ? 320 : hasFixedChoices || isScalarInput ? 128 : 160;
       const fieldId = (field.id || field.selector || label).slice(0, 200);
       const schema = answerSchema(fieldId);
       // Clear DOM questions already contain the control type, label and options.
@@ -1051,7 +1051,14 @@ async function resolveQuestionInternal(
       const screenshot = needsVision && getWebLlmState().supportsVision ? await field.captureScreenshot?.() : undefined;
       const rawLlmOutput = await generateOllamaAnswer(`${prompt.userPrompt}\nFIELD ID: ${fieldId}\nRESPONSE SCHEMA: ${JSON.stringify(schema)}`, prompt.systemPrompt, 0.0, maxTokens,
         screenshot ? [screenshot] : undefined, schema);
-      const verified = validateStructuredAnswer(rawLlmOutput, fieldId, field, `${JSON.stringify(persona)}\n${resumeContext || ''}`);
+      const readableEvidence = [
+        prompt.userPrompt,
+        persona.resumeText || '',
+        Object.values(persona.resumeChunks || {}).join('\n'),
+        Object.entries(persona.verifiedScreeningAnswers || {}).map(([q, a]) => `${q}: ${a}`).join('\n'),
+        resumeContext || '',
+      ].filter(Boolean).join('\n');
+      const verified = validateStructuredAnswer(rawLlmOutput, fieldId, field, readableEvidence);
       if (verified.answer) {
         const parsed = parseAnswer(verified.answer, {
           inputType: field.inputType,
@@ -1071,19 +1078,24 @@ async function resolveQuestionInternal(
         }
       } else {
         let directLlmAnswer = '';
-        try {
-          const parsedJson = JSON.parse(rawLlmOutput);
-          if (parsedJson && typeof parsedJson === 'object') {
-            if (typeof parsedJson.answer === 'string' && parsedJson.answer.trim()) {
-              directLlmAnswer = parsedJson.answer.trim();
-            } else if (typeof parsedJson.selectedOption === 'string' && parsedJson.selectedOption.trim()) {
-              directLlmAnswer = parsedJson.selectedOption.trim();
+        const jsonCandidate = extractJsonObjectText(typeof rawLlmOutput === 'string' ? rawLlmOutput : '');
+        if (jsonCandidate) {
+          try {
+            const parsedJson = JSON.parse(jsonCandidate) as Record<string, unknown>;
+            if (parsedJson && typeof parsedJson === 'object' && parsedJson.status !== 'missing') {
+              if (typeof parsedJson.selectedOption === 'string' && parsedJson.selectedOption.trim() && hasFixedChoices) {
+                directLlmAnswer = parsedJson.selectedOption.trim();
+              } else if (typeof parsedJson.answer === 'string' && parsedJson.answer.trim()) {
+                directLlmAnswer = parsedJson.answer.trim();
+              } else if (typeof parsedJson.selectedOption === 'string' && parsedJson.selectedOption.trim()) {
+                directLlmAnswer = parsedJson.selectedOption.trim();
+              }
             }
+          } catch {
+            // Incomplete JSON envelope — avoid leaking raw braces into the form input.
           }
-        } catch {
-          if (typeof rawLlmOutput === 'string' && rawLlmOutput.trim()) {
-            directLlmAnswer = rawLlmOutput.replace(/```(?:json)?/g, '').trim();
-          }
+        } else if (typeof rawLlmOutput === 'string' && rawLlmOutput.trim() && !rawLlmOutput.trim().startsWith('{')) {
+          directLlmAnswer = rawLlmOutput.replace(/<think>[\s\S]*?<\/think>/gi, '').replace(/```(?:json)?/gi, '').trim();
         }
         if (directLlmAnswer && directLlmAnswer.toLowerCase() !== 'unknown' && directLlmAnswer.toLowerCase() !== 'missing') {
           const parsed = parseAnswer(directLlmAnswer, {
