@@ -14,6 +14,7 @@ import android.view.KeyEvent;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
+import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
 import androidx.activity.OnBackPressedCallback;
 import androidx.core.app.ActivityCompat;
@@ -58,6 +59,7 @@ public class MainActivity extends BridgeActivity {
         }
         DownloadNotificationHelper.ensureChannels(this);
         AppUpdaterPlugin.cleanupInstalledUpdateArtifacts(this, false);
+        try { CookieManager.getInstance().setAcceptCookie(true); } catch (Exception ignored) {}
         configureSystemBarsAndInsets();
         NativeAuthPlugin.handleDeepLinkIntent(this, getIntent());
         handleNotificationTapIntent(getIntent());

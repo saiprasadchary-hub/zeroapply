@@ -272,8 +272,8 @@ public class NativeBrowserPlugin extends Plugin {
         // Strip Android WebView markers ("; wv" and "Version/x.y ") while keeping exact Chromium version
         if (!defaultUa.isEmpty()) {
             String cleaned = defaultUa
-                .replace("; wv)", ")")
-                .replace("; wv;", ";")
+                .replaceAll(";\\s*wv\\)", ")")
+                .replaceAll(";\\s*wv;", ";")
                 .replaceFirst("Version/\\d+(?:\\.\\d+)*\\s+", "");
             cachedMobileChromeUa = cleaned;
         } else {
@@ -534,6 +534,19 @@ public class NativeBrowserPlugin extends Plugin {
                         return true;
                     }
                 }
+                Intent parsed = Intent.parseUri(url, Intent.URI_INTENT_SCHEME);
+                if (parsed != null) {
+                    String fallback = parsed.getStringExtra("browser_fallback_url");
+                    if (fallback != null && (fallback.startsWith("http://") || fallback.startsWith("https://"))) {
+                        view.loadUrl(fallback);
+                        return true;
+                    }
+                    String dataStr = parsed.getDataString();
+                    if (dataStr != null && (dataStr.startsWith("http://") || dataStr.startsWith("https://"))) {
+                        view.loadUrl(dataStr);
+                        return true;
+                    }
+                }
             } catch (Exception ignored) {}
             return true;
         }
@@ -742,7 +755,7 @@ public class NativeBrowserPlugin extends Plugin {
 
     private static final String PC_VIEWPORT_LOCK_JS =
         "(function(){try{var h=(location.hostname||'').toLowerCase();"
-        + "var isAuth=h.includes('accounts.google.')||h.includes('apis.google.com')||h.includes('appleid.')||h.includes('login.microsoftonline.')||h.includes('challenges.cloudflare.com')||h.includes('recaptcha.net')||h.includes('hcaptcha.com');"
+        + "var isAuth=h.includes('accounts.google.')||h.includes('accounts.youtube.')||h.includes('myaccount.google.')||h.includes('apis.google.com')||h.includes('gds.google.com')||h.includes('appleid.')||h.includes('login.microsoftonline.')||h.includes('login.live.')||h.includes('challenges.cloudflare.com')||h.includes('recaptcha.net')||h.includes('hcaptcha.com');"
         + "var c=isAuth?'width=device-width, initial-scale=1.0, maximum-scale=3.0':'width=1180, minimum-scale=0.25, maximum-scale=3.0';"
         + "var apply=function(){if(!document.head)return;var vp=document.querySelector('meta[name=\"viewport\"]');"
         + "if(vp){if(vp.getAttribute('content')!==c)vp.setAttribute('content',c);}"
@@ -756,31 +769,70 @@ public class NativeBrowserPlugin extends Plugin {
         if (url == null) return false;
         String lower = url.toLowerCase(Locale.US);
         return lower.contains("accounts.google.")
+            || lower.contains("accounts.youtube.com")
+            || lower.contains("myaccount.google.com")
+            || lower.contains("gds.google.com")
+            || lower.contains("oauth2.googleapis.com")
             || lower.contains("apis.google.com")
+            || lower.contains("consent.youtube.com")
             || lower.contains("appleid.apple.com")
             || lower.contains("login.microsoftonline.com")
+            || lower.contains("login.live.com")
             || lower.contains("github.com/login")
             || lower.contains("github.com/sessions");
     }
 
-    private static boolean isOAuthUrl(String url) {
+    private static boolean isOAuthFlowUrl(String url) {
         if (url == null) return false;
+        if (isThirdPartyAuthProviderUrl(url)) return true;
         String lower = url.toLowerCase(Locale.US);
-        return isThirdPartyAuthProviderUrl(url)
-            || lower.contains("oauth")
-            || lower.contains("/auth/");
+        return lower.contains("oauth")
+            || lower.contains("/auth")
+            || lower.contains("__/auth/")
+            || lower.contains("/gsi/")
+            || lower.contains("/sso")
+            || lower.contains("/saml")
+            || lower.contains("/authorize")
+            || lower.contains("/callback")
+            || lower.contains("/login")
+            || lower.contains("/signin")
+            || lower.contains("/sign-in")
+            || lower.contains("/connect/google")
+            || lower.contains("/accounts/google")
+            || lower.contains("auth0.com")
+            || lower.contains("okta.com")
+            || lower.contains(".clerk.")
+            || lower.contains("supabase.co/auth")
+            || lower.contains("amazoncognito.com")
+            || lower.contains("redirect_uri=")
+            || lower.contains("response_type=")
+            || lower.contains("id_token=")
+            || lower.contains("access_token=")
+            || lower.contains("?code=")
+            || lower.contains("&code=");
+    }
+
+    private static boolean isOAuthUrl(String url) {
+        return isOAuthFlowUrl(url);
     }
 
     private boolean handleNavigationRequest(WebView view, WebResourceRequest request, boolean defaultDesktop) {
         String url = request != null && request.getUrl() != null ? request.getUrl().toString() : "";
         if (handleSpecialSchemeUrl(view, url)) return true;
         if (request != null && request.isForMainFrame()) {
-            boolean wantDesktop = defaultDesktop && !isThirdPartyAuthProviderUrl(url);
+            boolean isAuthProvider = isThirdPartyAuthProviderUrl(url);
+            boolean isOAuthRedirectOrCallback = !isAuthProvider && isOAuthFlowUrl(url);
+            if (isOAuthRedirectOrCallback) {
+                // Never cancel/reload an in-flight OAuth callback (?code=, #id_token=, SameSite redirect chain).
+                // Desktop UA will be restored silently in onPageFinished if defaultDesktop is true.
+                return false;
+            }
+            boolean wantDesktop = defaultDesktop && !isAuthProvider;
             ensureChromeIdentityResolved();
             String desiredUa = wantDesktop ? cachedDesktopChromeUa : cachedMobileChromeUa;
             if (!desiredUa.equals(view.getSettings().getUserAgentString())) {
                 applyBrowserIdentity(view, wantDesktop);
-                if ("GET".equalsIgnoreCase(request.getMethod())) {
+                if ("GET".equalsIgnoreCase(request.getMethod()) && !url.contains("#")) {
                     view.loadUrl(url);
                     return true;
                 }
@@ -789,10 +841,29 @@ public class NativeBrowserPlugin extends Plugin {
         return false;
     }
 
+    private static String extractHost(String rawUrl) {
+        if (rawUrl == null || rawUrl.isEmpty()) return "";
+        try {
+            String host = Uri.parse(rawUrl).getHost();
+            return host != null ? host.toLowerCase(Locale.US) : "";
+        } catch (Exception ignored) {
+            return "";
+        }
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
-    private void openPopupDialog(Message resultMsg) {
+    private void openPopupDialog(String parentTabId, Message resultMsg) {
         if (getActivity() == null || getActivity().isFinishing()) return;
+        TabState parentState = parentTabId != null ? tabs.get(parentTabId) : null;
+        final String openerHost = parentState != null ? extractHost(parentState.url) : "";
+        final boolean[] visitedAuthProvider = { false };
+        final boolean[] closedByPageJs = { false };
+        final String[] lastPopupHost = { "" };
+
         Dialog dialog = new Dialog(getActivity(), android.R.style.Theme_DeviceDefault_Light_NoActionBar);
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        }
         LinearLayout root = new LinearLayout(getContext());
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(Color.WHITE);
@@ -876,7 +947,14 @@ public class NativeBrowserPlugin extends Plugin {
             @Override
             public void onPageStarted(WebView view, String url, Bitmap favicon) {
                 view.evaluateJavascript(EXTERNAL_PAGE_POLYFILLS, null);
-                if (url != null && !url.isEmpty()) titleView.setText(url);
+                if (url != null && !url.isEmpty()) {
+                    titleView.setText(url);
+                    if (isThirdPartyAuthProviderUrl(url)) {
+                        visitedAuthProvider[0] = true;
+                    }
+                    String host = extractHost(url);
+                    if (!host.isEmpty()) lastPopupHost[0] = host;
+                }
             }
 
             @Override
@@ -887,6 +965,11 @@ public class NativeBrowserPlugin extends Plugin {
             @Override
             public void onPageFinished(WebView view, String url) {
                 CookieManager.getInstance().flush();
+                if (url != null && isThirdPartyAuthProviderUrl(url)) {
+                    visitedAuthProvider[0] = true;
+                }
+                String host = extractHost(url);
+                if (!host.isEmpty()) lastPopupHost[0] = host;
                 if (view.getTitle() != null && !view.getTitle().isEmpty()) {
                     titleView.setText(view.getTitle());
                 }
@@ -931,12 +1014,13 @@ public class NativeBrowserPlugin extends Plugin {
 
             @Override
             public boolean onCreateWindow(WebView view, boolean isDialog, boolean isUserGesture, Message resultMsg) {
-                openPopupDialog(resultMsg);
+                openPopupDialog(parentTabId, resultMsg);
                 return true;
             }
 
             @Override
             public void onCloseWindow(WebView window) {
+                closedByPageJs[0] = true;
                 CookieManager.getInstance().flush();
                 try { dialog.dismiss(); } catch (Exception ignored) {}
                 try { window.destroy(); } catch (Exception ignored) {}
@@ -947,6 +1031,16 @@ public class NativeBrowserPlugin extends Plugin {
         dialog.setOnDismissListener(d -> {
             CookieManager.getInstance().flush();
             try { popupWv.destroy(); } catch (Exception ignored) {}
+            if (visitedAuthProvider[0]
+                && !closedByPageJs[0]
+                && parentState != null
+                && parentState.webView != null
+                && !openerHost.isEmpty()
+                && !lastPopupHost[0].isEmpty()
+                && (lastPopupHost[0].equals(openerHost) || lastPopupHost[0].endsWith("." + openerHost) || openerHost.endsWith("." + lastPopupHost[0]))) {
+                // COOP or popup callback returned to opener host without calling window.close(): sync parent tab.
+                try { parentState.webView.reload(); } catch (Exception ignored) {}
+            }
         });
         dialog.show();
 
@@ -1245,6 +1339,12 @@ public class NativeBrowserPlugin extends Plugin {
                 state.loading = false;
                 if (url != null) state.url = url;
                 if (view.getTitle() != null) state.title = view.getTitle();
+                if (state.desktopMode && !isOAuthFlowUrl(url)) {
+                    ensureChromeIdentityResolved();
+                    if (!cachedDesktopChromeUa.equals(view.getSettings().getUserAgentString())) {
+                        applyBrowserIdentity(view, true);
+                    }
+                }
                 if (state.desktopMode) {
                     view.evaluateJavascript(PC_VIEWPORT_LOCK_JS, null);
                 }
@@ -1378,7 +1478,7 @@ public class NativeBrowserPlugin extends Plugin {
                     emitNewWindow(tabId, extra);
                     return false;
                 }
-                openPopupDialog(resultMsg);
+                openPopupDialog(tabId, resultMsg);
                 return true;
             }
         });
@@ -1841,6 +1941,8 @@ public class NativeBrowserPlugin extends Plugin {
             ret.put("naukri", hasAnyCookie(cm, "https://www.naukri.com", "nauk_at", "MYNAUKRI", "NKPARAM"));
             ret.put("glassdoor", hasAnyCookie(cm, "https://www.glassdoor.com", "gdId", "GDSESSION"));
             ret.put("unstop", hasAnyCookie(cm, "https://unstop.com", "unstop_session", "d2c_token", "token"));
+            ret.put("google", hasAnyCookie(cm, "https://accounts.google.com", "SID", "HSID", "SSID", "SAPISID", "APISID", "__Secure-1PSID", "__Secure-3PSID")
+                || hasAnyCookie(cm, "https://www.google.com", "SID", "SAPISID", "__Secure-1PSID"));
             call.resolve(ret);
         });
     }

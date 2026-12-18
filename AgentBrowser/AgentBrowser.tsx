@@ -140,9 +140,13 @@ const LOCK_PC_VIEWPORT_SCRIPT = `(() => {
     const h = (location.hostname || '').toLowerCase();
     const isExternalAuthOrChallenge =
       h.includes('accounts.google.') ||
+      h.includes('accounts.youtube.') ||
+      h.includes('myaccount.google.') ||
+      h.includes('gds.google.com') ||
       h.includes('apis.google.com') ||
       h.includes('appleid.') ||
       h.includes('login.microsoftonline.') ||
+      h.includes('login.live.') ||
       h.includes('challenges.cloudflare.com') ||
       h.includes('recaptcha.net') ||
       h.includes('hcaptcha.com');
@@ -2806,6 +2810,22 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
                       <button
                         type="button"
                         onClick={() => {
+                          const targetUrl = sessionStatus.google
+                            ? 'https://accounts.google.com/AccountChooser?continue=https://www.google.com'
+                            : 'https://accounts.google.com/ServiceLogin?continue=https://www.google.com';
+                          navigate(targetUrl);
+                          setBrowserMenuOpen(false);
+                        }}
+                        className="w-full flex items-center justify-between rounded-lg px-3 py-2 text-left hover:bg-zinc-100"
+                      >
+                        <span className="flex items-center gap-2"><ShieldCheck size={14} className={sessionStatus.google ? 'text-emerald-600' : 'text-blue-600'} />Google Account</span>
+                        <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded font-mono ${sessionStatus.google ? 'bg-emerald-50 text-emerald-700' : 'bg-blue-50 text-blue-700'}`}>
+                          {sessionStatus.google ? 'SIGNED IN ✓' : 'SIGN IN'}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
                           const plugin = getNativeBrowserPlugin();
                           if (plugin?.openExternal && activeTab?.id) {
                             void plugin.openExternal({ tabId: activeTab.id, url: activeTab.url || address }).catch(() => { });
@@ -2936,6 +2956,24 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
                   className="rounded-lg bg-emerald-600 px-2 py-0.5 font-semibold text-white hover:bg-emerald-700 cursor-pointer"
                 >
                   Back to Jobs
+                </button>
+              )}
+              {isAndroidNativeBrowser && !activeUrl.toLowerCase().includes('accounts.google.') && (
+                <button
+                  type="button"
+                  onClick={() => navigate(
+                    sessionStatus.google
+                      ? 'https://accounts.google.com/AccountChooser?continue=https://www.google.com'
+                      : 'https://accounts.google.com/ServiceLogin?continue=https://www.google.com'
+                  )}
+                  className={`rounded-lg border px-2 py-0.5 font-semibold cursor-pointer ${
+                    sessionStatus.google
+                      ? 'bg-emerald-50 border-emerald-300 text-emerald-800 hover:bg-emerald-100'
+                      : 'bg-white border-blue-300 text-blue-800 hover:bg-blue-50'
+                  }`}
+                  title={sessionStatus.google ? 'Google account signed in inside browser — Continue with Google works across websites' : 'Sign into Google once in the APK browser so Continue with Google works across any website'}
+                >
+                  {sessionStatus.google ? 'Google ✓' : 'Sign in Google'}
                 </button>
               )}
               {isElectron && (
