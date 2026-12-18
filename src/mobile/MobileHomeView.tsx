@@ -11,6 +11,7 @@ import {
   Trash2,
   ExternalLink,
   Square,
+  X,
 } from 'lucide-react';
 import appLogo from '../assets/logo.png';
 import type { PersonaData, WorkLocation, PersonaTone, ApplyMode } from '../types';
@@ -117,6 +118,11 @@ export const MobileHomeView: React.FC<MobileHomeViewProps> = ({
   const [remainingQuota, setRemainingQuota] = useState<number>(() => dailyQuotaManager.getRemainingQuota());
   const [historyFilter, setHistoryFilter] = useState<'all' | 'SUCCESS' | 'PARTIAL' | 'FAILED'>('all');
   const [roleInput, setRoleInput] = useState('');
+  const [quickRoleDraft, setQuickRoleDraft] = useState(() => persona.targetRoles?.[0] || '');
+  const primaryRoleFromPersona = persona.targetRoles?.[0] || '';
+  useEffect(() => {
+    setQuickRoleDraft(primaryRoleFromPersona);
+  }, [primaryRoleFromPersona]);
   const [skillInput, setSkillInput] = useState('');
   const [qaQuestion, setQaQuestion] = useState('');
   const [qaAnswer, setQaAnswer] = useState('');
@@ -342,10 +348,56 @@ export const MobileHomeView: React.FC<MobileHomeViewProps> = ({
                   ))}
                 </select>
               </div>
+              <div className="flex flex-col gap-1">
+                <label
+                  htmlFor="mobile-quick-job-role"
+                  className="text-[11px] font-semibold text-slate-600"
+                >
+                  Job Role to Apply For
+                </label>
+                <div className="relative flex items-center">
+                  <input
+                    id="mobile-quick-job-role"
+                    type="text"
+                    aria-label="Job role or title to apply for"
+                    placeholder="e.g. React Developer, Data Analyst, AI Intern..."
+                    value={quickRoleDraft}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setQuickRoleDraft(val);
+                      const trimmed = val.trim();
+                      const rest = (persona.targetRoles || [])
+                        .slice(1)
+                        .filter((r) => r.toLowerCase() !== trimmed.toLowerCase());
+                      updateField('targetRoles', trimmed ? [trimmed, ...rest] : rest);
+                    }}
+                    className="liquid-glass-input w-full rounded-xl pl-3 pr-8 py-2 text-xs font-semibold text-slate-900"
+                  />
+                  {quickRoleDraft && (
+                    <button
+                      type="button"
+                      aria-label="Clear job role"
+                      onClick={() => {
+                        setQuickRoleDraft('');
+                        updateField('targetRoles', (persona.targetRoles || []).slice(1));
+                      }}
+                      className="absolute right-2 p-1 rounded-full text-slate-400 hover:text-slate-700 cursor-pointer"
+                    >
+                      <X size={14} />
+                    </button>
+                  )}
+                </div>
+              </div>
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
-                  onClick={() => onLaunchBrowser('search', platform)}
+                  onClick={() => {
+                    if (!quickRoleDraft.trim()) {
+                      onSaveToast('Enter the job role you want to search or apply for');
+                      return;
+                    }
+                    onLaunchBrowser('search', platform);
+                  }}
                   className="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-full bg-slate-100/90 border border-slate-300/80 text-xs font-bold text-slate-900 cursor-pointer active:scale-95"
                 >
                   <Search size={14} />
@@ -366,6 +418,10 @@ export const MobileHomeView: React.FC<MobileHomeViewProps> = ({
                 onClick={() => {
                   if (isAutoApplying) {
                     onStopAutoApply?.();
+                    return;
+                  }
+                  if (!quickRoleDraft.trim()) {
+                    onSaveToast('Enter the job role you want to apply for first');
                     return;
                   }
                   void initWebLlmEngine('review-start').catch(() => {});
@@ -397,29 +453,32 @@ export const MobileHomeView: React.FC<MobileHomeViewProps> = ({
                 )}
               </div>
 
-              <div className="flex gap-1.5">
-                <select
-                  aria-label="Active profile"
-                  value={activeProfileId}
-                  onChange={(e) => handleSwitchProfile(e.target.value)}
-                  className="liquid-glass-input flex-1 rounded-xl px-2.5 py-2 text-xs font-semibold text-slate-900"
-                >
-                  {profiles.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
-                    </option>
-                  ))}
-                </select>
-                {profiles.length > 1 && (
-                  <button
-                    type="button"
-                    aria-label="Delete active profile"
-                    onClick={() => handleDeleteProfile(activeProfileId)}
-                    className="p-2 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 cursor-pointer"
+              <div className="flex flex-col gap-1">
+                <span className="text-[10.5px] font-semibold text-slate-500">Saved Resume Profile</span>
+                <div className="flex gap-1.5">
+                  <select
+                    aria-label="Active profile"
+                    value={activeProfileId}
+                    onChange={(e) => handleSwitchProfile(e.target.value)}
+                    className="liquid-glass-input flex-1 rounded-xl px-2.5 py-2 text-xs font-semibold text-slate-900"
                   >
-                    <Trash2 size={14} />
-                  </button>
-                )}
+                    {profiles.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                  {profiles.length > 1 && (
+                    <button
+                      type="button"
+                      aria-label="Delete active profile"
+                      onClick={() => handleDeleteProfile(activeProfileId)}
+                      className="p-2 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 cursor-pointer"
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  )}
+                </div>
               </div>
               <div className="flex gap-1.5">
                 <input
