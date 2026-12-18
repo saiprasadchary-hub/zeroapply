@@ -1,6 +1,6 @@
 {
-  "versionCode": 38,
-  "versionName": "1.6.9",
+  "versionCode": 39,
+  "versionName": "1.7.0",
   "apkUrl": "https://github.com/saiprasadchary-hub/zeroapply/releases/download/android-latest/zeroapply-latest.apk",
-  "notes": "Fixed Quick Launch Job Role clearing so tapping X or backspacing Full Stack Engineer lets you type any custom role (such as Python Developer) cleanly, plus clearer input placeholders."
+  "notes": "Auto-confirms resume overwrite, autofill, geolocation, and permission popups (OK / Allow) during automation so external ATS portals never stall on blocking dialogs."
 }
