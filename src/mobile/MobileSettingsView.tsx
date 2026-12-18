@@ -146,7 +146,12 @@ interface MobileSettingsViewProps {
   onSaveToast: (msg: string) => void;
 }
 
-const SETTING_TOGGLES: Array<{ key: keyof AppSettings; label: string }> = [
+const SETTING_TOGGLES: Array<{ key: keyof AppSettings; label: string; hint?: string }> = [
+  {
+    key: 'freezeBrowserOnAutoApply',
+    label: 'Freeze browser (no touch while AI applies)',
+    hint: 'On: locks webpage touch so you can watch AI work safely · Off: allows touch',
+  },
   { key: 'submissionCheckPromptVisible', label: 'Show submission check prompt' },
   { key: 'visualCursorVisible', label: 'Visual AI cursor' },
   { key: 'cursorBadgeVisible', label: 'On-cursor action badge' },
@@ -1134,7 +1139,12 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
               const enabled = Boolean(settings[item.key]);
               return (
                 <div key={item.key} className="flex items-center justify-between gap-3">
-                  <span className="text-xs text-slate-800">{item.label}</span>
+                  <div className="min-w-0">
+                    <span className="text-xs text-slate-800 block">{item.label}</span>
+                    {item.hint && (
+                      <span className="text-[10px] text-slate-500 block leading-snug">{item.hint}</span>
+                    )}
+                  </div>
                   <button
                     type="button"
                     role="switch"

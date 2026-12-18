@@ -14,6 +14,7 @@ export interface AppSettings {
   liveAgentActivityVisible: boolean;  // Controls in-browser "Live Agent Activity"
   agentControlBarVisible: boolean;    // Controls top cockpit toolbar in Agent Browser (Platform, In-App/Chrome, Auto-Fill, Apply buttons)
   submissionCheckPromptVisible: boolean; // Controls showing/hiding "Checking a previous submission" notices
+  freezeBrowserOnAutoApply: boolean;  // Prevents accidental touch on webpage while AI Auto-Apply is running (default ON)
   reducedMotion: boolean;
   liquidGlassEnabled: boolean;
   cacheAnswersInMemory: boolean;
@@ -36,6 +37,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   liveAgentActivityVisible: true,
   agentControlBarVisible: false,
   submissionCheckPromptVisible: false,
+  freezeBrowserOnAutoApply: true,
   reducedMotion: false,
   liquidGlassEnabled: true,
   cacheAnswersInMemory: true,
@@ -70,6 +72,10 @@ export function loadStoredSettings(): AppSettings {
               ? Boolean(parsed.agentControlBarVisible)
               : false,
           submissionCheckPromptVisible: Boolean(parsed.submissionCheckPromptVisible),
+          freezeBrowserOnAutoApply:
+            parsed.freezeBrowserOnAutoApply !== undefined
+              ? Boolean(parsed.freezeBrowserOnAutoApply)
+              : true,
           liquidGlassEnabled:
             parsed.liquidGlassEnabled !== undefined
               ? Boolean(parsed.liquidGlassEnabled)

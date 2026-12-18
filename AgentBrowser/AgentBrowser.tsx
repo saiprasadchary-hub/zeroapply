@@ -116,6 +116,7 @@ interface NativeBrowserPluginApi {
   getState: (opts: { tabId: string }) => Promise<{ url: string; title: string; loading: boolean; canGoBack: boolean; canGoForward: boolean }>;
   executeJavaScript: (opts: { tabId: string; code: string }) => Promise<{ resultJson: string }>;
   setDesktopMode?: (opts: { tabId: string; desktop: boolean }) => Promise<void>;
+  setAutomationLock?: (opts: { freezeTouch: boolean; suppressKeyboard: boolean }) => Promise<void>;
   clearCookies?: (opts: { tabId: string; reload?: boolean }) => Promise<void>;
   openExternal?: (opts: { tabId: string; url?: string }) => Promise<void>;
   findInPage?: (opts: { tabId: string; query: string; step?: boolean; forward?: boolean }) => Promise<void>;
@@ -137,27 +138,22 @@ const LINKEDIN_SIGNUP_URL = 'https://www.linkedin.com/signup/cold-join';
 const LOCK_PC_VIEWPORT_SCRIPT = `(() => {
   try {
     const h = (location.hostname || '').toLowerCase();
-    const p = (location.pathname || '').toLowerCase();
-    const isAuthOrChallenge =
+    const isExternalAuthOrChallenge =
       h.includes('accounts.google.') ||
+      h.includes('apis.google.com') ||
       h.includes('appleid.') ||
       h.includes('login.microsoftonline.') ||
-      h.includes('login.live.') ||
-      h.includes('auth0.com') ||
-      h.includes('okta.com') ||
-      h.includes('duosecurity.com') ||
-      h.includes('recaptcha.net') ||
-      h.includes('hcaptcha.com') ||
       h.includes('challenges.cloudflare.com') ||
-      /\\/(login|signin|sign-in|signup|sign-up|auth|oauth|sso|checkpoint|challenge|two-factor|2fa|otp|verify|nlogin)/.test(p);
-    if (isAuthOrChallenge) {
+      h.includes('recaptcha.net') ||
+      h.includes('hcaptcha.com');
+    if (isExternalAuthOrChallenge) {
       const vp = document.querySelector('meta[name="viewport"]');
       if (vp && (vp.getAttribute('content') || '').includes('1180')) {
         vp.setAttribute('content', 'width=device-width, initial-scale=1.0, maximum-scale=5.0');
       }
       return;
     }
-    const c = 'width=1180, initial-scale=0.35, minimum-scale=0.25, maximum-scale=3.0';
+    const c = 'width=1180, minimum-scale=0.25, maximum-scale=3.0';
     const apply = () => {
       if (!document.head) return;
       const vp = document.querySelector('meta[name="viewport"]');
@@ -171,14 +167,9 @@ const LOCK_PC_VIEWPORT_SCRIPT = `(() => {
       }
     };
     apply();
-    if (!window.__zaVpObs && typeof MutationObserver !== 'undefined') {
+    if (!window.__zaVpObs && typeof MutationObserver !== 'undefined' && document.head) {
       window.__zaVpObs = new MutationObserver(apply);
-      window.__zaVpObs.observe(document.documentElement, {
-        childList: true,
-        subtree: true,
-        attributes: true,
-        attributeFilter: ['content'],
-      });
+      window.__zaVpObs.observe(document.head, { childList: true, subtree: false });
     }
   } catch {}
 })()`;
@@ -814,6 +805,11 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
   const [findResult, setFindResult] = useState({ active: 0, total: 0 });
   const [browserMenuOpen, setBrowserMenuOpen] = useState(false);
   const [desktopMode, setDesktopMode] = useState(true);
+  const desktopModeRef = useRef(desktopMode);
+  desktopModeRef.current = desktopMode;
+  const [freezeBrowserOnAutoApply, setFreezeBrowserOnAutoApply] = useState<boolean>(
+    () => loadStoredSettings().freezeBrowserOnAutoApply !== false
+  );
   const [tabProgressMap, setTabProgressMap] = useState<Record<string, number>>({});
   const [tabNavFlags, setTabNavFlags] = useState<Record<string, { canGoBack: boolean; canGoForward: boolean }>>({});
   const [bookmarksOpen, setBookmarksOpen] = useState(false);
@@ -1482,7 +1478,9 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
       updateTab(tabId, { accessBlocked: blocked === true });
     }).catch((): void => {});
     if (isAndroidNativeBrowser) {
-      void view.executeJavaScript(LOCK_PC_VIEWPORT_SCRIPT).catch((): void => {});
+      if (desktopModeRef.current) {
+        void view.executeJavaScript(LOCK_PC_VIEWPORT_SCRIPT).catch((): void => {});
+      }
       void view.executeJavaScript(WEBVIEW_LIGHT_DARK_CSS_POLYFILL).catch((): void => {});
       refreshSessionStatus();
     }
@@ -2104,6 +2102,12 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
     }
     const platformLabel = PLATFORMS.find((p) => p.id === selectedPlatform)?.label || selectedPlatform;
     try {
+      if (isAndroidNativeBrowser) {
+        void getNativeBrowserPlugin()?.setAutomationLock?.({
+          freezeTouch: freezeBrowserOnAutoApply,
+          suppressKeyboard: true,
+        }).catch(() => {});
+      }
       await initWebLlmEngine('browser-start').catch(() => {});
       onSaveToast(`⚡ Scanning page and auto-filling fields on ${isRealChrome ? 'Real Chrome' : 'In-App Browser'} with local Qwen 2.5 LLM...`);
       const result = await agentEngineRef.current.autoFillCurrentPage(view, persona, platformLabel);
@@ -2115,6 +2119,10 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
     } catch (error) {
       const msg = error instanceof Error ? error.message : 'Autofill error';
       onSaveToast(`Autofill stopped: ${msg}`);
+    } finally {
+      if (isAndroidNativeBrowser && !isAutoApplyingRef.current) {
+        void getNativeBrowserPlugin()?.setAutomationLock?.({ freezeTouch: false, suppressKeyboard: false }).catch(() => {});
+      }
     }
   };
 
@@ -2133,6 +2141,12 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
     manualStepInFlightRef.current = true;
     setIsAdvancing(true);
     try {
+      if (isAndroidNativeBrowser) {
+        void getNativeBrowserPlugin()?.setAutomationLock?.({
+          freezeTouch: freezeBrowserOnAutoApply,
+          suppressKeyboard: true,
+        }).catch(() => {});
+      }
       await initWebLlmEngine('browser-start').catch(() => {});
       onSaveToast(`Advancing to next application step on ${isRealChrome ? 'Real Chrome' : 'In-App Browser'}...`);
       await agentEngineRef.current.advanceNextStep(view, persona);
@@ -2143,6 +2157,9 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
     } finally {
       manualStepInFlightRef.current = false;
       setIsAdvancing(false);
+      if (isAndroidNativeBrowser && !isAutoApplyingRef.current) {
+        void getNativeBrowserPlugin()?.setAutomationLock?.({ freezeTouch: false, suppressKeyboard: false }).catch(() => {});
+      }
     }
   };
 
@@ -2194,13 +2211,33 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
     isAutoApplyingRef.current = false;
     agentActionInFlightRef.current = false;
     setIsAutoApplying(false);
+    if (isAndroidNativeBrowser) {
+      void getNativeBrowserPlugin()?.setAutomationLock?.({ freezeTouch: false, suppressKeyboard: false }).catch(() => {});
+    }
     await stopEmbeddedModel().catch(() => {});
     if (showToast) onSaveToast('Auto-Apply stopped.');
-  }, [onSaveToast]);
+  }, [isAndroidNativeBrowser, onSaveToast]);
 
   const stopAutoApplyRef = useRef(stopAutoApplySession);
   stopAutoApplyRef.current = stopAutoApplySession;
   const lastStopSignalRef = useRef(stopSignal);
+
+  useEffect(() => {
+    const syncFreeze = () => {
+      setFreezeBrowserOnAutoApply(loadStoredSettings().freezeBrowserOnAutoApply !== false);
+    };
+    window.addEventListener('zeroapply_settings_updated', syncFreeze);
+    return () => window.removeEventListener('zeroapply_settings_updated', syncFreeze);
+  }, []);
+
+  useEffect(() => {
+    if (!isAndroidNativeBrowser) return;
+    const plugin = getNativeBrowserPlugin();
+    void plugin?.setAutomationLock?.({
+      freezeTouch: isAutoApplying && freezeBrowserOnAutoApply,
+      suppressKeyboard: isAutoApplying,
+    }).catch(() => {});
+  }, [isAndroidNativeBrowser, isAutoApplying, freezeBrowserOnAutoApply]);
 
   useEffect(() => {
     onAutoApplyingChange?.(isAutoApplying);
@@ -2235,7 +2272,19 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
     
     isAutoApplyingRef.current = true;
     setIsAutoApplying(true);
-    let view = webviewRefs.current.get(startupTarget?.tabId || activeTabIdRef.current);
+    const targetTabId = startupTarget?.tabId || activeTabIdRef.current;
+    if (isAndroidNativeBrowser) {
+      const plugin = getNativeBrowserPlugin();
+      void plugin?.setAutomationLock?.({
+        freezeTouch: freezeBrowserOnAutoApply,
+        suppressKeyboard: true,
+      }).catch(() => {});
+      if (!desktopModeRef.current && targetTabId) {
+        setDesktopMode(true);
+        void plugin?.setDesktopMode?.({ tabId: targetTabId, desktop: true }).catch(() => {});
+      }
+    }
+    let view = webviewRefs.current.get(targetTabId);
     if (!view) {
       for (let attempt = 0; attempt < 8; attempt++) {
         await new Promise((r) => setTimeout(r, 400));
@@ -2562,6 +2611,16 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
                 title="Open this website in installed Google Chrome with your saved Cosmic Apply logins">
                 {isOpeningChromeLogin ? 'Opening Chrome…' : 'Open real Chrome'}
               </button>
+            )}
+
+            {isAndroidNativeBrowser && isAutoApplying && freezeBrowserOnAutoApply && (
+              <span
+                className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold border bg-slate-900 text-white border-slate-900"
+                title="Browser webpage touch is locked so you can watch AI apply safely (change in Settings → Controls)"
+              >
+                <Lock size={10} />
+                Frozen
+              </span>
             )}
 
             {isAndroidNativeBrowser && typeof activePlatformSignedIn === 'boolean' && (

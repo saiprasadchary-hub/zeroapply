@@ -30,8 +30,12 @@ import java.io.FileOutputStream;
 import java.io.OutputStream;
 import android.util.LruCache;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputConnection;
+import android.view.inputmethod.InputMethodManager;
 import android.webkit.ConsoleMessage;
 import android.webkit.CookieManager;
 import android.webkit.GeolocationPermissions;
@@ -101,6 +105,45 @@ public class NativeBrowserPlugin extends Plugin {
     private String cachedChromeMajorVersion;
     private String cachedMobileChromeUa;
     private String cachedDesktopChromeUa;
+    private volatile boolean automationFreezeTouch = false;
+    private volatile boolean automationSuppressKeyboard = false;
+
+    /**
+     * WebView subclass supporting zero-interference AutoApply watching:
+     * - freezeTouch consumes user finger events so accidental taps cannot interrupt AI.
+     * - suppressKeyboard blocks Android IME popups when AI programmatically focuses fields.
+     */
+    private static final class ControlledBrowserWebView extends WebView {
+        volatile boolean freezeTouch = false;
+        volatile boolean suppressKeyboard = false;
+
+        ControlledBrowserWebView(Context context) {
+            super(context);
+        }
+
+        @Override
+        public boolean onCheckIsTextEditor() {
+            return !suppressKeyboard && super.onCheckIsTextEditor();
+        }
+
+        @Override
+        public InputConnection onCreateInputConnection(EditorInfo outAttrs) {
+            if (suppressKeyboard) return null;
+            return super.onCreateInputConnection(outAttrs);
+        }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent event) {
+            if (freezeTouch) return true;
+            return super.onTouchEvent(event);
+        }
+
+        @Override
+        public boolean onInterceptTouchEvent(MotionEvent ev) {
+            if (freezeTouch) return true;
+            return super.onInterceptTouchEvent(ev);
+        }
+    }
 
     private static class TabState {
         WebView webView;
@@ -253,7 +296,7 @@ public class NativeBrowserPlugin extends Plugin {
         if (!targetUa.equals(settings.getUserAgentString())) {
             settings.setUserAgentString(targetUa);
         }
-        wv.setInitialScale(useDesktop ? 35 : 0);
+        wv.setInitialScale(0);
 
         if (WebViewFeature.isFeatureSupported(WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST)) {
             WebSettingsCompat.setRequestedWithHeaderOriginAllowList(settings, Collections.emptySet());
@@ -698,16 +741,15 @@ public class NativeBrowserPlugin extends Plugin {
         + "}catch(e){}})();";
 
     private static final String PC_VIEWPORT_LOCK_JS =
-        "(function(){try{var h=(location.hostname||'').toLowerCase(),p=(location.pathname||'').toLowerCase();"
-        + "var isAuth=h.includes('accounts.google.')||h.includes('appleid.')||h.includes('login.microsoftonline.')"
-        + "||/\\/(login|signin|signup|uas\\/login|auth|checkpoint|challenge|nlogin)/.test(p);"
-        + "var c=isAuth?'width=device-width, initial-scale=1.0, maximum-scale=3.0':'width=1180, initial-scale=0.35, minimum-scale=0.25, maximum-scale=3.0';"
+        "(function(){try{var h=(location.hostname||'').toLowerCase();"
+        + "var isAuth=h.includes('accounts.google.')||h.includes('apis.google.com')||h.includes('appleid.')||h.includes('login.microsoftonline.')||h.includes('challenges.cloudflare.com')||h.includes('recaptcha.net')||h.includes('hcaptcha.com');"
+        + "var c=isAuth?'width=device-width, initial-scale=1.0, maximum-scale=3.0':'width=1180, minimum-scale=0.25, maximum-scale=3.0';"
         + "var apply=function(){if(!document.head)return;var vp=document.querySelector('meta[name=\"viewport\"]');"
         + "if(vp){if(vp.getAttribute('content')!==c)vp.setAttribute('content',c);}"
         + "else{var m=document.createElement('meta');m.name='viewport';m.content=c;document.head.appendChild(m);}};"
         + "apply();"
-        + "if(!window.__zaVpObs&&typeof MutationObserver!=='undefined'){window.__zaVpObs=new MutationObserver(apply);"
-        + "window.__zaVpObs.observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:['content']});}"
+        + "if(!window.__zaVpObs&&typeof MutationObserver!=='undefined'&&document.head){window.__zaVpObs=new MutationObserver(apply);"
+        + "window.__zaVpObs.observe(document.head,{childList:true,subtree:false});}"
         + "}catch(e){}})();";
 
     private static boolean isThirdPartyAuthProviderUrl(String url) {
@@ -1161,7 +1203,9 @@ public class NativeBrowserPlugin extends Plugin {
         if (existing != null && existing.webView != null) return existing;
 
         TabState state = existing != null ? existing : new TabState();
-        WebView wv = new WebView(getContext());
+        ControlledBrowserWebView wv = new ControlledBrowserWebView(getContext());
+        wv.freezeTouch = automationFreezeTouch;
+        wv.suppressKeyboard = automationSuppressKeyboard;
         configureWebViewSettings(wv, false, state.desktopMode);
         attachRealBrowserHandlers(wv, tabId);
         wv.addJavascriptInterface(new AsyncJsBridge(), "__zaNativeBridge");
@@ -1553,6 +1597,33 @@ public class NativeBrowserPlugin extends Plugin {
         getActivity().runOnUiThread(() -> {
             TabState state = ensureTab(tabId);
             state.webView.evaluateJavascript(runner, null);
+        });
+    }
+
+    @PluginMethod
+    public void setAutomationLock(PluginCall call) {
+        boolean freeze = Boolean.TRUE.equals(call.getBoolean("freezeTouch", false));
+        boolean suppressKb = Boolean.TRUE.equals(call.getBoolean("suppressKeyboard", false));
+        automationFreezeTouch = freeze;
+        automationSuppressKeyboard = suppressKb;
+        getActivity().runOnUiThread(() -> {
+            for (TabState state : tabs.values()) {
+                if (state != null && state.webView instanceof ControlledBrowserWebView) {
+                    ControlledBrowserWebView cbwv = (ControlledBrowserWebView) state.webView;
+                    cbwv.freezeTouch = freeze;
+                    cbwv.suppressKeyboard = suppressKb;
+                }
+            }
+            if (suppressKb && getActivity() != null) {
+                try {
+                    InputMethodManager imm = (InputMethodManager) getActivity().getSystemService(Context.INPUT_METHOD_SERVICE);
+                    View decor = getActivity().getWindow() != null ? getActivity().getWindow().getDecorView() : null;
+                    if (imm != null && decor != null) {
+                        imm.hideSoftInputFromWindow(decor.getWindowToken(), 0);
+                    }
+                } catch (Exception ignored) {}
+            }
+            call.resolve();
         });
     }
 
