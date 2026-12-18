@@ -1,6 +1,6 @@
 {
-  "versionCode": 28,
-  "versionName": "1.5.9",
+  "versionCode": 29,
+  "versionName": "1.6.0",
   "apkUrl": "https://github.com/saiprasadchary-hub/zeroapply/releases/download/android-latest/zeroapply-latest.apk",
-  "notes": "Upgraded 1 GB Qwen auto-apply accuracy: 3072-token context with preserved system rules, KV-cache prompt prefixing, clean fenced-JSON extraction, and CGPA support."
+  "notes": "Upgraded 1 GB Qwen auto-apply accuracy: exact dropdown choice locking, instant stop after answering, smart resume synonym search, and auto-learning your manual edits."
 }
