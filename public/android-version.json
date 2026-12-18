@@ -1,6 +1,6 @@
 {
-  "versionCode": 31,
-  "versionName": "1.6.2",
+  "versionCode": 32,
+  "versionName": "1.6.3",
   "apkUrl": "https://github.com/saiprasadchary-hub/zeroapply/releases/download/android-latest/zeroapply-latest.apk",
-  "notes": "Smart Android Back button: returns from any tab to Home first, then asks to confirm before exiting on Home (press Back again or tap Exit)."
+  "notes": "Freeze Browser toggle in Controls (default ON), blocks Android keyboard while AI types, enforces Desktop view during Auto-Apply, and eliminates mobile/PC layout shift."
 }
