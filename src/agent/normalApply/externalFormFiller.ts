@@ -173,15 +173,19 @@ export class ExternalFormFiller {
         const uploadRes = await attachResumeFile(view, undefined, persona.fullName);
         if (uploadRes.success) {
           totalFieldsFilled++;
-          await new Promise((r) => setTimeout(r, 900));
-          const confirmedOverwrite = await confirmResumeAutofillOverwrite(view);
-          if (confirmedOverwrite) {
-            liveTelemetry.emit({
-              type: 'click',
-              title: 'Confirmed ATS "Autofill / Overwrite from resume"',
-              status: 'completed',
-            });
-            await new Promise((r) => setTimeout(r, 1400));
+          // Poll briefly in case async "Parsing Resume..." triggers an Overwrite/Allow prompt 1-2s after upload
+          for (let attempt = 0; attempt < 4; attempt++) {
+            await new Promise((r) => setTimeout(r, attempt === 0 ? 900 : 650));
+            const confirmedOverwrite = await confirmResumeAutofillOverwrite(view);
+            if (confirmedOverwrite) {
+              liveTelemetry.emit({
+                type: 'click',
+                title: 'Confirmed ATS "Autofill / Overwrite from resume"',
+                status: 'completed',
+              });
+              await new Promise((r) => setTimeout(r, 1400));
+              break;
+            }
           }
         }
       }

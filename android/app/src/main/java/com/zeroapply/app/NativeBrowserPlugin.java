@@ -560,7 +560,69 @@ public class NativeBrowserPlugin extends Plugin {
         return true;
     }
 
+    private boolean isAutomationDialogAutoAcceptActive() {
+        return automationSuppressKeyboard || automationFreezeTouch;
+    }
+
+    private static boolean isDestructiveAccountConfirm(String message) {
+        if (message == null) return false;
+        String lower = message.toLowerCase(java.util.Locale.ROOT);
+        return lower.contains("delete account")
+            || lower.contains("remove account")
+            || lower.contains("close account")
+            || lower.contains("deactivate")
+            || lower.contains("sign out")
+            || lower.contains("log out")
+            || lower.contains("logout")
+            || lower.contains("cancel subscription")
+            || lower.contains("reset password");
+    }
+
+    private static boolean isAutofillOrAllowPrompt(String message) {
+        if (message == null) return false;
+        String lower = message.toLowerCase(java.util.Locale.ROOT);
+        return lower.contains("overwrite")
+            || lower.contains("extracted from")
+            || lower.contains("uploaded resume")
+            || lower.contains("existing data")
+            || lower.contains("auto-fill")
+            || lower.contains("autofill")
+            || lower.contains("populate")
+            || lower.contains("parse")
+            || lower.contains("resume")
+            || lower.contains("allow")
+            || lower.contains("permission")
+            || lower.contains("notification")
+            || lower.contains("cookie")
+            || lower.contains("consent")
+            || lower.contains("location");
+    }
+
+    private void handleGeolocationPermissionPrompt(String origin, GeolocationPermissions.Callback callback) {
+        if (isAutomationDialogAutoAcceptActive()) {
+            Log.i("NativeBrowser", "Auto-allowed geolocation permission for: " + origin);
+            callback.invoke(origin, true, false);
+            return;
+        }
+        if (getActivity() == null || getActivity().isFinishing()) {
+            callback.invoke(origin, false, false);
+            return;
+        }
+        new AlertDialog.Builder(getActivity())
+            .setTitle("Location Access")
+            .setMessage("Allow " + (origin != null ? origin : "this website") + " to know your location?")
+            .setPositiveButton("Allow", (d, w) -> callback.invoke(origin, true, false))
+            .setNegativeButton("Block", (d, w) -> callback.invoke(origin, false, false))
+            .setOnCancelListener(d -> callback.invoke(origin, false, false))
+            .show();
+    }
+
     private void showJsAlert(String message, JsResult result) {
+        if (isAutomationDialogAutoAcceptActive() || isAutofillOrAllowPrompt(message)) {
+            Log.i("NativeBrowser", "Auto-accepted JS alert: " + (message != null ? message : ""));
+            result.confirm();
+            return;
+        }
         if (getActivity() == null || getActivity().isFinishing()) {
             result.cancel();
             return;
@@ -573,6 +635,12 @@ public class NativeBrowserPlugin extends Plugin {
     }
 
     private void showJsConfirm(String message, JsResult result) {
+        if (!isDestructiveAccountConfirm(message)
+            && (isAutomationDialogAutoAcceptActive() || isAutofillOrAllowPrompt(message))) {
+            Log.i("NativeBrowser", "Auto-confirmed JS dialog (OK/Allow): " + (message != null ? message : ""));
+            result.confirm();
+            return;
+        }
         if (getActivity() == null || getActivity().isFinishing()) {
             result.cancel();
             return;
@@ -1001,6 +1069,20 @@ public class NativeBrowserPlugin extends Plugin {
             }
 
             @Override
+            public boolean onJsBeforeUnload(WebView view, String url, String message, JsResult result) {
+                if (isAutomationDialogAutoAcceptActive()) {
+                    result.confirm();
+                    return true;
+                }
+                return super.onJsBeforeUnload(view, url, message, result);
+            }
+
+            @Override
+            public void onGeolocationPermissionsShowPrompt(String origin, GeolocationPermissions.Callback callback) {
+                handleGeolocationPermissionPrompt(origin, callback);
+            }
+
+            @Override
             public void onPermissionRequest(PermissionRequest request) {
                 if (request != null) {
                     getActivity().runOnUiThread(() -> request.grant(request.getResources()));
@@ -1401,17 +1483,7 @@ public class NativeBrowserPlugin extends Plugin {
 
             @Override
             public void onGeolocationPermissionsShowPrompt(String origin, GeolocationPermissions.Callback callback) {
-                if (getActivity() == null || getActivity().isFinishing()) {
-                    callback.invoke(origin, false, false);
-                    return;
-                }
-                new AlertDialog.Builder(getActivity())
-                    .setTitle("Location Access")
-                    .setMessage("Allow " + (origin != null ? origin : "this website") + " to know your location?")
-                    .setPositiveButton("Allow", (d, w) -> callback.invoke(origin, true, false))
-                    .setNegativeButton("Block", (d, w) -> callback.invoke(origin, false, false))
-                    .setOnCancelListener(d -> callback.invoke(origin, false, false))
-                    .show();
+                handleGeolocationPermissionPrompt(origin, callback);
             }
 
             @Override
@@ -1451,6 +1523,15 @@ public class NativeBrowserPlugin extends Plugin {
             public boolean onJsPrompt(WebView view, String url, String message, String defaultValue, JsPromptResult result) {
                 showJsPrompt(message, defaultValue, result);
                 return true;
+            }
+
+            @Override
+            public boolean onJsBeforeUnload(WebView view, String url, String message, JsResult result) {
+                if (isAutomationDialogAutoAcceptActive()) {
+                    result.confirm();
+                    return true;
+                }
+                return super.onJsBeforeUnload(view, url, message, result);
             }
 
             @Override

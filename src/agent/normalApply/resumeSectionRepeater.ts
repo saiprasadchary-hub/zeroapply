@@ -159,16 +159,16 @@ export async function confirmResumeAutofillOverwrite(view: {
           return !(s && (s.display === 'none' || s.visibility === 'hidden' || s.opacity === '0'));
         };
 
-        const dialogs = Array.from(document.querySelectorAll('[role="dialog"], .modal, [class*="modal"], [data-automation-id*="prompt"], [class*="resume-parse"], [class*="autofill"]')).filter(isVisible);
+        const dialogs = Array.from(document.querySelectorAll('[role="dialog"], [role="alertdialog"], [aria-modal="true"], .modal, .swal2-container, .ant-modal, .MuiDialog-root, [class*="modal"], [data-automation-id*="prompt"], [class*="resume-parse"], [class*="autofill"]')).filter(isVisible);
         for (const container of dialogs) {
           const text = (container.innerText || container.textContent || '').toLowerCase();
-          if (!/resume|autofill|auto-fill|overwrite|replace|populate|parse/i.test(text)) continue;
-          const btns = Array.from(container.querySelectorAll('button, [role="button"], input[type="button"]')).filter(isVisible);
+          if (!/resume|autofill|auto-fill|overwrite|replace|populate|parse|allow|permission|consent|extracted/i.test(text)) continue;
+          const btns = Array.from(container.querySelectorAll('button, [role="button"], input[type="button"], a[role="button"]')).filter(isVisible);
           const confirmBtn = btns.find((b) => {
             const label = (b.textContent || b.value || b.getAttribute('aria-label') || '').trim();
-            if (/cancel|no|close|dismiss|skip|discard/i.test(label)) return false;
-            return /^(yes|ok|confirm|overwrite|continue|apply|use resume|autofill|auto-fill|populate|parse resume)$/i.test(label)
-              || /overwrite|autofill|use resume|yes,.*(?:fill|overwrite|update)/i.test(label);
+            if (/cancel|no|close|dismiss|skip|discard|deny|block|decline/i.test(label)) return false;
+            return /^(yes|ok|okay|allow|accept|agree|confirm|overwrite|replace|continue|apply|got it|use resume|autofill|auto-fill|populate|parse resume)$/i.test(label)
+              || /overwrite|autofill|allow|use resume|yes,.*(?:fill|overwrite|update|allow)/i.test(label);
           });
           if (confirmBtn) {
             confirmBtn.click();
