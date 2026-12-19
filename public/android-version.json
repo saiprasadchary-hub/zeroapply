@@ -1,6 +1,6 @@
 {
-  "versionCode": 40,
-  "versionName": "1.7.1",
+  "versionCode": 41,
+  "versionName": "1.7.2",
   "apkUrl": "https://github.com/saiprasadchary-hub/zeroapply/releases/download/android-latest/zeroapply-latest.apk",
-  "notes": "Added Scheduled Auto-Apply alarm in Profile/Settings with 1-tap time presets, Daily/Weekdays/Once/Custom repeat days, platform & role selection, and automatic wake-up."
+  "notes": "Added ChatGPT Apply Mode ON/OFF toggle on Home with 1-prompt Temporary Chat batching using your resume & GitHub (and asks you only for private facts like Date of Birth)."
 }
