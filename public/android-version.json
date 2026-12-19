@@ -1,6 +1,6 @@
 {
-  "versionCode": 39,
-  "versionName": "1.7.0",
+  "versionCode": 40,
+  "versionName": "1.7.1",
   "apkUrl": "https://github.com/saiprasadchary-hub/zeroapply/releases/download/android-latest/zeroapply-latest.apk",
-  "notes": "Auto-confirms resume overwrite, autofill, geolocation, and permission popups (OK / Allow) during automation so external ATS portals never stall on blocking dialogs."
+  "notes": "Added Scheduled Auto-Apply alarm in Profile/Settings with 1-tap time presets, Daily/Weekdays/Once/Custom repeat days, platform & role selection, and automatic wake-up."
 }
