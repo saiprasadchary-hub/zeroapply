@@ -21,6 +21,13 @@ import { unansweredQuestionsStore, type UnansweredQuestionItem } from './agent/t
 import { type ApplicationLogRecord } from './agent/tracker/applicationLogger';
 import { QuestionMemoryBank } from './agent/memory/questionMemoryBank';
 import { sendMobileSystemNotification } from './mobile/nativeNotifications';
+import {
+  getMinuteKey,
+  isScheduleDueInCurrentMinute,
+  loadAutoApplySchedule,
+  saveAutoApplySchedule,
+  syncAutoApplyScheduleWithNative,
+} from './settings/autoApplySchedule';
 
 const ApplicationDashboard = lazy(() =>
   import('./components/ApplicationDashboard').then((m) => ({ default: m.ApplicationDashboard }))
@@ -293,6 +300,99 @@ const MainDashboard: React.FC = () => {
   activeTabRef.current = activeTab;
   const showExitConfirmRef = useRef<boolean>(showExitConfirm);
   showExitConfirmRef.current = showExitConfirm;
+  const handledScheduledTriggerIdsRef = useRef<Set<string>>(new Set());
+  const isAutoApplyingRef = useRef<boolean>(isAutoApplying);
+  isAutoApplyingRef.current = isAutoApplying;
+
+  const launchScheduledAutoApply = useCallback(
+    (payload: { platform?: string; role?: string; triggerId?: string }) => {
+      const triggerId = payload.triggerId || `fg_${getMinuteKey()}`;
+      if (handledScheduledTriggerIdsRef.current.has(triggerId)) return;
+      handledScheduledTriggerIdsRef.current.add(triggerId);
+      if (isAutoApplyingRef.current) return;
+
+      const scheduleCfg = loadAutoApplySchedule();
+      const targetPlatform = (payload.platform || scheduleCfg.platform || 'linkedin') as PlatformId;
+      const targetRole = (payload.role || scheduleCfg.role || '').trim();
+      const minuteKey = getMinuteKey();
+
+      if (scheduleCfg.repeatMode === 'once') {
+        void syncAutoApplyScheduleWithNative({
+          ...scheduleCfg,
+          enabled: false,
+          lastTriggeredMinuteKey: minuteKey,
+        });
+      } else {
+        saveAutoApplySchedule({
+          ...scheduleCfg,
+          lastTriggeredMinuteKey: minuteKey,
+        });
+      }
+
+      if (targetRole) {
+        setPersona((prev) => {
+          const rest = (prev.targetRoles || []).filter(
+            (r) => r.trim().toLowerCase() !== targetRole.toLowerCase()
+          );
+          const next = { ...prev, targetRoles: [targetRole, ...rest] };
+          PersonaManager.updateActiveProfileData(next);
+          return next;
+        });
+      }
+
+      setPendingBrowserAction({
+        action: 'autoApply',
+        platform: targetPlatform,
+        timestamp: Date.now(),
+      });
+      setActiveTab('browser');
+      triggerToast(
+        targetRole
+          ? `⏰ Scheduled Auto-Apply started for "${targetRole}" on ${targetPlatform}`
+          : `⏰ Scheduled Auto-Apply started on ${targetPlatform}`
+      );
+    },
+    [setActiveTab, triggerToast]
+  );
+
+  useEffect(() => {
+    const win = window as unknown as {
+      __zaPendingScheduledAutoApply?: {
+        platform?: string;
+        role?: string;
+        triggerId?: string;
+      };
+    };
+
+    const consumePending = (detail?: { platform?: string; role?: string; triggerId?: string }) => {
+      const payload = detail || win.__zaPendingScheduledAutoApply;
+      if (!payload) return;
+      delete win.__zaPendingScheduledAutoApply;
+      launchScheduledAutoApply(payload);
+    };
+
+    consumePending();
+    const onScheduledEvent = (e: Event) => {
+      const custom = e as CustomEvent<{ platform?: string; role?: string; triggerId?: string }>;
+      consumePending(custom.detail);
+    };
+    const fgTimer = window.setInterval(() => {
+      const cfg = loadAutoApplySchedule();
+      if (isScheduleDueInCurrentMinute(cfg)) {
+        launchScheduledAutoApply({
+          platform: cfg.platform,
+          role: cfg.role,
+          triggerId: `fg_${getMinuteKey()}`,
+        });
+      }
+    }, 15_000);
+
+    window.addEventListener('zeroapply_scheduled_auto_apply', onScheduledEvent);
+    return () => {
+      window.clearInterval(fgTimer);
+      window.removeEventListener('zeroapply_scheduled_auto_apply', onScheduledEvent);
+    };
+  }, [launchScheduledAutoApply]);
 
   useEffect(() => {
     const win = window as unknown as {

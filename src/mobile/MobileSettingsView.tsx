@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { RefreshCw, LogOut, Palette, MousePointer2, Bot, ChevronDown, Check, MessageSquare, Send, Square, Trash2, Mic, Volume2, ArrowLeft, Copy } from 'lucide-react';
 import { ChatMessageContent, copyTextSafely } from './ChatMessageContent';
+import { ScheduledAutoApplyCard } from '../components/ScheduledAutoApplyCard';
 import type { PersonaData, ApplyMode } from '../types';
 import { useAuth } from '../auth/AuthContext';
 import { FirebaseCloudSync } from '../services/firebase/cloudSyncService';
@@ -872,6 +873,13 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
               document.body
             )}
         </section>
+
+        {/* Scheduled Auto-Apply Alarm */}
+        <ScheduledAutoApplyCard
+          persona={persona}
+          onSaveToast={onSaveToast}
+          variant="mobile"
+        />
 
         {/* Appearance & Cursor Studio */}
         <section data-glass className="liquid-crystal-card rounded-2xl p-4 flex flex-col gap-3.5">

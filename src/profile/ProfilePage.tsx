@@ -27,6 +27,7 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { CursorStudio } from '../cursors/CursorStudio';
+import { ScheduledAutoApplyCard } from '../components/ScheduledAutoApplyCard';
 import { loadStoredCursorId, saveStoredCursorId, DEFAULT_CURSOR_ID, getPointerOption, getAvatarOption } from '../cursors';
 
 import {
@@ -604,6 +605,13 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
               onToast(`Companion avatar scale set to ${scale.toFixed(1)}x`);
             }
           }}
+        />
+
+        {/* 4b. SCHEDULED AUTO-APPLY ALARM CARD */}
+        <ScheduledAutoApplyCard
+          persona={persona}
+          onSaveToast={onToast}
+          variant="desktop"
         />
 
         {/* 5. NOTIFICATIONS & SOUND SETTINGS CARD */}

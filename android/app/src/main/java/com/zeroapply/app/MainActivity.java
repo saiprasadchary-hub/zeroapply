@@ -73,6 +73,7 @@ public class MainActivity extends BridgeActivity {
         configureSystemBarsAndInsets();
         NativeAuthPlugin.handleDeepLinkIntent(this, getIntent());
         handleNotificationTapIntent(getIntent());
+        handleScheduledAutoApplyIntent(getIntent());
         requestAllAppPermissions();
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
@@ -198,6 +199,39 @@ public class MainActivity extends BridgeActivity {
         setIntent(intent);
         NativeAuthPlugin.handleDeepLinkIntent(this, intent);
         handleNotificationTapIntent(intent);
+        handleScheduledAutoApplyIntent(intent);
+    }
+
+    private void handleScheduledAutoApplyIntent(Intent intent) {
+        if (intent == null || !intent.getBooleanExtra("zeroapply_scheduled_autostart", false)) return;
+        intent.removeExtra("zeroapply_scheduled_autostart");
+        String platform = intent.getStringExtra("zeroapply_scheduled_platform");
+        String role = intent.getStringExtra("zeroapply_scheduled_role");
+        String triggerId = intent.getStringExtra("zeroapply_scheduled_trigger_id");
+        intent.removeExtra("zeroapply_scheduled_platform");
+        intent.removeExtra("zeroapply_scheduled_role");
+        intent.removeExtra("zeroapply_scheduled_trigger_id");
+
+        String safePlatform = org.json.JSONObject.quote(platform != null ? platform : "linkedin");
+        String safeRole = org.json.JSONObject.quote(role != null ? role : "");
+        String safeId = org.json.JSONObject.quote(
+            triggerId != null && !triggerId.isEmpty() ? triggerId : ("alarm_" + System.currentTimeMillis())
+        );
+        String jsPayload = "{platform:" + safePlatform + ",role:" + safeRole + ",triggerId:" + safeId + ",timestamp:" + System.currentTimeMillis() + "}";
+        String script = "window.__zaPendingScheduledAutoApply=" + jsPayload + ";window.dispatchEvent(new CustomEvent('zeroapply_scheduled_auto_apply',{detail:" + jsPayload + "}));";
+
+        if (bridge != null && bridge.getWebView() != null) {
+            bridge.getWebView().postDelayed(() -> {
+                if (bridge != null && bridge.getWebView() != null) {
+                    bridge.getWebView().evaluateJavascript(script, null);
+                }
+            }, 300);
+            bridge.getWebView().postDelayed(() -> {
+                if (bridge != null && bridge.getWebView() != null) {
+                    bridge.getWebView().evaluateJavascript(script, null);
+                }
+            }, 1400);
+        }
     }
 
     private void handleNotificationTapIntent(Intent intent) {
