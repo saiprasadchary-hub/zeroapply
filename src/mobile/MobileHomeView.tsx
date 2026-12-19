@@ -29,6 +29,7 @@ import { HierarchicalMemory } from '../agent/memory/hierarchicalMemory';
 import { AtsScoreCard } from '../ats';
 import { stealthEngine, type StealthSpeedMode } from '../agent/stealth';
 import { isValidTimeZone } from '../agent/localLlm/availabilityFacts';
+import { loadStoredSettings, saveStoredSettings } from '../settings/settingsManager';
 
 interface MobileHomeViewProps {
   persona: PersonaData;
@@ -36,6 +37,7 @@ interface MobileHomeViewProps {
   onSaveToast: (msg: string) => void;
   onNavigateToResume: () => void;
   onLaunchBrowser: (action: 'search' | 'fillApply' | 'autoApply', platform: PlatformId) => void;
+  onOpenChatGptLogin?: () => void;
   isAutoApplying?: boolean;
   onStopAutoApply?: () => void;
 }
@@ -102,6 +104,7 @@ export const MobileHomeView: React.FC<MobileHomeViewProps> = ({
   onSaveToast,
   onNavigateToResume,
   onLaunchBrowser,
+  onOpenChatGptLogin,
   isAutoApplying = false,
   onStopAutoApply,
 }) => {
@@ -139,6 +142,15 @@ export const MobileHomeView: React.FC<MobileHomeViewProps> = ({
   const [qaQuestion, setQaQuestion] = useState('');
   const [qaAnswer, setQaAnswer] = useState('');
   const [stealthConfig, setStealthConfig] = useState(() => stealthEngine.getConfig());
+  const [chatgptApplyMode, setChatgptApplyMode] = useState<boolean>(
+    () => loadStoredSettings().chatgptApplyMode === true
+  );
+
+  useEffect(() => {
+    const syncChatGptFlag = () => setChatgptApplyMode(loadStoredSettings().chatgptApplyMode === true);
+    window.addEventListener('zeroapply_settings_updated', syncChatGptFlag);
+    return () => window.removeEventListener('zeroapply_settings_updated', syncChatGptFlag);
+  }, []);
 
   useEffect(() => {
     const unsubLogs = ApplicationLogger.subscribe((updated) => {
@@ -474,6 +486,65 @@ export const MobileHomeView: React.FC<MobileHomeViewProps> = ({
                 {isAutoApplying ? <Square size={14} className="fill-current" /> : <Zap size={15} />}
                 <span>{isAutoApplying ? 'Stop Auto-Apply' : 'Start Auto-Apply'}</span>
               </button>
+
+              {/* ChatGPT Apply Mode (0 API Cost Temporary Chat Batching) */}
+              <div className="rounded-xl bg-white/75 border border-slate-200/80 px-3 py-2.5 flex flex-col gap-2">
+                <div className="flex items-center justify-between gap-2.5">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-xs font-bold text-slate-900">ChatGPT Apply Mode</span>
+                      <span
+                        className={`px-1.5 py-0.5 rounded-full text-[9.5px] font-bold ${
+                          chatgptApplyMode
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : 'bg-slate-200/80 text-slate-600'
+                        }`}
+                      >
+                        {chatgptApplyMode ? 'ON • 0 API Cost' : 'OFF'}
+                      </span>
+                    </div>
+                    <p className="text-[10.5px] text-slate-600 leading-snug mt-0.5">
+                      Batches open questions in ChatGPT Temporary Chat using your resume &amp; GitHub; asks you for personal details like DOB
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={chatgptApplyMode}
+                    aria-label="Toggle ChatGPT Apply Mode"
+                    onClick={() => {
+                      const next = !chatgptApplyMode;
+                      const current = loadStoredSettings();
+                      saveStoredSettings({ ...current, chatgptApplyMode: next });
+                      setChatgptApplyMode(next);
+                      onSaveToast(
+                        next
+                          ? 'ChatGPT Apply Mode ON — log in once in Browser if needed'
+                          : 'ChatGPT Apply Mode OFF — using Built-in Local AI'
+                      );
+                    }}
+                    className={`relative w-11 h-6 rounded-full transition-colors duration-150 shrink-0 cursor-pointer ${
+                      chatgptApplyMode ? 'bg-[#0F172A]' : 'bg-slate-300'
+                    }`}
+                  >
+                    <span
+                      className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow-sm transition-transform duration-150 ${
+                        chatgptApplyMode ? 'left-[22px]' : 'left-0.5'
+                      }`}
+                    />
+                  </button>
+                </div>
+                {chatgptApplyMode && onOpenChatGptLogin && (
+                  <button
+                    type="button"
+                    onClick={onOpenChatGptLogin}
+                    className="self-start inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-900 text-white text-[10.5px] font-bold cursor-pointer active:scale-95"
+                  >
+                    <ExternalLink size={11} />
+                    <span>Open ChatGPT Login</span>
+                  </button>
+                )}
+              </div>
             </section>
 
             {/* Start from your resume + ATS Readiness Estimate */}

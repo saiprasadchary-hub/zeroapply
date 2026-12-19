@@ -33,6 +33,7 @@ import { PersonaManager } from '../persona';
 import { MemoryBankManager } from '../agent/memory/MemoryBankManager';
 import { HierarchicalMemory } from '../agent/memory/hierarchicalMemory';
 import type { PlatformId } from '../agent/ui/AgentControlBar';
+import { loadStoredSettings, saveStoredSettings } from '../settings/settingsManager';
 import { AtsScoreCard } from '../ats';
 import { stealthEngine, type StealthSpeedMode } from '../agent/stealth';
 import { BrowserSelector, normalizeBrowserMode } from '../browserSelect';
@@ -53,6 +54,7 @@ interface PersonaFormProps {
   onSaveToast: (msg: string) => void;
   onLaunchBrowser?: (action: 'search' | 'fillApply' | 'autoApply', platform: PlatformId) => void;
   onNavigateToResume?: () => void;
+  onOpenChatGptLogin?: () => void;
   isAutoApplying?: boolean;
   onStopAutoApply?: () => void;
 }
@@ -77,11 +79,21 @@ export const PersonaForm: React.FC<PersonaFormProps> = ({
   onSaveToast,
   onLaunchBrowser,
   onNavigateToResume,
+  onOpenChatGptLogin,
   isAutoApplying = false,
   onStopAutoApply,
 }) => {
   const [newSkill, setNewSkill] = useState('');
   const [newTargetRole, setNewTargetRole] = useState('');
+  const [chatgptApplyMode, setChatgptApplyMode] = useState<boolean>(
+    () => loadStoredSettings().chatgptApplyMode === true
+  );
+
+  React.useEffect(() => {
+    const syncChatGpt = () => setChatgptApplyMode(loadStoredSettings().chatgptApplyMode === true);
+    window.addEventListener('zeroapply_settings_updated', syncChatGpt);
+    return () => window.removeEventListener('zeroapply_settings_updated', syncChatGpt);
+  }, []);
 
   const [uploadedFile, setUploadedFile] = useState<{
     name: string;
@@ -1439,6 +1451,51 @@ export const PersonaForm: React.FC<PersonaFormProps> = ({
               >
                 {persona.showSubmissionCheckPrompt ? 'ON' : 'OFF'}
               </button>
+            </div>
+
+            {/* ChatGPT Apply Mode Toggle (0 API Cost Temporary Chat) */}
+            <div className="p-3 rounded-xl border border-zinc-200 bg-zinc-50/70 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="text-xs font-bold text-zinc-900 flex items-center gap-1.5">
+                    <span>ChatGPT Apply Mode</span>
+                    <span className={`px-1.5 py-0.5 rounded-full text-[9.5px] font-bold ${chatgptApplyMode ? 'bg-emerald-100 text-emerald-800' : 'bg-zinc-200 text-zinc-600'}`}>
+                      {chatgptApplyMode ? 'ON' : 'OFF'}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-zinc-500">
+                    Answer open questions via ChatGPT Temporary Chat using resume &amp; GitHub (asks you only for private facts like DOB)
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={chatgptApplyMode}
+                  onClick={() => {
+                    const next = !chatgptApplyMode;
+                    const current = loadStoredSettings();
+                    saveStoredSettings({ ...current, chatgptApplyMode: next });
+                    setChatgptApplyMode(next);
+                    onSaveToast(next ? 'ChatGPT Apply Mode ON' : 'ChatGPT Apply Mode OFF');
+                  }}
+                  className={`px-2.5 py-1 rounded-lg text-[10px] font-bold border transition-colors cursor-pointer shrink-0 ${
+                    chatgptApplyMode
+                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                      : 'bg-zinc-100 text-zinc-500 border-zinc-200'
+                  }`}
+                >
+                  {chatgptApplyMode ? 'ON' : 'OFF'}
+                </button>
+              </div>
+              {chatgptApplyMode && onOpenChatGptLogin && (
+                <button
+                  type="button"
+                  onClick={onOpenChatGptLogin}
+                  className="px-2.5 py-1 rounded-lg bg-zinc-900 text-white text-[10.5px] font-bold hover:bg-zinc-800 cursor-pointer"
+                >
+                  Open ChatGPT Login
+                </button>
+              )}
             </div>
 
             {/* Start AutoApply Action Button */}

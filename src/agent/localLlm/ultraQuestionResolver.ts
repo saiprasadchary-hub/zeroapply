@@ -1,6 +1,15 @@
 import { resolveQuestion } from './questionResolver';
 import { resolveScreeningFact } from './screeningFacts';
 import { formatFieldAnswer, matchNoticeRangeOption, resolveFieldScreeningFact } from './fieldAnswer';
+import { isChatGptApplyModeEnabled } from '../../settings/settingsManager';
+import {
+  hasChatGptExecutor,
+  isSensitivePersonalQuestion,
+  resolveBatchViaChatGpt,
+  type ChatGptQuestionItem,
+} from './chatgptApplyBridge';
+import { unansweredQuestionsStore } from '../tracker/unansweredQuestionsStore';
+import { notifyManualInterventionNeeded } from '../telemetry/nativeAlertNotifier';
 /** Compatibility API. Single and batch questions use the shared grounded resolver. */
 
 import type { PersonaData } from '../../types';
@@ -198,9 +207,103 @@ export async function resolveFormStepBatch(
   jobContext?: { jobTitle?: string; companyName?: string }
 ): Promise<Map<string, CognitiveAnswerResult>> {
   const results = new Map<string, CognitiveAnswerResult>();
+  if (targets.length === 0) return results;
+
+  const useChatGptBatch = isChatGptApplyModeEnabled() && hasChatGptExecutor();
+  if (!useChatGptBatch) {
+    for (const target of targets) {
+      const key = target.id || target.selector || target.label;
+      results.set(key, await resolveQuestionCognitively({ ...target, jobContext: { ...jobContext, ...target.jobContext } }, persona));
+    }
+    return results;
+  }
+
+  // Pass 1: Resolve all deterministic persona/memory/rule fields in 0ms first
+  const unresolvedTargets: FormQuestionTarget[] = [];
   for (const target of targets) {
     const key = target.id || target.selector || target.label;
-    results.set(key, await resolveQuestionCognitively({ ...target, jobContext: { ...jobContext, ...target.jobContext } }, persona));
+    const enrichedTarget = {
+      ...target,
+      inputType: target.inputType || target.widgetType,
+      jobContext: { ...jobContext, ...target.jobContext },
+    };
+    const fast = await resolveQuestion(enrichedTarget, persona, { skipLlmAndFallback: true });
+    const formattedFast = formatFieldAnswer(fast.answer, enrichedTarget);
+    if (formattedFast && fast.confidence > 0) {
+      results.set(key, { ...fast, answer: formattedFast });
+    } else if ((target.inputType || target.widgetType) !== 'file') {
+      unresolvedTargets.push(target);
+    }
   }
+
+  // Pass 2: Send all remaining open/unknown questions in ONE Temporary Chat batch prompt
+  if (unresolvedTargets.length > 0) {
+    const batchItems: ChatGptQuestionItem[] = unresolvedTargets.map((t) => ({
+      key: t.id || t.selector || t.label,
+      label: t.label || t.name || t.placeholder || 'Question',
+      widgetType: t.inputType || t.widgetType,
+      options: t.options,
+      required: t.required,
+      helperText: t.helperText,
+    }));
+
+    const batchRes = await resolveBatchViaChatGpt(persona, batchItems, jobContext);
+    for (const target of unresolvedTargets) {
+      const key = target.id || target.selector || target.label;
+      const item = batchRes.answers.get(key);
+      if (item?.askUser) {
+        const questionText = (target.label || target.name || 'Question').trim();
+        unansweredQuestionsStore.recordUnanswered({
+          question: questionText,
+          jobTitle: jobContext?.jobTitle || target.jobContext?.jobTitle,
+          companyName: jobContext?.companyName || target.jobContext?.companyName,
+          inputType: target.inputType || target.widgetType,
+          options: target.options,
+          reason: 'Personal or missing exact information requested by ChatGPT Apply Mode',
+        });
+        void notifyManualInterventionNeeded({
+          kind: 'rare_question',
+          title: `Need your answer: ${questionText}`,
+          body: 'Personal/private info missing from your resume — answer once in Alerts -> To Answer.',
+          jobTitle: jobContext?.jobTitle,
+          companyName: jobContext?.companyName,
+        });
+        results.set(key, {
+          answer: '',
+          confidence: 0,
+          source: 'fallback',
+          resumeContext: 'ChatGPT requested user input (personal/missing info)',
+        });
+        continue;
+      }
+
+      if (item?.answer && !isSensitivePersonalQuestion(target.label)) {
+        const formatted = formatFieldAnswer(item.answer, {
+          ...target,
+          inputType: target.inputType || target.widgetType,
+        });
+        if (formatted) {
+          results.set(key, {
+            answer: formatted,
+            confidence: 0.96,
+            source: 'llm',
+            resumeContext: 'Answered from Resume & Projects via ChatGPT Temporary Chat',
+          });
+          continue;
+        }
+      }
+    }
+  }
+
+  // Pass 3: Any fields still unresolved (e.g. ChatGPT login/captcha needed or missed key) fall back cleanly to Local AI
+  for (const target of unresolvedTargets) {
+    const key = target.id || target.selector || target.label;
+    if (results.has(key)) continue;
+    results.set(
+      key,
+      await resolveQuestionCognitively({ ...target, jobContext: { ...jobContext, ...target.jobContext } }, persona)
+    );
+  }
+
   return results;
 }

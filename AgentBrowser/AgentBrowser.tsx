@@ -40,6 +40,7 @@ import type { StateMachineContext } from '../src/agent/stateMachine/appStateMach
 import { AutoApplyEngine } from '../src/agent/autoApply/autoApplyEngine';
 import { StandardFormsEngine } from '../src/agent/All supported forms';
 import { isAgentControlBarEnabled, loadStoredSettings, saveStoredSettings } from '../src/settings/settingsManager';
+import { CHATGPT_TEMP_CHAT_URL, registerChatGptExecutor } from '../src/agent/localLlm/chatgptApplyBridge';
 import { QuestionMemoryBank } from '../src/agent/memory/questionMemory';
 import { launchChromeAgentPage, normalizeBrowserMode, type ChromeAgentPage, type BrowserMode } from '../src/browserSelect';
 import { PersonaManager } from '../src/persona/personaManager';
@@ -1684,6 +1685,82 @@ export const AgentBrowser: React.FC<AgentBrowserProps> = ({
       setIsAutoApplying(false);
     }
   }, [onSaveToast, persona, closeAutomationTabAndReturn]);
+
+  useEffect(() => {
+    const plugin = isAndroidNativeBrowser ? getNativeBrowserPlugin() : undefined;
+    const desktopChatTabIdRef = { current: null as string | null };
+
+    const openChatGptVisibleTab = (toast?: string) => {
+      const existing = tabsRef.current.find((t) => (t.url || '').includes('chatgpt.com'));
+      if (existing) {
+        activeTabIdRef.current = existing.id;
+        setActiveTabId(existing.id);
+        setAddress(existing.url || CHATGPT_TEMP_CHAT_URL);
+      } else {
+        openBrowserTab(CHATGPT_TEMP_CHAT_URL, 'auto');
+      }
+      if (toast) onSaveToast(toast);
+    };
+
+    registerChatGptExecutor({
+      loadTemporaryChat: async (url: string) => {
+        if (plugin) {
+          await plugin.loadUrl({ tabId: '__chatgpt_apply__', url });
+          return;
+        }
+        const existing = tabsRef.current.find(
+          (t) => t.id === desktopChatTabIdRef.current || (t.url || '').includes('chatgpt.com')
+        );
+        if (existing) {
+          desktopChatTabIdRef.current = existing.id;
+          const view = webviewRefs.current.get(existing.id);
+          if (view && typeof view.loadURL === 'function') {
+            await view.loadURL(url);
+          } else {
+            updateTab(existing.id, { url, loadUrl: url, loading: true });
+          }
+          return;
+        }
+        const prevActive = activeTabIdRef.current;
+        const createdId = openBrowserTab(url, 'auto');
+        desktopChatTabIdRef.current = createdId;
+        if (prevActive) {
+          activeTabIdRef.current = prevActive;
+          setActiveTabId(prevActive);
+        }
+      },
+      executeJavaScript: async <T = unknown>(code: string): Promise<T> => {
+        if (plugin) {
+          const res = await plugin.executeJavaScript({ tabId: '__chatgpt_apply__', code });
+          if (!res?.resultJson || res.resultJson === 'null' || res.resultJson === 'undefined') {
+            return null as T;
+          }
+          try {
+            return JSON.parse(res.resultJson) as T;
+          } catch {
+            return res.resultJson as T;
+          }
+        }
+        const targetId = desktopChatTabIdRef.current;
+        if (!targetId) return null as T;
+        const view = webviewRefs.current.get(targetId);
+        if (!view || typeof view.executeJavaScript !== 'function') return null as T;
+        return (await view.executeJavaScript(code)) as T;
+      },
+      revealForHumanIntervention: async (_reason, message) => {
+        openChatGptVisibleTab(message);
+      },
+    });
+
+    const onOpenLogin = () => {
+      openChatGptVisibleTab('Sign in to ChatGPT once (Continue with Google) to enable ChatGPT Apply Mode.');
+    };
+    window.addEventListener('zeroapply_open_chatgpt_login', onOpenLogin);
+    return () => {
+      registerChatGptExecutor(null);
+      window.removeEventListener('zeroapply_open_chatgpt_login', onOpenLogin);
+    };
+  }, [isAndroidNativeBrowser, openBrowserTab, updateTab, onSaveToast]);
 
   useEffect(() => {
     if (!pendingAction || lastStartupRequestRef.current === pendingAction) return;

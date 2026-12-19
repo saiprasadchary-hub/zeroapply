@@ -5,6 +5,9 @@ import type { PersonaData } from '../../types';
 import { scanFormFields } from '../domScanner/injectedScanner';
 import { classifyFields } from '../domScanner/fieldClassifier';
 import { resolveQuestion } from '../localLlm/questionResolver';
+import { resolveFormStepBatch } from '../localLlm/ultraQuestionResolver';
+import { isChatGptApplyModeEnabled } from '../../settings/settingsManager';
+import { hasChatGptExecutor } from '../localLlm/chatgptApplyBridge';
 import { fillFieldWithRecovery as fillField } from '../formFiller/fillRecovery';
 import { checkpointFor, newCheckpoint, saveCheckpoint } from '../workflow/automationStore';
 import { recordQuality } from '../telemetry/qualityMetrics';
@@ -227,6 +230,37 @@ export class ExternalFormFiller {
       processTracker.recordFormStep(stepsCount, `External Step ${stepsCount}`, classified.length);
 
       if (classified.length > 0) {
+        let batchedAnswers: Map<string, { answer: string; source: string }> | null = null;
+        if (isChatGptApplyModeEnabled() && hasChatGptExecutor()) {
+          const batchCandidates = classified.filter((field) => {
+            if (field.fieldType === 'resume' || field.fieldType === 'resume_upload' || field.inputType === 'file' || /resume|\.pdf|\.docx?|cv\b/i.test(field.label || '')) {
+              return false;
+            }
+            if (this.isFieldAlreadyFilled(field) || field.mappedValue) return false;
+            return true;
+          });
+          if (batchCandidates.length > 0) {
+            batchedAnswers = await resolveFormStepBatch(
+              batchCandidates.map((f) => ({
+                id: f.id,
+                selector: f.selector,
+                label: f.label || f.name || f.placeholder || 'Question',
+                name: f.name,
+                placeholder: f.placeholder,
+                inputType: f.inputType,
+                options: f.options,
+                required: f.required,
+                helperText: f.helperText,
+                contextHint: f.contextHint,
+                validationError: f.validationError,
+                jobContext: { jobTitle, companyName: config.companyName },
+              })),
+              persona,
+              { jobTitle, companyName: config.companyName }
+            );
+          }
+        }
+
         for (const field of classified) {
           if (field.fieldType === 'resume' || field.fieldType === 'resume_upload' || field.inputType === 'file' || /resume|\.pdf|\.docx?|cv\b/i.test(field.label || '')) {
             continue;
@@ -240,9 +274,16 @@ export class ExternalFormFiller {
           let source: 'persona' | 'ollama' = 'persona';
 
           if (!answerVal) {
-            const res = await resolveQuestion({ ...field, jobUrl: checkpoint.jobUrl, jobContext: { jobTitle, companyName: config.companyName } }, persona);
-            answerVal = res.answer;
-            source = res.source === 'persona' ? 'persona' : 'ollama';
+            const batchKey = field.id || field.selector || field.label || field.name || field.placeholder || 'Question';
+            const batchHit = batchedAnswers?.get(batchKey);
+            if (batchHit) {
+              answerVal = batchHit.answer;
+              source = batchHit.source === 'persona' ? 'persona' : 'ollama';
+            } else {
+              const res = await resolveQuestion({ ...field, jobUrl: checkpoint.jobUrl, jobContext: { jobTitle, companyName: config.companyName } }, persona);
+              answerVal = res.answer;
+              source = res.source === 'persona' ? 'persona' : 'ollama';
+            }
           }
 
           if (answerVal) {

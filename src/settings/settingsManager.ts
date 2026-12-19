@@ -15,6 +15,7 @@ export interface AppSettings {
   agentControlBarVisible: boolean;    // Controls top cockpit toolbar in Agent Browser (Platform, In-App/Chrome, Auto-Fill, Apply buttons)
   submissionCheckPromptVisible: boolean; // Controls showing/hiding "Checking a previous submission" notices
   freezeBrowserOnAutoApply: boolean;  // Prevents accidental touch on webpage while AI Auto-Apply is running (default ON)
+  chatgptApplyMode: boolean;          // Uses ChatGPT Temporary Chat (0 API cost) in background for smart batched answers
   reducedMotion: boolean;
   liquidGlassEnabled: boolean;
   cacheAnswersInMemory: boolean;
@@ -38,6 +39,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   agentControlBarVisible: false,
   submissionCheckPromptVisible: false,
   freezeBrowserOnAutoApply: true,
+  chatgptApplyMode: false,
   reducedMotion: false,
   liquidGlassEnabled: true,
   cacheAnswersInMemory: true,
@@ -76,6 +78,7 @@ export function loadStoredSettings(): AppSettings {
             parsed.freezeBrowserOnAutoApply !== undefined
               ? Boolean(parsed.freezeBrowserOnAutoApply)
               : true,
+          chatgptApplyMode: Boolean(parsed.chatgptApplyMode),
           liquidGlassEnabled:
             parsed.liquidGlassEnabled !== undefined
               ? Boolean(parsed.liquidGlassEnabled)
@@ -172,4 +175,8 @@ export function isLiveAgentInspectorEnabled(): boolean {
 
 export function isSubmissionCheckPromptVisible(): boolean {
   return loadStoredSettings().submissionCheckPromptVisible === true;
+}
+
+export function isChatGptApplyModeEnabled(): boolean {
+  return loadStoredSettings().chatgptApplyMode === true;
 }

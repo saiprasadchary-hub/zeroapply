@@ -422,6 +422,14 @@ const MainDashboard: React.FC = () => {
     triggerToast('Stopping Auto-Apply...');
   }, [triggerToast]);
 
+  const handleOpenChatGptLogin = useCallback(() => {
+    setBrowserMounted(true);
+    setActiveTab('browser');
+    window.setTimeout(() => {
+      window.dispatchEvent(new CustomEvent('zeroapply_open_chatgpt_login'));
+    }, 120);
+  }, [setActiveTab]);
+
   const [showFullMobileAudit, setShowFullMobileAudit] = useState(false);
 
   return (
@@ -439,6 +447,7 @@ const MainDashboard: React.FC = () => {
             setPersona={setPersona}
             onSaveToast={triggerToast}
             onNavigateToResume={() => setActiveTab('resume')}
+            onOpenChatGptLogin={handleOpenChatGptLogin}
             isAutoApplying={isAutoApplying}
             onStopAutoApply={handleStopAutoApply}
             onLaunchBrowser={(action, platform) => {
@@ -468,6 +477,7 @@ const MainDashboard: React.FC = () => {
                   setPersona={setPersona}
                   onSaveToast={triggerToast}
                   onNavigateToResume={() => setActiveTab('resume')}
+                  onOpenChatGptLogin={handleOpenChatGptLogin}
                   isAutoApplying={isAutoApplying}
                   onStopAutoApply={handleStopAutoApply}
                   onLaunchBrowser={(action, platform) => {

@@ -105,20 +105,27 @@ function clampAnswerMaxLength(answer: string, field: QuestionFieldTarget): strin
   return (lastSpace >= Math.floor(limit * 0.5) ? slice.slice(0, lastSpace) : slice).trim();
 }
 
-export async function resolveQuestion(field: QuestionFieldTarget, persona: PersonaData): Promise<ResolvedAnswer> {
+export async function resolveQuestion(
+  field: QuestionFieldTarget,
+  persona: PersonaData,
+  options?: { skipLlmAndFallback?: boolean }
+): Promise<ResolvedAnswer> {
   const resolved = needsAvailabilityInterpretation(field.label)
     ? await interpretAvailability(field, persona)
-    : await resolveQuestionInternal(field, persona);
+    : await resolveQuestionInternal(field, persona, options);
   const formatted = formatFieldAnswer(resolved.answer, field);
   const answer = field.options?.length ? formatted : clampAnswerMaxLength(formatted, field);
   const result = { ...resolved, answer, confidence: answer ? resolved.confidence : 0 };
-  reportAnswerEvidence(field.label, result.answer ? result.source : 'unresolved', result.resumeContext || (result.source === 'persona' ? 'Saved applicant profile or explicit screening answer' : undefined));
+  if (!options?.skipLlmAndFallback || result.answer) {
+    reportAnswerEvidence(field.label, result.answer ? result.source : 'unresolved', result.resumeContext || (result.source === 'persona' ? 'Saved applicant profile or explicit screening answer' : undefined));
+  }
   return result;
 }
 
 async function resolveQuestionInternal(
   field: QuestionFieldTarget,
-  persona: PersonaData
+  persona: PersonaData,
+  options?: { skipLlmAndFallback?: boolean }
 ): Promise<ResolvedAnswer> {
   const questionMemory = getScopedQuestionMemory(persona, { ...field.jobContext, options: field.options, helperText: field.helperText, contextHint: field.contextHint });
   const rawLabel = (field.label || field.name || field.placeholder || '').trim();
@@ -1123,6 +1130,10 @@ async function resolveQuestionInternal(
       questionMemory.addOrUpdateEntry(label, summaryVal, 'persona', 0.98);
       return { answer: summaryVal, confidence: 0.98, source: 'persona' };
     }
+  }
+
+  if (options?.skipLlmAndFallback) {
+    return { answer: '', confidence: 0, source: 'fallback' };
   }
 
   // ----------------------------------------------------
